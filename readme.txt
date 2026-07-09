@@ -3,7 +3,7 @@ Contributors: funnelwon
 Tags: search, site search, search plugin, advanced search, 404
 Requires at least: 5.9
 Tested up to: 7.0
-Stable tag: 1.0.0
+Stable tag: 1.0.1
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -201,11 +201,18 @@ When reporting issues, include WordPress version, PHP version, active theme, and
 
 == Changelog ==
 
+= 1.0.1 =
+* Fix license activation on hosted staging/preview URLs (Kinsta, WP.com staging, and similar).
+* Fix activation verify URL on sites using plain permalinks (uses /fw-si-v-{token}/ path instead of ?page_id=).
+
 = 1.0.0 =
 * Initial release: SERP page template, redirect, Smart 404, intent/synonyms, ranking and media controls in admin, "Did you mean?", crawl/reindex, URL and DOM exclusions, settings lock, optional local rate limits and junk-query guard. PHP 7.4+ supported via polyfills.
 * WordPress.org compliance: all plugin settings available on every plan; plan limits (indexed URLs, monthly queries, reindex allowance, attribution) enforced by the SearchUs API only. Readme and External services documentation updated accordingly.
 
 == Upgrade Notice ==
+
+= 1.0.1 =
+Fixes license activation on Kinsta and other staging preview hosts, and on sites with plain permalinks. Update, then re-save your license in SearchUs settings if activation failed before.
 
 = 1.0.0 =
 First public release. Complete free or paid license activation in SearchUs settings, then run a full reindex so indexing and visitor search use the API.

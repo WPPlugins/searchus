@@ -279,6 +279,38 @@ function fw_si_create_activation_verify_page( $token ) {
 }
 
 /**
+ * Public HTTPS URL for the ephemeral verify page (/fw-si-v-{token}/).
+ *
+ * Plain permalinks return ?page_id= from get_permalink(), which fails API path validation.
+ * Register a top-level rewrite rule so the path URL resolves without changing site permalinks.
+ *
+ * @param int    $post_id Page ID.
+ * @param string $slug    Page slug (fw-si-v-…).
+ * @return string
+ */
+function fw_si_activation_verify_public_url( $post_id, $slug ) {
+	$post_id = (int) $post_id;
+	$slug    = is_string( $slug ) ? trim( $slug, '/' ) : '';
+	if ( $post_id <= 0 || $slug === '' ) {
+		return '';
+	}
+
+	add_rewrite_rule(
+		'^' . preg_quote( $slug, '/' ) . '/?$',
+		'index.php?page_id=' . $post_id,
+		'top'
+	);
+	flush_rewrite_rules( false );
+
+	$url = home_url( user_trailingslashit( $slug ) );
+	$home_scheme = wp_parse_url( home_url(), PHP_URL_SCHEME );
+	if ( is_ssl() || $home_scheme === 'https' ) {
+		$url = set_url_scheme( $url, 'https' );
+	}
+	return is_string( $url ) ? $url : '';
+}
+
+/**
  * For verifiable domains: ephemeral page + activation_verify_token + activation_verify_url on body.
  *
  * @param array  $activate_body Reference; must already include license_key and domain.
@@ -305,8 +337,11 @@ function fw_si_license_activate_attach_domain_proof( array &$activate_body, $dom
 		);
 	}
 
-	$url = get_permalink( $post );
-	if ( ! is_string( $url ) || $url === '' ) {
+	$url = fw_si_activation_verify_public_url(
+		(int) $post,
+		get_post_field( 'post_name', $post ) ?: ( FW_SI_ACTIVATION_VERIFY_SLUG_PREFIX . $token )
+	);
+	if ( $url === '' || ! preg_match( '#/fw-si-v-[a-f0-9]{32}#i', (string) wp_parse_url( $url, PHP_URL_PATH ) ) ) {
 		wp_delete_post( $post, true );
 		fw_si_clear_activation_verify_token_option_only();
 		return array(

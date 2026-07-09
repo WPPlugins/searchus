@@ -4,7 +4,7 @@
  *
  * Plugin Name: SearchUs – Site Search + Smart 404 Recovery
  * Description: Intelligent indexing, intent scoring, and SERP control for WordPress.
- * Version: 1.0.0
+ * Version: 1.0.1
  * Author: FunnelWon
  * Author URI: https://searchus.funnelwon.com
  * License: GPL v2 or later

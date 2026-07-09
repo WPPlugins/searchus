@@ -259,6 +259,37 @@ function fw_si_is_ambiguous_api_hostname( $host_normalized ) {
   if ( preg_match( '/^(10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3})$/', $h ) ) {
     return true;
   }
+  if ( function_exists( 'fw_si_is_staging_preview_hostname' ) && fw_si_is_staging_preview_hostname( $h ) ) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Hosted preview / staging hostnames (not a customer's live production domain).
+ * Skips HTTP domain proof and uses install binding like other ambiguous hosts.
+ *
+ * @param string $host_normalized Lowercase host.
+ * @return bool
+ */
+function fw_si_is_staging_preview_hostname( $host_normalized ) {
+  $h = is_string( $host_normalized ) ? strtolower( trim( $host_normalized ) ) : '';
+  if ( $h === '' ) {
+    return false;
+  }
+  $suffixes = array(
+    '.kinsta.cloud',
+    '.kinsta.page',
+    '.wpcomstaging.com',
+    '.mystagingwebsite.com',
+    '.cloudwaysapps.com',
+    '.wpenginepowered.com',
+  );
+  foreach ( $suffixes as $suffix ) {
+    if ( strlen( $h ) > strlen( $suffix ) && substr( $h, -strlen( $suffix ) ) === $suffix ) {
+      return true;
+    }
+  }
   return false;
 }
 
