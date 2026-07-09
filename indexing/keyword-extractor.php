@@ -1,0 +1,531 @@
+<?php
+/**
+ * Copyright © 2026 SearchUs by FunnelWon.com
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+/* =========================================================
+   KEYWORD EXTRACTION
+========================================================= */
+
+/**
+ * Strip all shortcode-like tags from HTML (any plugin/theme). Used before DOM/tokenization so raw
+ * shortcodes (e.g. [elfsight_pricing_table id="27"], [vc_row], [wpb_text_column]) never appear in
+ * content_block_text or tokens. Name must start with a letter to avoid stripping citations like [1].
+ *
+ * @param string $html Raw HTML that may contain shortcodes.
+ * @return string HTML with shortcode tags removed.
+ */
+function fw_si_strip_all_shortcodes_from_html( string $html ): string {
+  // Opening/self-closing: [name] or [name attr="value" ...]
+  $html = preg_replace( '/\[[a-zA-Z][a-zA-Z0-9_-]*(?:\s+[^\]]*)?\s*\]/', '', $html );
+  // Closing: [/name]
+  $html = preg_replace( '/\[\/[a-zA-Z][a-zA-Z0-9_-]*\s*\]/', '', $html );
+  // Trailing unclosed shortcode at end of string.
+  $html = preg_replace( '/\[[a-zA-Z][a-zA-Z0-9_-]*(?:\s+[^\]]*)?\s*$/', '', $html );
+  return $html;
+}
+
+/**
+ * Single pipeline for "content block HTML → prepared DOM" used by index and 6.4b. Strips all
+ * shortcodes, loads into DOM, runs strip_excluded_nodes. Returns the DOMDocument or null on failure.
+ *
+ * @param string $html Content block HTML (or any fragment to treat as body).
+ * @return DOMDocument|null Prepared DOM, or null if load failed.
+ */
+function fw_si_prepare_content_block_dom( string $html ): ?DOMDocument {
+  $html = fw_si_strip_all_shortcodes_from_html( $html );
+  libxml_use_internal_errors( true );
+  $dom = new DOMDocument();
+  $loaded = @$dom->loadHTML( '<?xml encoding="utf-8"?><!DOCTYPE html><html><head><meta charset="utf-8"></head><body>' . $html . '</body></html>' );
+  libxml_clear_errors();
+  if ( ! $loaded ) {
+    return null;
+  }
+  if ( function_exists( 'fw_si_strip_excluded_nodes' ) ) {
+    fw_si_strip_excluded_nodes( $dom );
+  }
+  return $dom;
+}
+
+/**
+ * Extract raw text by zone only (no tokenization, no scoring). Used to send raw zones to the search service.
+ *
+ * @param int|mixed        $post_id          Post ID.
+ * @param array|null       $head             Optional. Pre-fetched head data from fw_si_get_frontend_head_data.
+ * @param \WP_Post|null    $post             Optional. Pre-loaded post object (avoids redundant get_post).
+ * @param string|null      $rendered_content Optional. Pre-rendered HTML from apply_filters('the_content').
+ * @param array|null       $url_data         Optional. Pre-computed result from fw_si_get_url_tokens_with_weight.
+ * @return array{title?: string, h1?: string, h2?: string, h3plus?: string, body?: string, emphasis?: string, meta?: string, url?: string} Zone name → raw text. Empty array on failure.
+ */
+function fw_si_extract_raw_zones_from_post( $post_id, $head = null, $post = null, $rendered_content = null, $url_data = null ) {
+  if ( $post === null ) {
+    $post = get_post( $post_id );
+  }
+  if ( ! $post || $post->post_status !== 'publish' ) {
+    return [];
+  }
+  if ( ! is_array( $head ) && function_exists( 'fw_si_get_frontend_head_data' ) ) {
+    $head = fw_si_get_frontend_head_data( $post_id );
+  }
+  $head = is_array( $head ) ? $head : [];
+  $content_block = $head['content_block'] ?? '';
+  if ( $content_block !== '' && strlen( $content_block ) > 500 ) {
+    $html = $content_block;
+  } elseif ( is_string( $rendered_content ) && $rendered_content !== '' ) {
+    $html = $rendered_content;
+  } else {
+    // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Core WordPress filter name.
+    $html = (string) apply_filters( 'the_content', $post->post_content );
+  }
+  if ( $html === '' ) {
+    return [];
+  }
+  $dom = fw_si_prepare_content_block_dom( $html );
+  if ( $dom === null ) {
+    return [];
+  }
+  $zones = [];
+  if ( ! empty( $head['title'] ) ) {
+    $zones['title'] = trim( (string) $head['title'] );
+  }
+  if ( ! empty( $head['description'] ) ) {
+    $zones['meta'] = trim( (string) $head['description'] );
+  }
+  if ( $url_data === null ) {
+    $url_data = function_exists( 'fw_si_get_url_tokens_with_weight' ) ? fw_si_get_url_tokens_with_weight( $post_id ) : [];
+  }
+  $url_tokens = isset( $url_data['tokens'] ) && is_array( $url_data['tokens'] ) ? $url_data['tokens'] : [];
+  if ( ! empty( $url_tokens ) ) {
+    $zones['url'] = implode( ' ', $url_tokens );
+  }
+  $h1_text = [];
+  foreach ( $dom->getElementsByTagName( 'h1' ) as $n ) {
+    $h1_text[] = trim( $n->textContent ?? '' );
+  }
+  if ( ! empty( $h1_text ) ) {
+    $zones['h1'] = implode( ' ', array_filter( $h1_text ) );
+  }
+  $h2_text = [];
+  foreach ( $dom->getElementsByTagName( 'h2' ) as $n ) {
+    $h2_text[] = trim( $n->textContent ?? '' );
+  }
+  if ( ! empty( $h2_text ) ) {
+    $zones['h2'] = implode( ' ', array_filter( $h2_text ) );
+  }
+  $h3plus_text = [];
+  foreach ( [ 'h3', 'h4', 'h5', 'h6' ] as $tag ) {
+    foreach ( $dom->getElementsByTagName( $tag ) as $n ) {
+      $h3plus_text[] = trim( $n->textContent ?? '' );
+    }
+  }
+  if ( ! empty( $h3plus_text ) ) {
+    $zones['h3plus'] = implode( ' ', array_filter( $h3plus_text ) );
+  }
+  $body_el = $dom->getElementsByTagName( 'body' )->item( 0 );
+  if ( $body_el ) {
+    $body_text = trim( $body_el->textContent ?? '' );
+    if ( $body_text !== '' ) {
+      $zones['body'] = $body_text;
+    }
+  }
+  $em_text = [];
+  foreach ( [ 'strong', 'em', 'i' ] as $tag ) {
+    foreach ( $dom->getElementsByTagName( $tag ) as $n ) {
+      $em_text[] = trim( $n->textContent ?? '' );
+    }
+  }
+  if ( ! empty( $em_text ) ) {
+    $zones['emphasis'] = implode( ' ', array_filter( $em_text ) );
+  }
+  return $zones;
+}
+
+/** @var int Keyword caps: parity with SearchSaaS app/zone_scoring.py */
+const FW_SI_KEYWORD_PROTECTED_CAP = 50;
+const FW_SI_KEYWORD_BODY_TIER1    = 25;
+const FW_SI_KEYWORD_BODY_TIER2    = 25;
+const FW_SI_KEYWORD_BODY_TIER2_MULT = 0.75;
+
+/**
+ * Token appears in a protected zone (not body-only pool). Parity with API zone_scoring.
+ *
+ * @param array<string, int> $raw_title
+ * @param array<string, int> $raw_h1
+ * @param array<string, int> $raw_h2
+ * @param array<string, int> $raw_h3plus
+ * @param array<string, int> $raw_em
+ * @param array<string, int> $raw_meta
+ * @param array<string, int> $raw_url
+ */
+function fw_si_keyword_token_is_protected( $token, $raw_title, $raw_h1, $raw_h2, $raw_h3plus, $raw_em, $raw_meta, $raw_url ) {
+  return isset( $raw_title[ $token ] ) || isset( $raw_h1[ $token ] ) || isset( $raw_h2[ $token ] )
+    || isset( $raw_h3plus[ $token ] ) || isset( $raw_em[ $token ] ) || isset( $raw_meta[ $token ] )
+    || isset( $raw_url[ $token ] );
+}
+
+/**
+ * Best (lowest) zone priority index for tie-break; matches API ZONE_PRIORITY.
+ *
+ * @param array<string, int> $raw_title
+ * @param array<string, int> $raw_h1
+ * @param array<string, int> $raw_h2
+ * @param array<string, int> $raw_h3plus
+ * @param array<string, int> $raw_body
+ * @param array<string, int> $raw_em
+ * @param array<string, int> $raw_meta
+ * @param array<string, int> $raw_url
+ */
+function fw_si_keyword_best_zone_index( $token, $raw_title, $raw_h1, $raw_h2, $raw_h3plus, $raw_body, $raw_em, $raw_meta, $raw_url ) {
+  $best = 99;
+  if ( isset( $raw_title[ $token ] ) ) {
+    $best = min( $best, 0 );
+  }
+  if ( isset( $raw_h1[ $token ] ) ) {
+    $best = min( $best, 1 );
+  }
+  if ( isset( $raw_h2[ $token ] ) ) {
+    $best = min( $best, 2 );
+  }
+  if ( isset( $raw_h3plus[ $token ] ) ) {
+    $best = min( $best, 3 );
+  }
+  if ( isset( $raw_em[ $token ] ) ) {
+    $best = min( $best, 4 );
+  }
+  if ( isset( $raw_meta[ $token ] ) ) {
+    $best = min( $best, 5 );
+  }
+  if ( isset( $raw_body[ $token ] ) ) {
+    $best = min( $best, 6 );
+  }
+  if ( isset( $raw_url[ $token ] ) ) {
+    $best = min( $best, 7 );
+  }
+  return $best;
+}
+
+/**
+ * @param int|mixed $post_id Post ID.
+ * @param array|null $head   Optional. Pre-fetched head data from fw_si_get_frontend_head_data; when provided, avoids re-fetch during indexing.
+ */
+function fw_si_extract_keywords_from_post( $post_id, $head = null ) {
+
+  $post = get_post( $post_id );
+  if ( ! $post || $post->post_status !== 'publish' ) return [];
+
+  // Prefer live-fetched content (what users see) over the_content (may miss page builders).
+  if ( ! is_array( $head ) && function_exists( 'fw_si_get_frontend_head_data' ) ) {
+    $head = fw_si_get_frontend_head_data( $post_id );
+  }
+  $head = is_array( $head ) ? $head : [];
+  $content_block = $head['content_block'] ?? '';
+  if ( $content_block !== '' && strlen( $content_block ) > 500 ) {
+    $html = $content_block;
+  } else {
+    // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Core WordPress filter name.
+    $html = (string) apply_filters( 'the_content', $post->post_content );
+  }
+
+  if ( $html === '' ) return [];
+
+  $dom = fw_si_prepare_content_block_dom( $html );
+  if ( $dom === null ) return [];
+
+  /**
+   * Canonical ranking weights (from fw_si_config)
+   */
+  $TITLE_WEIGHT  = fw_si_config( 'title_weight' );
+  $H1_WEIGHT     = fw_si_config( 'h1_weight' );
+  $H2_WEIGHT     = fw_si_config( 'h2_weight' );
+  $H3PLUS_WEIGHT = fw_si_config( 'h3plus_weight' );
+  $BODY_WEIGHT   = fw_si_config( 'body_weight' );
+  $EM_WEIGHT     = fw_si_config( 'emphasis_weight' );
+  $META_WEIGHT   = fw_si_config( 'meta_description_weight', 4.0 );
+
+  /**
+   * ---------------------------------------------------------
+   * PHASE 1: RAW EXTRACTION (SPLIT POOLS)
+   * ---------------------------------------------------------
+   */
+  $raw_title    = [];
+  $raw_h1       = [];
+  $raw_h2       = [];
+  $raw_h3plus   = [];
+  $raw_body     = [];
+  $raw_em       = [];
+  $raw_meta     = [];
+  $raw_url      = [];
+
+  // Meta description (reuse $head from above)
+  if ( ! empty( $head['description'] ) ) {
+    foreach ( fw_si_tokenize( $head['description'] ) as $t ) {
+      $raw_meta[ $t ] = ( $raw_meta[ $t ] ?? 0 ) + 1;
+    }
+  }
+
+  // URL tokens
+  $url_data = fw_si_get_url_tokens_with_weight( $post_id );
+  if ( ! empty( $url_data['tokens'] ) ) {
+    foreach ( $url_data['tokens'] as $t ) {
+      $raw_url[ $t ] = ( $raw_url[ $t ] ?? 0 ) + 1;
+    }
+  }
+
+  // Title
+  if ( ! empty( $head['title'] ) ) {
+    foreach ( fw_si_tokenize( $head['title'] ) as $t ) {
+      $raw_title[ $t ] = ( $raw_title[ $t ] ?? 0 ) + 1;
+    }
+  }
+
+  // H1
+  foreach ( $dom->getElementsByTagName( 'h1' ) as $n ) {
+    foreach ( fw_si_tokenize( $n->textContent ) as $t ) {
+      $raw_h1[ $t ] = ( $raw_h1[ $t ] ?? 0 ) + 1;
+    }
+  }
+
+  // H2
+  foreach ( $dom->getElementsByTagName( 'h2' ) as $n ) {
+    foreach ( fw_si_tokenize( $n->textContent ) as $t ) {
+      $raw_h2[ $t ] = ( $raw_h2[ $t ] ?? 0 ) + 1;
+    }
+  }
+
+  // H3+
+  foreach ( [ 'h3', 'h4', 'h5', 'h6' ] as $tag ) {
+    foreach ( $dom->getElementsByTagName( $tag ) as $n ) {
+      foreach ( fw_si_tokenize( $n->textContent ) as $t ) {
+        $raw_h3plus[ $t ] = ( $raw_h3plus[ $t ] ?? 0 ) + 1;
+      }
+    }
+  }
+
+        // Body: all text from content block (after script/style/exclusions). No theme-specific selectors.
+        $MAX_BODY_HITS = fw_si_config( 'max_body_hits', 4 );
+        $body_hits     = [];
+        $body_text     = '';
+        $body_el       = $dom->getElementsByTagName( 'body' )->item( 0 );
+        if ( $body_el ) {
+          $body_text = trim( $body_el->textContent ?? '' );
+          if ( $body_text !== '' ) {
+            foreach ( fw_si_tokenize( $body_text ) as $t ) {
+              $body_hits[ $t ] = ( $body_hits[ $t ] ?? 0 ) + 1;
+              if ( $body_hits[ $t ] > $MAX_BODY_HITS ) continue;
+              $raw_body[ $t ] = ( $raw_body[ $t ] ?? 0 ) + 1;
+            }
+          }
+        }
+
+  // Emphasis
+  foreach ( [ 'strong', 'em', 'i' ] as $tag ) {
+    foreach ( $dom->getElementsByTagName( $tag ) as $n ) {
+      foreach ( fw_si_tokenize( $n->textContent ) as $t ) {
+        $raw_em[ $t ] = ( $raw_em[ $t ] ?? 0 ) + 1;
+      }
+    }
+  }
+
+  /**
+   * ---------------------------------------------------------
+   * PHASE 2: APPLY WEIGHTS (RECOMBINE)
+   * ---------------------------------------------------------
+   */
+  $scores = [];
+
+  foreach ( array_unique( array_merge(
+    array_keys( $raw_title ),
+    array_keys( $raw_h1 ),
+    array_keys( $raw_h2 ),
+    array_keys( $raw_h3plus ),
+    array_keys( $raw_body ),
+    array_keys( $raw_em ),
+    array_keys( $raw_meta ),
+    array_keys( $raw_url )
+  ) ) as $token ) {
+
+    $score = 0.0;
+
+    if ( isset( $raw_meta[$token] ) )   $score += $raw_meta[$token] * $META_WEIGHT;
+    if ( isset( $raw_url[$token] ) )    $score += $raw_url[$token] * ( $url_data['weight'] ?? 1 );
+    if ( isset( $raw_title[$token] ) )  $score += $raw_title[$token] * $TITLE_WEIGHT;
+    if ( isset( $raw_h1[$token] ) )     $score += $raw_h1[$token] * $H1_WEIGHT;
+    if ( isset( $raw_h2[$token] ) )     $score += $raw_h2[$token] * $H2_WEIGHT;
+    if ( isset( $raw_h3plus[$token] ) ) $score += $raw_h3plus[$token] * $H3PLUS_WEIGHT;
+    if ( isset( $raw_em[$token] ) )     $score += $raw_em[$token] * $EM_WEIGHT;
+    if ( isset( $raw_body[$token] ) )   $score += $raw_body[$token] * $BODY_WEIGHT;
+
+    if ( $score > 0 ) {
+
+      // Canonical intent protection:
+      // If token is a URL slug token, ensure it cannot be dominated by body repetition
+      if ( isset( $raw_url[ $token ] ) ) {
+        $min_canonical = $raw_url[ $token ] * ( $url_data['weight'] ?? 1 );
+        $score = max( $score, $min_canonical );
+      }
+
+      $scores[ $token ] = $score;
+    }
+  }
+
+  /**
+   * ---------------------------------------------------------
+   * PHASE 3: DUAL POOL + DUAL SCORE OUTPUT (parity with API zone_scoring)
+   * ---------------------------------------------------------
+   * Protected: top FW_SI_KEYWORD_PROTECTED_CAP by merged score (title, h1–h3+, meta, url, emphasis).
+   * Body-only: FW_SI_KEYWORD_BODY_TIER1 then TIER2 by first appearance in body text; tier2 × TIER2_MULT on body weight.
+   */
+  $merged_scores = $scores;
+
+  $protected_tokens = [];
+  foreach ( array_keys( $merged_scores ) as $tok ) {
+    if ( fw_si_keyword_token_is_protected( $tok, $raw_title, $raw_h1, $raw_h2, $raw_h3plus, $raw_em, $raw_meta, $raw_url ) ) {
+      $protected_tokens[] = $tok;
+    }
+  }
+
+  usort(
+    $protected_tokens,
+    function ( $a, $b ) use ( $merged_scores, $raw_title, $raw_h1, $raw_h2, $raw_h3plus, $raw_body, $raw_em, $raw_meta, $raw_url ) {
+      $sa = $merged_scores[ $a ];
+      $sb = $merged_scores[ $b ];
+      if ( $sa > $sb ) {
+        return -1;
+      }
+      if ( $sa < $sb ) {
+        return 1;
+      }
+      $za = fw_si_keyword_best_zone_index( $a, $raw_title, $raw_h1, $raw_h2, $raw_h3plus, $raw_body, $raw_em, $raw_meta, $raw_url );
+      $zb = fw_si_keyword_best_zone_index( $b, $raw_title, $raw_h1, $raw_h2, $raw_h3plus, $raw_body, $raw_em, $raw_meta, $raw_url );
+      if ( $za < $zb ) {
+        return -1;
+      }
+      if ( $za > $zb ) {
+        return 1;
+      }
+      return strcmp( $a, $b );
+    }
+  );
+
+  $protected_kept = array_slice( $protected_tokens, 0, FW_SI_KEYWORD_PROTECTED_CAP );
+
+  $body_first_order = [];
+  $seen_bo          = [];
+  if ( $body_text !== '' ) {
+    foreach ( fw_si_tokenize( $body_text ) as $t ) {
+      if ( $t === '' ) {
+        continue;
+      }
+      if ( isset( $seen_bo[ $t ] ) ) {
+        continue;
+      }
+      $seen_bo[ $t ] = true;
+      $body_first_order[] = $t;
+    }
+  }
+
+  $body_only_ordered = [];
+  foreach ( $body_first_order as $t ) {
+    if ( ! isset( $raw_body[ $t ] ) ) {
+      continue;
+    }
+    if ( fw_si_keyword_token_is_protected( $t, $raw_title, $raw_h1, $raw_h2, $raw_h3plus, $raw_em, $raw_meta, $raw_url ) ) {
+      continue;
+    }
+    $body_only_ordered[] = $t;
+  }
+
+  $tier1 = array_slice( $body_only_ordered, 0, FW_SI_KEYWORD_BODY_TIER1 );
+  $tier2 = array_slice( $body_only_ordered, FW_SI_KEYWORD_BODY_TIER1, FW_SI_KEYWORD_BODY_TIER2 );
+
+  $scores = [];
+  foreach ( $protected_kept as $t ) {
+    $scores[ $t ] = $merged_scores[ $t ];
+  }
+  foreach ( $tier1 as $t ) {
+    $scores[ $t ] = $raw_body[ $t ] * $BODY_WEIGHT * 1.0;
+  }
+  foreach ( $tier2 as $t ) {
+    $scores[ $t ] = $raw_body[ $t ] * $BODY_WEIGHT * FW_SI_KEYWORD_BODY_TIER2_MULT;
+  }
+
+  $all_final = array_keys( $scores );
+  usort(
+    $all_final,
+    function ( $a, $b ) use ( $scores, $raw_title, $raw_h1, $raw_h2, $raw_h3plus, $raw_body, $raw_em, $raw_meta, $raw_url ) {
+      $sa = $scores[ $a ];
+      $sb = $scores[ $b ];
+      if ( $sa > $sb ) {
+        return -1;
+      }
+      if ( $sa < $sb ) {
+        return 1;
+      }
+      $za = fw_si_keyword_best_zone_index( $a, $raw_title, $raw_h1, $raw_h2, $raw_h3plus, $raw_body, $raw_em, $raw_meta, $raw_url );
+      $zb = fw_si_keyword_best_zone_index( $b, $raw_title, $raw_h1, $raw_h2, $raw_h3plus, $raw_body, $raw_em, $raw_meta, $raw_url );
+      if ( $za < $zb ) {
+        return -1;
+      }
+      if ( $za > $zb ) {
+        return 1;
+      }
+      return strcmp( $a, $b );
+    }
+  );
+
+  // =========================================================
+  // PRIMARY INTENT BOOST (INDEX-TIME ONLY)
+  // =========================================================
+  $PRIMARY_INTENT_BOOST = fw_si_config( 'primary_intent_boost', 1.6 );
+
+  if ( ! empty( $all_final ) && $PRIMARY_INTENT_BOOST > 1 ) {
+    $primary_token = $all_final[0];
+    if ( $primary_token !== '' && isset( $scores[ $primary_token ] ) ) {
+      $scores[ $primary_token ] *= $PRIMARY_INTENT_BOOST;
+    }
+  }
+
+    /**
+     * Absolute score (log-scaled to prevent domination)
+     */
+    $absolute = [];
+    foreach ( $scores as $k => $v ) {
+      // log(1 + x) keeps growth but dampens extremes
+      $absolute[ $k ] = round( log( 1 + $v ), 6 );
+    }
+
+    /**
+     * Relative score (normalized within page)
+     */
+    $relative = [];
+    $sum = array_sum( $scores );
+    if ( $sum ) {
+      foreach ( $scores as $k => $v ) {
+        $relative[ $k ] = round( $v / $sum, 6 );
+      }
+    }
+    
+    // DEBUG: preserve raw weighted scores before normalization
+    $raw_weighted = $scores;
+
+    $url_depth = isset( $url_data['depth'] ) ? (int) $url_data['depth'] : 0;
+
+    return [
+      'absolute'      => $absolute,
+      'relative'      => $relative,
+      'url_depth'     => $url_depth,
+      'post_modified' => $post->post_modified ? strtotime( $post->post_modified ) : 0,
+      'post_type'     => $post->post_type,
+      'is_homepage'   => (int) get_option( 'page_on_front' ) === (int) $post_id,
+
+      // DEBUG ONLY (not used for ranking)
+      '_raw' => [
+        'weighted' => $raw_weighted,
+        'sum'      => array_sum( $raw_weighted ),
+      ],
+    ];
+}

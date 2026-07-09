@@ -1,0 +1,403 @@
+<?php
+/**
+ * Copyright © 2026 SearchUs by FunnelWon.com
+ */
+
+if ( ! defined( 'ABSPATH' ) ) exit;
+
+/**
+ * API query cache: mapping (cache_key => query), trim to top 100, selective invalidation.
+ * TTL expires at 3am server time (so pre-cache at 3am aligns with expiry). Set/delete in api-client.
+ */
+
+/**
+ * TTL in seconds so the transient expires at 3:00 server time on the day that is 30 days from now.
+ * Used when setting cache entries so expiry is always at 3am (avoids mid-day churn); daily cron at 3am runs pre-cache.
+ *
+ * @return int Seconds until 3am on (today + 30 days) in WP timezone; minimum 0.
+ */
+function fw_si_query_cache_ttl_seconds_until_3am() {
+	if ( ! function_exists( 'wp_timezone' ) ) {
+		return 30 * DAY_IN_SECONDS;
+	}
+	$tz = wp_timezone();
+	$now = new DateTime( 'now', $tz );
+	$expiry_date = (clone $now)->modify( '+30 days' );
+	$expiry_3am = (clone $expiry_date)->setTime( 3, 0, 0 );
+	$ttl = $expiry_3am->getTimestamp() - $now->getTimestamp();
+	return $ttl > 0 ? $ttl : 0;
+}
+
+if ( ! defined( 'FW_SI_OPTION_QUERY_CACHE_MAP' ) ) {
+	define( 'FW_SI_OPTION_QUERY_CACHE_MAP', 'fw_si_query_cache_map' );
+}
+
+/** Max number of cached queries to keep (by query log count). */
+if ( ! defined( 'FW_SI_QUERY_CACHE_MAX_ENTRIES' ) ) {
+	define( 'FW_SI_QUERY_CACHE_MAX_ENTRIES', 100 );
+}
+
+/** Option: cache_key => list of document IDs in that cached result (for selective invalidation). */
+if ( ! defined( 'FW_SI_OPTION_QUERY_CACHE_KEY_TO_DOCS' ) ) {
+	define( 'FW_SI_OPTION_QUERY_CACHE_KEY_TO_DOCS', 'fw_si_query_cache_key_to_docs' );
+}
+
+/**
+ * Extract document IDs from API payload for selective invalidation.
+ * Prefer titles/urls (keyed by doc ID). Fallback: keys of 'all' when they look like doc IDs (not 0-indexed).
+ *
+ * @param array $payload Decoded API query response.
+ * @return array List of document IDs as strings.
+ */
+function fw_si_query_cache_doc_ids_from_payload( array $payload ) {
+	$ids = [];
+	if ( ! empty( $payload['titles'] ) && is_array( $payload['titles'] ) ) {
+		foreach ( array_keys( $payload['titles'] ) as $id ) {
+			$ids[] = (string) $id;
+		}
+	}
+	if ( ! empty( $payload['urls'] ) && is_array( $payload['urls'] ) ) {
+		foreach ( array_keys( $payload['urls'] ) as $id ) {
+			$ids[] = (string) $id;
+		}
+	}
+	if ( empty( $ids ) && ! empty( $payload['content'] ) && is_array( $payload['content'] ) ) {
+		foreach ( $payload['content'] as $id ) {
+			$id_str = (string) $id;
+			if ( $id_str !== '' && $id_str !== '0' ) {
+				$ids[] = $id_str;
+			}
+		}
+	}
+	if ( empty( $ids ) && ! empty( $payload['all'] ) && is_array( $payload['all'] ) ) {
+		foreach ( array_keys( $payload['all'] ) as $id ) {
+			$id_str = (string) $id;
+			if ( $id_str !== '' && $id_str !== '0' ) {
+				$ids[] = $id_str;
+			}
+		}
+	}
+	return array_values( array_unique( $ids ) );
+}
+
+/**
+ * Register which document IDs are in this cached result (for selective invalidation on edit/removal).
+ *
+ * @param string $cache_key Transient key.
+ * @param array  $payload   Decoded API query response.
+ */
+function fw_si_query_cache_register_doc_ids( $cache_key, array $payload ) {
+	if ( $cache_key === '' ) {
+		return;
+	}
+	$doc_ids = fw_si_query_cache_doc_ids_from_payload( $payload );
+	if ( empty( $doc_ids ) ) {
+		return;
+	}
+	$map = get_option( FW_SI_OPTION_QUERY_CACHE_KEY_TO_DOCS, [] );
+	if ( ! is_array( $map ) ) {
+		$map = [];
+	}
+	$map[ $cache_key ] = $doc_ids;
+	update_option( FW_SI_OPTION_QUERY_CACHE_KEY_TO_DOCS, $map, false );
+}
+
+/**
+ * Remove a cache key from the key-to-docs map (call when deleting a transient).
+ *
+ * @param string $cache_key Transient key.
+ */
+function fw_si_query_cache_unregister_key_from_docs( $cache_key ) {
+	if ( $cache_key === '' ) {
+		return;
+	}
+	$map = get_option( FW_SI_OPTION_QUERY_CACHE_KEY_TO_DOCS, [] );
+	if ( ! is_array( $map ) ) {
+		return;
+	}
+	unset( $map[ $cache_key ] );
+	update_option( FW_SI_OPTION_QUERY_CACHE_KEY_TO_DOCS, $map, false );
+}
+
+/**
+ * Invalidate only cached queries that contain any of the given document IDs (e.g. after delta remove/update).
+ *
+ * @param array $doc_ids Document IDs to invalidate (strings, e.g. post IDs or "media:attachment:123").
+ */
+function fw_si_query_cache_invalidate_for_doc_ids( array $doc_ids ) {
+	if ( empty( $doc_ids ) ) {
+		return;
+	}
+	$doc_set = array_flip( array_map( 'strval', $doc_ids ) );
+	$map = get_option( FW_SI_OPTION_QUERY_CACHE_MAP, [] );
+	$key_to_docs = get_option( FW_SI_OPTION_QUERY_CACHE_KEY_TO_DOCS, [] );
+	if ( ! is_array( $key_to_docs ) ) {
+		$key_to_docs = [];
+	}
+	$changed = false;
+	foreach ( $key_to_docs as $cache_key => $cached_doc_ids ) {
+		if ( ! is_array( $cached_doc_ids ) ) {
+			continue;
+		}
+		$has_match = false;
+		foreach ( $cached_doc_ids as $id ) {
+			if ( isset( $doc_set[ (string) $id ] ) ) {
+				$has_match = true;
+				break;
+			}
+		}
+		if ( ! $has_match ) {
+			continue;
+		}
+		delete_transient( $cache_key );
+		if ( is_array( $map ) ) {
+			unset( $map[ $cache_key ] );
+		}
+		unset( $key_to_docs[ $cache_key ] );
+		$changed = true;
+	}
+	if ( $changed ) {
+		if ( is_array( $map ) ) {
+			update_option( FW_SI_OPTION_QUERY_CACHE_MAP, $map, false );
+		}
+		update_option( FW_SI_OPTION_QUERY_CACHE_KEY_TO_DOCS, $key_to_docs, false );
+	}
+}
+
+/**
+ * Build cache key for a query (must match core/api-client.php).
+ *
+ * @param string $query Search query.
+ * @return string Transient key or empty if site_id unavailable.
+ */
+function fw_si_get_query_cache_key( $query ) {
+	if ( ! function_exists( 'fw_si_get_site_id' ) || ! function_exists( 'fw_si_tier' ) ) {
+		return '';
+	}
+	$site_id = fw_si_get_site_id();
+	if ( $site_id === '' ) {
+		return '';
+	}
+	$tier = fw_si_tier();
+	return 'fw_si_query_' . md5( $site_id . "\0" . $query . "\0" . $tier );
+}
+
+/**
+ * Register a cache key -> query in the mapping (call when setting a transient).
+ *
+ * @param string $cache_key Transient key.
+ * @param string $query     Query string.
+ */
+function fw_si_query_cache_register( $cache_key, $query ) {
+	if ( $cache_key === '' || $query === '' ) {
+		return;
+	}
+	$map = get_option( FW_SI_OPTION_QUERY_CACHE_MAP, [] );
+	if ( ! is_array( $map ) ) {
+		$map = [];
+	}
+	$map[ $cache_key ] = $query;
+	update_option( FW_SI_OPTION_QUERY_CACHE_MAP, $map, false );
+}
+
+/**
+ * Unregister a cache key from the mapping (call when deleting a transient).
+ *
+ * @param string $cache_key Transient key.
+ */
+function fw_si_query_cache_unregister( $cache_key ) {
+	if ( $cache_key === '' ) {
+		return;
+	}
+	$map = get_option( FW_SI_OPTION_QUERY_CACHE_MAP, [] );
+	if ( ! is_array( $map ) ) {
+		return;
+	}
+	unset( $map[ $cache_key ] );
+	update_option( FW_SI_OPTION_QUERY_CACHE_MAP, $map, false );
+}
+
+/**
+ * Clear the cache key -> query mapping (e.g. when clearing all transients).
+ */
+function fw_si_query_cache_clear_map() {
+	delete_option( FW_SI_OPTION_QUERY_CACHE_MAP );
+}
+
+/**
+ * Clear the cache key -> doc_ids mapping (call when clearing all query transients).
+ */
+function fw_si_query_cache_clear_key_to_docs() {
+	if ( defined( 'FW_SI_OPTION_QUERY_CACHE_KEY_TO_DOCS' ) ) {
+		delete_option( FW_SI_OPTION_QUERY_CACHE_KEY_TO_DOCS );
+	}
+}
+
+/**
+ * Trim cache to top N queries by log count. Delete transients and map entries for the rest.
+ *
+ * @param int $max Max entries to keep (default FW_SI_QUERY_CACHE_MAX_ENTRIES).
+ */
+function fw_si_query_cache_trim_to_top( $max = 0 ) {
+	if ( $max <= 0 ) {
+		$max = (int) ( defined( 'FW_SI_QUERY_CACHE_MAX_ENTRIES' ) ? FW_SI_QUERY_CACHE_MAX_ENTRIES : 100 );
+	}
+	$map = get_option( FW_SI_OPTION_QUERY_CACHE_MAP, [] );
+	if ( ! is_array( $map ) || count( $map ) <= $max ) {
+		return;
+	}
+	if ( ! function_exists( 'fw_si_get_top_queries_for_precache' ) ) {
+		return;
+	}
+	$keep_queries = fw_si_get_top_queries_for_precache( $max );
+	$keep_keys = [];
+	foreach ( $keep_queries as $q ) {
+		$key = fw_si_get_query_cache_key( $q );
+		if ( $key !== '' ) {
+			$keep_keys[ $key ] = true;
+		}
+	}
+	$key_to_docs = get_option( FW_SI_OPTION_QUERY_CACHE_KEY_TO_DOCS, [] );
+	if ( ! is_array( $key_to_docs ) ) {
+		$key_to_docs = [];
+	}
+	$removed = 0;
+	foreach ( array_keys( $map ) as $cache_key ) {
+		if ( isset( $keep_keys[ $cache_key ] ) ) {
+			continue;
+		}
+		delete_transient( $cache_key );
+		unset( $map[ $cache_key ] );
+		unset( $key_to_docs[ $cache_key ] );
+		$removed++;
+	}
+	if ( $removed > 0 ) {
+		update_option( FW_SI_OPTION_QUERY_CACHE_MAP, $map, false );
+		update_option( FW_SI_OPTION_QUERY_CACHE_KEY_TO_DOCS, $key_to_docs, false );
+	}
+}
+
+/**
+ * Get tokens for a query (tokenize; optionally expand with synonyms for overlap check).
+ *
+ * @param string   $query Query string.
+ * @param array|null $index Optional. Keyword index (avoids get_option when caller already has it, e.g. in a loop).
+ * @return array List of token strings.
+ */
+function fw_si_query_cache_tokens_for_query( $query, $index = null ) {
+	$tokens = [];
+	if ( function_exists( 'fw_si_tokenize' ) ) {
+		$tokens = fw_si_tokenize( $query );
+		$tokens = is_array( $tokens ) ? $tokens : [];
+	}
+	if ( function_exists( 'fw_si_resolve_query_tokens_for_intent_check' ) ) {
+		$index = is_array( $index ) ? $index : [];
+		$expanded = fw_si_resolve_query_tokens_for_intent_check( $tokens, $index );
+		if ( is_array( $expanded ) ) {
+			$tokens = array_values( array_unique( array_merge( $tokens, $expanded ) ) );
+		}
+	}
+	return $tokens;
+}
+
+/**
+ * Get tokens associated with a post. Index is on API; no token_map in plugin. Returns empty.
+ *
+ * @param int $post_id Post ID (content). Also checks media:attachment:$post_id.
+ * @return array List of token strings (empty).
+ */
+function fw_si_query_cache_tokens_for_post( $post_id ) {
+	// Intentionally unused: index is on API; no token_map in plugin.
+	return [];
+}
+
+/**
+ * Get all tokens mentioned in the synonym config (for selective invalidation on synonym save).
+ *
+ * @return array List of token strings (from phrases and canonicals, tokenized).
+ */
+function fw_si_query_cache_tokens_from_synonyms() {
+	$tokens = [];
+	if ( ! function_exists( 'fw_si_get_synonym_map' ) || ! function_exists( 'fw_si_tokenize' ) ) {
+		return $tokens;
+	}
+	$map = fw_si_get_synonym_map();
+	if ( ! is_array( $map ) ) {
+		return $tokens;
+	}
+	foreach ( $map as $canonical => $phrases ) {
+		$tokens[] = $canonical;
+		foreach ( (array) $phrases as $phrase ) {
+			$phrase_tokens = fw_si_tokenize( $phrase );
+			if ( is_array( $phrase_tokens ) ) {
+				$tokens = array_merge( $tokens, $phrase_tokens );
+			}
+		}
+	}
+	return array_values( array_unique( array_filter( $tokens ) ) );
+}
+
+/**
+ * Find cached queries whose tokens overlap the given set. Returns list of query strings.
+ *
+ * @param array $tokens Set of tokens (e.g. from a post or synonym config).
+ * @return array Query strings that should be invalidated.
+ */
+function fw_si_query_cache_queries_overlapping_tokens( array $tokens ) {
+	if ( empty( $tokens ) ) {
+		return [];
+	}
+	$token_set = array_flip( array_map( 'strtolower', $tokens ) );
+	$map = get_option( FW_SI_OPTION_QUERY_CACHE_MAP, [] );
+	if ( ! is_array( $map ) || empty( $map ) ) {
+		return [];
+	}
+	// Index is on API; no stored index for token resolution.
+	$index = [];
+	$to_invalidate = [];
+	foreach ( $map as $cache_key => $query ) {
+		$query_tokens = fw_si_query_cache_tokens_for_query( $query, $index );
+		foreach ( $query_tokens as $t ) {
+			if ( isset( $token_set[ strtolower( $t ) ] ) ) {
+				$to_invalidate[] = $query;
+				break;
+			}
+		}
+	}
+	return array_values( array_unique( $to_invalidate ) );
+}
+
+/**
+ * Invalidate and refresh cache entries for queries that overlap the given tokens.
+ * Deletes their transients, removes from map, then calls API for each to repopulate.
+ *
+ * @param array $tokens Tokens that define "related" (e.g. post's tokens or synonym config tokens).
+ */
+function fw_si_query_cache_invalidate_and_refresh_for_tokens( array $tokens ) {
+	$queries = fw_si_query_cache_queries_overlapping_tokens( $tokens );
+	if ( empty( $queries ) ) {
+		return;
+	}
+	if ( ! function_exists( 'fw_si_query_api' ) ) {
+		return;
+	}
+	foreach ( $queries as $query ) {
+		$key = fw_si_get_query_cache_key( $query );
+		if ( $key === '' ) {
+			continue;
+		}
+		delete_transient( $key );
+		fw_si_query_cache_unregister( $key );
+		fw_si_query_api( $query, [ 'skip_log' => true ] );
+	}
+}
+
+/**
+ * On synonym save: selectively invalidate and refresh cache for queries overlapping synonym tokens.
+ */
+add_action( 'update_option_fw_si_intent_synonyms_raw', function () {
+	$tokens = fw_si_query_cache_tokens_from_synonyms();
+	if ( ! empty( $tokens ) ) {
+		fw_si_query_cache_invalidate_and_refresh_for_tokens( $tokens );
+	}
+}, 20, 0 );

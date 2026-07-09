@@ -1,0 +1,438 @@
+<?php
+/**
+ * SERP color theme: CSS custom properties on .fw-si-serp-main, admin UI, sanitize, cache hooks.
+ *
+ * @package FunnelWon_Search_Engine
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+/**
+ * Ordered keys for admin grid (row-major 2×5) and storage.
+ *
+ * @return string[]
+ */
+function fw_si_serp_theme_color_keys(): array {
+	return [ 'bg', 'primary', 'secondary', 'link', 'accent', 'surface', 'border', 'btn_text', 'btn_muted', 'synonym' ];
+}
+
+/**
+ * Factory hex values matching shipped fw-si-serp.css fallbacks (omit from DB when unchanged).
+ * `bg` factory #FFFFFF means “no override”: CSS uses transparent (theme shows through).
+ *
+ * @return array<string, string|null>
+ */
+function fw_si_serp_theme_factory_hexes(): array {
+	return [
+		'bg'        => '#FFFFFF',
+		'primary'   => '#202124',
+		'secondary' => '#5f6368',
+		'link'      => '#1a0dab',
+		'accent'    => '#1a73e8',
+		'surface'   => '#ffffff',
+		'border'    => '#dadce0',
+		'btn_text'  => '#ffffff',
+		'btn_muted' => '#f1f3f4',
+		'synonym'   => '#5f6368',
+	];
+}
+
+/**
+ * Human labels for admin (same order as fw_si_serp_theme_color_keys()).
+ *
+ * @return array<string, string>
+ */
+function fw_si_serp_theme_field_labels(): array {
+	return [
+		'bg'        => __( 'SERP Background', 'searchus' ),
+		'primary'   => __( 'Primary Text', 'searchus' ),
+		'secondary' => __( 'Secondary Text', 'searchus' ),
+		'link'      => __( 'Links', 'searchus' ),
+		'accent'    => __( 'Accents', 'searchus' ),
+		'surface'   => __( 'Search Box / Tiles', 'searchus' ),
+		'border'    => __( 'Borders & Dividers', 'searchus' ),
+		'btn_text'  => __( 'Primary Button Text', 'searchus' ),
+		'btn_muted' => __( 'Subtle Button background', 'searchus' ),
+		'synonym'   => __( 'Synonym / Italic Headings', 'searchus' ),
+	];
+}
+
+/**
+ * Normalize #rgb or #rrggbb to #RRGGBB; invalid returns ''.
+ *
+ * @param mixed $value Raw input.
+ * @return string '' or #RRGGBB uppercase
+ */
+function fw_si_sanitize_serp_theme_hex( $value ): string {
+	if ( ! is_string( $value ) ) {
+		return '';
+	}
+	$s = trim( $value );
+	if ( $s === '' ) {
+		return '';
+	}
+	if ( $s[0] !== '#' ) {
+		$s = '#' . $s;
+	}
+	if ( ! preg_match( '/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/', $s ) ) {
+		return '';
+	}
+	if ( strlen( $s ) === 4 ) {
+		$r = $s[1];
+		$g = $s[2];
+		$b = $s[3];
+		$s = '#' . $r . $r . $g . $g . $b . $b;
+	}
+	return strtoupper( $s );
+}
+
+/**
+ * Saved theme colors from fw_si_config (only valid hex values).
+ *
+ * @return array<string, string>
+ */
+function fw_si_get_serp_theme_colors_saved(): array {
+	$config = get_option( 'fw_si_config', [] );
+	$raw    = ( is_array( $config ) && isset( $config['serp_theme_colors'] ) && is_array( $config['serp_theme_colors'] ) )
+		? $config['serp_theme_colors']
+		: [];
+	$out    = [];
+	foreach ( fw_si_serp_theme_color_keys() as $key ) {
+		if ( ! isset( $raw[ $key ] ) ) {
+			continue;
+		}
+		$hex = fw_si_sanitize_serp_theme_hex( $raw[ $key ] );
+		if ( $hex !== '' ) {
+			$out[ $key ] = $hex;
+		}
+	}
+	return $out;
+}
+
+/**
+ * Effective color for admin display: saved or factory.
+ *
+ * @param string $key Config key.
+ * @return string Hex for color input (bg uses factory #FFFFFF when unset = inherit in CSS).
+ */
+function fw_si_serp_theme_effective_hex_for_ui( string $key ): string {
+	$saved   = fw_si_get_serp_theme_colors_saved();
+	$factory = fw_si_serp_theme_factory_hexes();
+	if ( isset( $saved[ $key ] ) ) {
+		return $saved[ $key ];
+	}
+	$fac = $factory[ $key ] ?? null;
+	return is_string( $fac ) ? $fac : '#FFFFFF';
+}
+
+/**
+ * Parse sanitized hex to 0–255 RGB components.
+ *
+ * @return array{r:int,g:int,b:int}|null
+ */
+function fw_si_serp_hex_to_rgb( string $hex ): ?array {
+	$hex = fw_si_sanitize_serp_theme_hex( $hex );
+	if ( $hex === '' ) {
+		return null;
+	}
+	$h = ltrim( $hex, '#' );
+	return [
+		'r' => hexdec( substr( $h, 0, 2 ) ),
+		'g' => hexdec( substr( $h, 2, 2 ) ),
+		'b' => hexdec( substr( $h, 4, 2 ) ),
+	];
+}
+
+/**
+ * WCAG 2.x relative luminance for sRGB hex (0–1).
+ */
+function fw_si_serp_hex_relative_luminance( string $hex ): float {
+	$rgb = fw_si_serp_hex_to_rgb( $hex );
+	if ( ! $rgb ) {
+		return 0.5;
+	}
+	$lin = [];
+	foreach ( [ 'r', 'g', 'b' ] as $ch ) {
+		$c     = $rgb[ $ch ] / 255.0;
+		$lin[] = $c <= 0.03928 ? $c / 12.92 : pow( ( $c + 0.055 ) / 1.055, 2.4 );
+	}
+	return 0.2126 * $lin[0] + 0.7152 * $lin[1] + 0.0722 * $lin[2];
+}
+
+/**
+ * Linear mix between two sRGB hex colors. $t = 0 → $from_hex, $t = 1 → $to_hex.
+ */
+function fw_si_serp_mix_hex( string $from_hex, string $to_hex, float $t ): string {
+	$a = fw_si_serp_hex_to_rgb( $from_hex );
+	$b = fw_si_serp_hex_to_rgb( $to_hex );
+	if ( ! $a || ! $b ) {
+		return '#5F6368';
+	}
+	$t = max( 0.0, min( 1.0, $t ) );
+	$r = (int) round( $a['r'] + ( $b['r'] - $a['r'] ) * $t );
+	$g = (int) round( $a['g'] + ( $b['g'] - $a['g'] ) * $t );
+	$v = (int) round( $a['b'] + ( $b['b'] - $a['b'] ) * $t );
+	return sprintf( '#%02X%02X%02X', $r, $g, $v );
+}
+
+/**
+ * WCAG 2.x contrast ratio between two hex colors (1–21).
+ */
+function fw_si_serp_contrast_ratio( string $hex_a, string $hex_b ): float {
+	$la      = fw_si_serp_hex_relative_luminance( $hex_a );
+	$lb      = fw_si_serp_hex_relative_luminance( $hex_b );
+	$lighter = max( $la, $lb );
+	$darker  = min( $la, $lb );
+	return ( $lighter + 0.05 ) / ( $darker + 0.05 );
+}
+
+/**
+ * Nudge $fg_hex toward black or white until it has at least $min_ratio contrast with $bg_hex.
+ * Returns the original color when contrast is already sufficient.
+ *
+ * @return string #RRGGBB uppercase
+ */
+function fw_si_serp_ensure_contrast( string $fg_hex, string $bg_hex, float $min_ratio = 3.0 ): string {
+	$fg_hex = fw_si_sanitize_serp_theme_hex( $fg_hex );
+	$bg_hex = fw_si_sanitize_serp_theme_hex( $bg_hex );
+	if ( $fg_hex === '' ) {
+		$fg_hex = '#5F6368';
+	}
+	if ( $bg_hex === '' ) {
+		$bg_hex = '#FFFFFF';
+	}
+	if ( fw_si_serp_contrast_ratio( $fg_hex, $bg_hex ) >= $min_ratio ) {
+		return strtoupper( $fg_hex );
+	}
+	$bg_lum = fw_si_serp_hex_relative_luminance( $bg_hex );
+	$pole   = $bg_lum >= 0.5 ? '#000000' : '#FFFFFF';
+	$lo     = 0.0;
+	$hi     = 1.0;
+	for ( $i = 0; $i < 16; $i++ ) {
+		$mid = ( $lo + $hi ) / 2.0;
+		$try = fw_si_serp_mix_hex( $fg_hex, $pole, $mid );
+		if ( fw_si_serp_contrast_ratio( $try, $bg_hex ) >= $min_ratio ) {
+			$hi = $mid;
+		} else {
+			$lo = $mid;
+		}
+	}
+	return strtoupper( fw_si_serp_mix_hex( $fg_hex, $pole, $hi ) );
+}
+
+/**
+ * Clear + submit icon colors inside the search box, derived from the search box fill (surface).
+ * Light surfaces: mix 40% toward black; dark surfaces: mix 40% toward white (WCAG luminance ≥ 0.5 = "light").
+ *
+ * @return array{default:string,hover:string} #RRGGBB uppercase
+ */
+function fw_si_serp_search_box_icon_hexes( string $surface_hex ): array {
+	$surface = fw_si_sanitize_serp_theme_hex( $surface_hex );
+	if ( $surface === '' ) {
+		$surface = '#FFFFFF';
+	}
+	$lum = fw_si_serp_hex_relative_luminance( $surface );
+	if ( $lum >= 0.5 ) {
+		$default = fw_si_serp_mix_hex( $surface, '#000000', 0.4 );
+		$hover   = fw_si_serp_mix_hex( $surface, '#000000', 0.58 );
+	} else {
+		$default = fw_si_serp_mix_hex( $surface, '#FFFFFF', 0.4 );
+		$hover   = fw_si_serp_mix_hex( $surface, '#FFFFFF', 0.58 );
+	}
+	return [
+		'default' => strtoupper( $default ),
+		'hover'   => strtoupper( $hover ),
+	];
+}
+
+/**
+ * Build inline CSS for .fw-si-serp-main custom properties (main is full width; .fw-si-serp-inner is the 800px column).
+ *
+ * @return string Safe CSS (no user-controlled raw CSS; values are hex-only).
+ */
+function fw_si_get_serp_theme_inline_css(): string {
+	$colors = fw_si_get_serp_theme_colors_saved();
+	$lines  = [];
+	foreach ( $colors as $key => $hex ) {
+		if ( $hex === '' ) {
+			continue;
+		}
+		$var     = 'fw-si-serp-' . str_replace( '_', '-', $key );
+		$lines[] = '--' . $var . ': ' . $hex . ';';
+	}
+	$surface_effective = fw_si_serp_theme_effective_hex_for_ui( 'surface' );
+	$icons             = fw_si_serp_search_box_icon_hexes( $surface_effective );
+	$lines[]           = '--fw-si-serp-search-box-icon: ' . $icons['default'] . ';';
+	$lines[]           = '--fw-si-serp-search-box-icon-hover: ' . $icons['hover'] . ';';
+
+	$bg_effective  = fw_si_serp_theme_effective_hex_for_ui( 'bg' );
+	$sec_effective = fw_si_serp_theme_effective_hex_for_ui( 'secondary' );
+	$api0_color    = fw_si_serp_ensure_contrast( $sec_effective, $bg_effective, 3.0 );
+	$lines[]       = '--fw-si-serp-api-0-color: ' . $api0_color . ';';
+
+	return '.fw-si-serp-main{' . implode( '', $lines ) . '}';
+}
+
+/**
+ * Sanitize serp_theme_colors from posted fw_si_config fragment; merge into full $config.
+ *
+ * @param array<string, mixed> $config Config array being sanitized.
+ * @return array<string, mixed>
+ */
+function fw_si_sanitize_serp_theme_config( array $config ): array {
+	$factory = fw_si_serp_theme_factory_hexes();
+	$posted  = isset( $config['serp_theme_colors'] ) && is_array( $config['serp_theme_colors'] )
+		? $config['serp_theme_colors']
+		: [];
+
+	unset( $config['serp_theme_use_bg'] );
+
+	$clean = [];
+
+	foreach ( fw_si_serp_theme_color_keys() as $key ) {
+		if ( ! isset( $posted[ $key ] ) ) {
+			continue;
+		}
+		$hex = fw_si_sanitize_serp_theme_hex( $posted[ $key ] );
+		if ( $hex === '' ) {
+			continue;
+		}
+		$fac = $factory[ $key ] ?? null;
+		if ( is_string( $fac ) && strtoupper( $fac ) === $hex ) {
+			continue;
+		}
+		$clean[ $key ] = $hex;
+	}
+
+	if ( empty( $clean ) ) {
+		unset( $config['serp_theme_colors'] );
+		return $config;
+	}
+
+	$config['serp_theme_colors'] = $clean;
+	return $config;
+}
+
+/**
+ * After options save: purge caches if SERP theme keys changed.
+ *
+ * @param mixed $old_value Previous option value.
+ * @param mixed $value     New value.
+ */
+function fw_si_serp_theme_on_config_update( $old_value, $value ): void {
+	$old = is_array( $old_value ) ? $old_value : [];
+	$new = is_array( $value ) ? $value : [];
+	$a   = isset( $old['serp_theme_colors'] ) && is_array( $old['serp_theme_colors'] ) ? $old['serp_theme_colors'] : [];
+	$b   = isset( $new['serp_theme_colors'] ) && is_array( $new['serp_theme_colors'] ) ? $new['serp_theme_colors'] : [];
+	if ( $a === $b ) {
+		return;
+	}
+	fw_si_serp_theme_run_cache_invalidation();
+}
+
+/**
+ * Fire hooks and best-effort page cache purges (11b).
+ */
+function fw_si_serp_theme_run_cache_invalidation(): void {
+	/**
+	 * Fires after SERP theme colors were saved or reset.
+	 */
+	do_action( 'fw_si_serp_theme_saved' );
+
+	if ( function_exists( 'rocket_clean_domain' ) ) {
+		rocket_clean_domain();
+	}
+	if ( function_exists( 'litespeed_purge_all' ) ) {
+		litespeed_purge_all();
+	}
+	if ( function_exists( 'w3tc_flush_all' ) ) {
+		w3tc_flush_all();
+	}
+	if ( function_exists( 'wpfc_clear_all_cache' ) ) {
+		wpfc_clear_all_cache( true );
+	}
+	if ( function_exists( 'ce_clear_cache' ) ) {
+		ce_clear_cache();
+	}
+
+	if ( apply_filters( 'fw_si_serp_theme_flush_object_cache', false ) ) {
+		wp_cache_flush();
+	}
+}
+
+/**
+ * Enqueue inline SERP theme CSS when main stylesheet is loaded.
+ */
+function fw_si_enqueue_serp_theme_inline_style(): void {
+	if ( ! wp_style_is( 'fw-si-serp', 'enqueued' ) ) {
+		return;
+	}
+	$css = fw_si_get_serp_theme_inline_css();
+	if ( $css !== '' ) {
+		wp_add_inline_style( 'fw-si-serp', $css );
+	}
+}
+
+add_action( 'wp_enqueue_scripts', 'fw_si_enqueue_serp_theme_inline_style', 99 );
+
+add_action( 'update_option_fw_si_config', 'fw_si_serp_theme_on_config_update', 10, 2 );
+
+/**
+ * Reset SERP theme to defaults (fresh install: no overrides).
+ */
+function fw_si_handle_admin_reset_serp_theme(): void {
+	check_admin_referer( 'fw_si_reset_serp_theme' );
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_die( esc_html__( 'Sorry, you are not allowed to do that.', 'searchus' ) );
+	}
+	if ( ! function_exists( 'fw_si_settings_page_can_edit' ) || ! fw_si_settings_page_can_edit() ) {
+		wp_safe_redirect(
+			add_query_arg(
+				[
+					'page'                    => 'searchus',
+					'fw_si_serp_reset_denied' => '1',
+				],
+				admin_url( 'admin.php' )
+			)
+		);
+		exit;
+	}
+	$config = get_option( 'fw_si_config', [] );
+	if ( ! is_array( $config ) ) {
+		$config = [];
+	}
+	unset( $config['serp_theme_colors'] );
+	update_option( 'fw_si_config', $config );
+	fw_si_serp_theme_run_cache_invalidation();
+	set_transient( 'fw_si_serp_theme_reset_notice', '1', 60 );
+	// Clean URL only — no fw_serp_theme_reset query arg. Otherwise options.php redirects
+	// back to wp_get_referer() after Save and the arg sticks forever in _wp_http_referer.
+	wp_safe_redirect( admin_url( 'admin.php?page=searchus' ) );
+	exit;
+}
+
+add_action( 'admin_post_fw_si_reset_serp_theme', 'fw_si_handle_admin_reset_serp_theme' );
+
+/**
+ * Drop legacy ?fw_serp_theme_reset=1 from the address bar (bookmarks / old redirects).
+ */
+add_action(
+	'load-toplevel_page_searchus',
+	function (): void {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Admin-only legacy query arg cleanup.
+		if ( ! isset( $_GET['fw_serp_theme_reset'] ) ) {
+			return;
+		}
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		if ( sanitize_text_field( wp_unslash( (string) $_GET['fw_serp_theme_reset'] ) ) !== '1' ) {
+			return;
+		}
+		wp_safe_redirect( remove_query_arg( 'fw_serp_theme_reset' ) );
+		exit;
+	}
+);

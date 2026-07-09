@@ -1,0 +1,382 @@
+<?php
+/**
+ * Copyright © 2026 SearchUs by FunnelWon.com
+ */
+
+if ( ! defined( 'ABSPATH' ) ) exit;
+
+/**
+ * Immutable JSON keys on SearchUs query/usage payloads for service-supplied attribution HTML.
+ * Values must match the API; see Docs/PAYLOAD-CONTRACT.md.
+ */
+const FW_SI_Q_ATTRIB_LEGACY          = 'branding_html';
+const FW_SI_Q_ATTRIB_BELOW_RESULTS   = 'branding_html_below_results';
+const FW_SI_Q_ATTRIB_UNDER_SEARCH    = 'branding_html_under_search';
+const FW_SI_Q_ATTRIB_PLACEMENT       = 'branding_placement';
+
+/**
+ * Search result payload assembly for the SERP and theme search integration.
+ *
+ * `fw_si_get_search_results()` requests ranked results from the SearchUs API
+ * (`fw_si_query_api()` → POST /v1/query) when a site ID is configured, then
+ * applies in-plugin enrichments (promotions, hero images, synonym display).
+ * Returns an empty/error-shaped payload when the site ID is missing or the API
+ * cannot return a valid result set. See Docs/PAYLOAD-CONTRACT.md for payload shape.
+ */
+
+/**
+ * @param array $ids    Result IDs in order.
+ * @param array $results Per-id rows from the index scorer.
+ * @return array{ids:array<int|string>,variant_urls:array}
+ */
+function fw_si_dedupe_video_variant_ids( array $ids, array $results ): array {
+  $out_ids        = [];
+  $cluster_owner  = [];
+  $variant_urls   = [];
+  $seen_url_per_owner = [];
+
+  foreach ( $ids as $pid ) {
+    $row = $results[ $pid ] ?? null;
+    if ( ! is_array( $row ) ) {
+      $out_ids[] = $pid;
+      continue;
+    }
+
+    $media_type = (string) ( $row['media_type'] ?? $row['meta']['media_type'] ?? $row['meta']['type'] ?? 'image' );
+    // Cluster video and embed together so .mp4 and .webm variants show as one result.
+    if ( $media_type !== 'video' && $media_type !== 'embed' ) {
+      $out_ids[] = $pid;
+      continue;
+    }
+
+    $meta = is_array( $row['meta'] ?? null ) ? $row['meta'] : [];
+    $url  = trim( (string) ( $meta['url'] ?? '' ) );
+    if ( $url === '' ) {
+      $out_ids[] = $pid;
+      continue;
+    }
+
+    $parent_id = (int) ( $meta['parent'] ?? $meta['post_parent'] ?? $meta['container_post_id'] ?? 0 );
+    $path_raw = wp_parse_url( $url, PHP_URL_PATH );
+    $path     = is_string( $path_raw ) ? $path_raw : '';
+    $stem = strtolower( preg_replace( '/\.[a-z0-9]{2,5}$/i', '', $path ) );
+    $stem = preg_replace( '/\s+/', '', $stem );
+    if ( $stem === '' ) {
+      $title = (string) ( $row['title'] ?? '' );
+      $stem = strtolower( preg_replace( '/[^a-z0-9]+/i', '', $title ) );
+    }
+    if ( $stem === '' ) {
+      $out_ids[] = $pid;
+      continue;
+    }
+
+    $cluster_key = $parent_id . '|' . $stem;
+    if ( ! isset( $cluster_owner[ $cluster_key ] ) ) {
+      $cluster_owner[ $cluster_key ] = $pid;
+      $out_ids[] = $pid;
+      $variant_urls[ $pid ] = [];
+      $seen_url_per_owner[ $pid ] = [ $url => true ];
+      continue;
+    }
+
+    $owner = $cluster_owner[ $cluster_key ];
+    if ( ! isset( $variant_urls[ $owner ] ) ) {
+      $variant_urls[ $owner ] = [];
+    }
+    if ( ! isset( $seen_url_per_owner[ $owner ] ) ) {
+      $seen_url_per_owner[ $owner ] = [];
+    }
+    if ( ! isset( $seen_url_per_owner[ $owner ][ $url ] ) ) {
+      $variant_urls[ $owner ][] = $url;
+      $seen_url_per_owner[ $owner ][ $url ] = true;
+    }
+  }
+
+  return [
+    'ids'          => array_values( $out_ids ),
+    'variant_urls' => $variant_urls,
+  ];
+}
+
+/**
+ * Build site-wide vertical capabilities from index contents.
+ *
+ * @param array $index Full keyword index.
+ * @return array<string,bool>
+ */
+function fw_si_build_index_vertical_capabilities( array $index ): array {
+  $caps = [
+    'all'       => true,
+    'images'    => false,
+    'media'     => false,
+    'videos'    => false,
+    'documents' => false,
+    'audio'     => false,
+    'products'  => false,
+  ];
+
+  $content_items = isset( $index['content'] ) && is_array( $index['content'] ) ? $index['content'] : [];
+  $media_items   = isset( $index['media'] ) && is_array( $index['media'] ) ? $index['media'] : [];
+  $product_items = isset( $index['product'] ) && is_array( $index['product'] ) ? $index['product'] : [];
+
+  $caps['products'] = ! empty( $product_items );
+  $caps['media']    = ! empty( $media_items );
+
+  if ( ! empty( $media_items ) ) {
+    foreach ( $media_items as $media_row ) {
+      if ( ! is_array( $media_row ) ) {
+        continue;
+      }
+      $media_type = (string) ( $media_row['media_type'] ?? $media_row['type'] ?? $media_row['meta']['media_type'] ?? $media_row['meta']['type'] ?? '' );
+      if ( $media_type === 'image' ) {
+        $caps['images'] = true;
+      } elseif ( in_array( $media_type, [ 'video', 'embed' ], true ) ) {
+        $caps['videos'] = true;
+      } elseif ( in_array( $media_type, [ 'pdf', 'document' ], true ) ) {
+        $caps['documents'] = true;
+      } elseif ( $media_type === 'audio' ) {
+        $caps['audio'] = true;
+      }
+    }
+  }
+
+  // "All" should remain available even on sparse/empty indexes.
+  $caps['all'] = true;
+
+  return $caps;
+}
+
+/**
+ * Fill payload hero_images for content result IDs that have no hero (e.g. API payload missing index hero).
+ * Same logic as in-plugin content_uncapped fallback: run fw_si_hero_extract_for_post so SERP shows video/poster.
+ *
+ * @param array $payload Payload with 'content' (array of IDs) and 'hero_images' (id => url).
+ * @return array Payload with hero_images filled for content IDs where possible.
+ */
+function fw_si_fill_payload_hero_for_content( array $payload ): array {
+  $content_ids = isset( $payload['content'] ) && is_array( $payload['content'] ) ? $payload['content'] : [];
+  if ( empty( $content_ids ) ) {
+    return $payload;
+  }
+  $hero_images = isset( $payload['hero_images'] ) && is_array( $payload['hero_images'] ) ? $payload['hero_images'] : [];
+  $local_map = get_option( 'fw_si_hero_image_map', [] );
+  if ( ! is_array( $local_map ) ) { $local_map = []; }
+  foreach ( $content_ids as $cid ) {
+    $pid_key = is_string( $cid ) ? $cid : (int) $cid;
+    if ( isset( $hero_images[ $pid_key ] ) && $hero_images[ $pid_key ] !== '' ) {
+      continue;
+    }
+    $post_id = is_numeric( $pid_key ) ? (int) $pid_key : (int) str_replace( 'media:attachment:', '', (string) $pid_key );
+    if ( $post_id <= 0 ) {
+      continue;
+    }
+    if ( isset( $local_map[ $post_id ] ) && is_string( $local_map[ $post_id ] ) && $local_map[ $post_id ] !== '' ) {
+      $hero_images[ $pid_key ] = $local_map[ $post_id ];
+    }
+  }
+  $payload['hero_images'] = $hero_images;
+  return $payload;
+}
+
+function fw_si_get_search_results( string $query, array $options = [] ): array {
+  $qt_debug = function_exists( 'fw_si_debug_plugin_log_enabled' ) && fw_si_debug_plugin_log_enabled();
+  $qt_start = $qt_debug ? microtime( true ) : 0;
+
+  if ( function_exists( 'fw_si_query_api' ) ) {
+    $site_id = function_exists( 'fw_si_get_site_id' ) ? fw_si_get_site_id() : '';
+    if ( $site_id !== '' ) {
+      $qt_api_start = $qt_debug ? microtime( true ) : 0;
+      $payload = fw_si_query_api( $query );
+      if ( $qt_debug ) { fw_si_plugin_diagnostic_log( '[FW_SI_QT] api_call=' . round( ( microtime( true ) - $qt_api_start ) * 1000 ) . 'ms' ); }
+
+      if ( is_array( $payload ) && ! empty( $payload['_fw_error'] ) ) {
+        $empty = fw_si_empty_payload();
+        $empty['_fw_error']        = true;
+        $empty['_fw_error_code']   = isset( $payload['_fw_error_code'] ) ? (int) $payload['_fw_error_code'] : 0;
+        $empty['_fw_error_detail'] = isset( $payload['_fw_error_detail'] ) ? (string) $payload['_fw_error_detail'] : '';
+        return $empty;
+      }
+      if ( is_array( $payload ) && array_key_exists( 'all', $payload ) ) {
+        $qt_promo_start = $qt_debug ? microtime( true ) : 0;
+        if ( function_exists( 'fw_si_apply_promotions_to_payload' ) ) {
+          $payload = fw_si_apply_promotions_to_payload( $payload, $query, $options );
+        }
+        if ( $qt_debug ) { fw_si_plugin_diagnostic_log( '[FW_SI_QT] promotions=' . round( ( microtime( true ) - $qt_promo_start ) * 1000 ) . 'ms' ); }
+
+        $qt_hero_start = $qt_debug ? microtime( true ) : 0;
+        $payload = fw_si_fill_payload_hero_for_content( $payload );
+        if ( $qt_debug ) { fw_si_plugin_diagnostic_log( '[FW_SI_QT] hero_fill=' . round( ( microtime( true ) - $qt_hero_start ) * 1000 ) . 'ms' ); }
+
+        $qt_syn_start = $qt_debug ? microtime( true ) : 0;
+        if ( function_exists( 'fw_si_get_synonym_match_for_display' ) ) {
+          $payload['synonym_match'] = fw_si_get_synonym_match_for_display( $query );
+        }
+        if ( $qt_debug ) { fw_si_plugin_diagnostic_log( '[FW_SI_QT] synonyms=' . round( ( microtime( true ) - $qt_syn_start ) * 1000 ) . 'ms' ); }
+
+        if ( $qt_debug ) {
+          $content_count = isset( $payload['content'] ) && is_array( $payload['content'] ) ? count( $payload['content'] ) : 0;
+          $all_count = isset( $payload['all'] ) && is_array( $payload['all'] ) ? count( $payload['all'] ) : 0;
+          fw_si_plugin_diagnostic_log( '[FW_SI_QT] total_search=' . round( ( microtime( true ) - $qt_start ) * 1000 ) . 'ms results_all=' . $all_count . ' results_content=' . $content_count );
+        }
+        return $payload;
+      }
+    }
+    return fw_si_empty_payload();
+  }
+
+  return fw_si_empty_payload();
+}
+
+function fw_si_serp_api0_link_kses(): array {
+  return [
+    'a' => [
+      'href'          => true,
+      'target'        => true,
+      'style'         => true,
+      'rel'           => true,
+      'data-nolinker' => true,
+    ],
+  ];
+}
+
+function fw_si_serp_api0_wrap_below(): string {
+  return '';
+}
+
+function fw_si_serp_api0_wrap_under(): string {
+  return '';
+}
+
+function fw_si_serp_api0_slots_from_payload( $payload ): array {
+  $below = '';
+  $under = '';
+  if ( is_array( $payload ) ) {
+    $kb = FW_SI_Q_ATTRIB_BELOW_RESULTS;
+    $ku = FW_SI_Q_ATTRIB_UNDER_SEARCH;
+    $kl = FW_SI_Q_ATTRIB_LEGACY;
+    $kp = FW_SI_Q_ATTRIB_PLACEMENT;
+    $below = isset( $payload[ $kb ] ) ? trim( (string) $payload[ $kb ] ) : '';
+    $under = isset( $payload[ $ku ] ) ? trim( (string) $payload[ $ku ] ) : '';
+    if ( $below === '' && $under === '' ) {
+      $legacy = isset( $payload[ $kl ] ) ? trim( (string) $payload[ $kl ] ) : '';
+      if ( $legacy !== '' ) {
+        $place = isset( $payload[ $kp ] ) ? (string) $payload[ $kp ] : '';
+        if ( $place === 'prominent_under_search' ) {
+          $under = $legacy;
+        } else {
+          $below = $legacy;
+        }
+      }
+    }
+  }
+  return [
+    'below' => $below,
+    'under' => $under,
+  ];
+}
+
+function fw_si_serp_api0_slots_from_usage( $usage ): array {
+  if ( ! is_array( $usage ) ) {
+    return [
+      'below' => '',
+      'under' => '',
+    ];
+  }
+  $kb = FW_SI_Q_ATTRIB_BELOW_RESULTS;
+  $ku = FW_SI_Q_ATTRIB_UNDER_SEARCH;
+  $kl = FW_SI_Q_ATTRIB_LEGACY;
+  $kp = FW_SI_Q_ATTRIB_PLACEMENT;
+  $below = isset( $usage[ $kb ] ) ? trim( (string) $usage[ $kb ] ) : '';
+  $under = isset( $usage[ $ku ] ) ? trim( (string) $usage[ $ku ] ) : '';
+  if ( $below === '' && $under === '' ) {
+    $legacy = isset( $usage[ $kl ] ) ? trim( (string) $usage[ $kl ] ) : '';
+    if ( $legacy !== '' ) {
+      $place = isset( $usage[ $kp ] ) ? (string) $usage[ $kp ] : '';
+      if ( $place === 'prominent_under_search' ) {
+        $under = $legacy;
+      } else {
+        $below = $legacy;
+      }
+    }
+  }
+  return [
+    'below' => $below,
+    'under' => $under,
+  ];
+}
+
+function fw_si_serp_api0_emit_below( string $html ): void {
+  if ( $html === '' ) {
+    return;
+  }
+  $allowed = fw_si_serp_api0_link_kses();
+  echo '<div class="fw-si-serp-api-0 fw-si-serp-api-0--below" data-fw-si-a0-slot="below">';
+  echo wp_kses( $html, $allowed );
+  echo '</div>';
+}
+
+function fw_si_serp_api0_emit_under( string $html ): void {
+  if ( $html === '' ) {
+    return;
+  }
+  $allowed = fw_si_serp_api0_link_kses();
+  echo '<div class="fw-si-serp-api-0 fw-si-serp-api-0--under" data-fw-si-a0-slot="under">';
+  echo wp_kses( $html, $allowed );
+  echo '</div>';
+}
+
+function fw_si_empty_payload(): array {
+  return [
+    'all'               => [],
+    'content'           => [],
+    'media'             => [],
+    'images'            => [],
+    'videos'            => [],
+    'documents'         => [],
+    'audio'             => [],
+    'products'          => [],
+    FW_SI_Q_ATTRIB_LEGACY        => '',
+    FW_SI_Q_ATTRIB_BELOW_RESULTS => '',
+    FW_SI_Q_ATTRIB_UNDER_SEARCH  => '',
+    'excerpts'          => [],
+    'titles'            => [],
+    'urls'              => [],
+    'media_variants'    => [],
+    'favicons'          => [],
+    'result_meta'       => [],
+    'hero_images'       => [],
+    'result_count'      => 0,
+    'tab_visibility'    => [
+      'all'       => true,
+      'images'    => false,
+      'media'     => false,
+      'videos'    => false,
+      'documents' => false,
+      'audio'     => false,
+      'products'  => false,
+    ],
+    'synonym_match'     => null,
+    'spell_suggestion'  => null,
+  ];
+}
+
+/**
+ * Convert payload IDs to WP_Post array for the_posts filter.
+ *
+ * @param array $ids Array of IDs (int or "media:attachment:123").
+ * @return array Array of WP_Post.
+ */
+function fw_si_payload_ids_to_posts( array $ids ): array {
+  $posts = [];
+  foreach ( $ids as $pid ) {
+    $post_id = fw_si_resolve_post_id( $pid );
+    if ( $post_id === null ) {
+      continue;
+    }
+    $post = get_post( $post_id );
+    if ( $post instanceof WP_Post ) {
+      $posts[] = $post;
+    }
+  }
+  return $posts;
+}
