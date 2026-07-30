@@ -3,7 +3,7 @@ Contributors: funnelwon
 Tags: search, site search, search plugin, advanced search, 404
 Requires at least: 5.9
 Tested up to: 7.0
-Stable tag: 1.0.1
+Stable tag: 1.0.2
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -14,18 +14,20 @@ Site search with indexing, ranked SERP, Smart 404 recovery, and WooCommerce-read
 
 == Description ==
 
-**SearchUs** (SearchUs by FunnelWon) **after free or paid license activation** replaces or powers your WordPress search with a dedicated index, relevance-ranked results, and a results page (SERP) you control. Until activation, visitor search on `?s=` uses WordPress’s built-in search while you complete setup. It indexes pages, posts, WooCommerce products, and media (images, PDFs, videos, documents). **All admin settings in this plugin are available on every plan** (ranking weights, intent, SERP layout, media extraction, result injections, multi-user mode, and more). **Plan differences are enforced by the SearchUs hosted service**: indexed URL cap, monthly search queries, full reindex frequency, and optional removal of “Search powered by…” attribution—not by disabling plugin features in PHP.
+Stop losing visitors to poor search results. SearchUs replaces WordPress’s basic search with fast, relevance-ranked search that helps visitors quickly find the right pages, products, documents, images, videos, and more. Instead of simple keyword matching, SearchUs delivers more relevant results, understands search intent, recovers visitors from dead-end searches and 404 pages, and gives you complete control over your site’s search experience.
 
-**Key features**
+**Key Features**
 
-* **Search results page (SERP)** – After **license activation**, redirects `?s=query` to a dedicated search page (e.g. `/searchus/` or `/search/`) with search box, result tabs (All, Images, Videos, Documents, Audio, Products), and optional list or grid layout. Works with your theme header and footer. **Result reordering and injections** (promoted results on the All tab) apply when you use the **SearchUs SERP template** under SERP → Layout, not when you use the theme’s default search template only.
-* **Smart 404 recovery** – On 404, suggests similar pages/posts/products/media based on the URL so visitors can find content instead of a dead end.
-* **Intent and synonyms** – Synonym list and intent matching so queries map to the right content (e.g. "lead gen" → "lead generation").
-* **"Did you mean?"** – When there are no results, can suggest a corrected query from the **search service** (returned with query results; no third-party spell-check APIs).
-* **Ranking** – Admin controls for title, H1, H2, H3+, body, and media weights; optional URL-segment and multi-token boosts; per-type caps and multipliers (pages, posts, products, images, videos, etc.). Relevance scoring runs on the SearchUs API using your saved settings.
-* **Crawl and reindex** – Sitemap-based or full reindex to build/refresh the index. Auto-crawl can keep the index updated when content changes. URL exclusions and optional class/ID exclusions for body extraction. **Full reindex frequency and index size limits** are enforced by the service when you hit plan quotas.
-* **Media and products** – Index and search images (with alt/title/filename), PDFs, documents, video, audio; WooCommerce product support with per-type caps and ranking multipliers. On the SearchUs SERP template, optional **Buy Now** on simple in-stock product cards (**SERP → Layout → Ecommerce Config**: checkout, cart, or off).
-* **Safety** – Settings lock to avoid accidental changes; optional local rate limits; junk-query guard blocks scanner probes **before** any API call (see External services).
+* **Help visitors find exactly what they need** – Replace WordPress’s basic search with fast, relevance-ranked results displayed on a dedicated search page. Organize results into tabs like All, Images, Videos, Documents, Audio, and Products, choose list or grid layouts, and seamlessly match your site’s existing header and footer.
+* **Recover visitors before they leave** – Instead of showing a dead-end 404 page, automatically suggest the most relevant pages, posts, products, or media based on the requested URL, helping keep visitors engaged and reduce bounce rates.
+* **Understand what people actually mean** – Built-in synonym and intent matching connects searches to the right content, even when visitors use different terminology. For example, searches for “lead gen” can return content about “lead generation.”
+* **Reduce “No Results” frustration** – When a search doesn’t find anything, SearchUs can suggest a better query with a helpful “Did you mean?” recommendation, keeping visitors searching instead of leaving your site.
+* **Deliver more relevant search results** – Fine-tune how results are ranked by giving more importance to titles, headings, content, media, URLs, products, pages, posts, and more. Promote your most important content where it matters most, so visitors find your best resources first.
+* **Keep your search index automatically up to date** – Crawl your site using your sitemap or a full site scan, automatically detect content changes, and refresh your search index. Exclude pages, URLs, or specific page sections you don’t want indexed for greater control.
+* **Search more than just pages** – Index and search images, PDFs, documents, videos, audio files, WooCommerce products, and other media. Display rich product results with optional Buy Now buttons for eligible WooCommerce products directly from search results.
+* **Promote important content** – Highlight featured pages, announcements, products, or campaigns by inserting promoted results into search results, helping drive visitors toward your highest-value content.
+* **Protect your search experience** – Prevent accidental configuration changes with settings lock, reduce abusive search traffic using optional local rate limiting, and block junk or automated scanner searches before they consume API requests.
+* **Designed for growing websites** – Whether your site contains dozens or thousands of pages, SearchUs scales with your content while keeping search fast, organized, and easy for visitors to use.
 
 **Options**
 
@@ -201,6 +203,9 @@ When reporting issues, include WordPress version, PHP version, active theme, and
 
 == Changelog ==
 
+= 1.0.2 =
+* Updated plugin description on WordPress.org.
+
 = 1.0.1 =
 * Fix license activation on hosted staging/preview URLs (Kinsta, WP.com staging, and similar).
 * Fix activation verify URL on sites using plain permalinks (uses /fw-si-v-{token}/ path instead of ?page_id=).
@@ -210,6 +215,9 @@ When reporting issues, include WordPress version, PHP version, active theme, and
 * WordPress.org compliance: all plugin settings available on every plan; plan limits (indexed URLs, monthly queries, reindex allowance, attribution) enforced by the SearchUs API only. Readme and External services documentation updated accordingly.
 
 == Upgrade Notice ==
+
+= 1.0.2 =
+Updated plugin description on WordPress.org.
 
 = 1.0.1 =
 Fixes license activation on Kinsta and other staging preview hosts, and on sites with plain permalinks. Update, then re-save your license in SearchUs settings if activation failed before.
