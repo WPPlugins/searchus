@@ -3,7 +3,7 @@ Contributors: funnelwon
 Tags: search, site search, search plugin, advanced search, 404
 Requires at least: 5.9
 Tested up to: 7.0
-Stable tag: 1.0.2
+Stable tag: 1.0.3
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -203,6 +203,9 @@ When reporting issues, include WordPress version, PHP version, active theme, and
 
 == Changelog ==
 
+= 1.0.3 =
+* Update Shopping tab result tiles to match Images, Videos, and other grid tile styling (card borders, rounded corners, square thumbs).
+
 = 1.0.2 =
 * Updated plugin description on WordPress.org.
 
@@ -215,6 +218,9 @@ When reporting issues, include WordPress version, PHP version, active theme, and
 * WordPress.org compliance: all plugin settings available on every plan; plan limits (indexed URLs, monthly queries, reindex allowance, attribution) enforced by the SearchUs API only. Readme and External services documentation updated accordingly.
 
 == Upgrade Notice ==
+
+= 1.0.3 =
+Updates Shopping tab tile styling to match Images and other grid SERP layouts.
 
 = 1.0.2 =
 Updated plugin description on WordPress.org.
