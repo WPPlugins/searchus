@@ -20,7 +20,7 @@ function fw_si_serp_theme_color_keys(): array {
 
 /**
  * Factory hex values matching shipped fw-si-serp.css fallbacks (omit from DB when unchanged).
- * `bg` factory #FFFFFF means “no override”: CSS uses transparent (theme shows through).
+ * Default SERP bg is solid white; theme show-through is `serp_theme_bg_transparent` (separate).
  *
  * @return array<string, string|null>
  */
@@ -37,6 +37,14 @@ function fw_si_serp_theme_factory_hexes(): array {
 		'btn_muted' => '#f1f3f4',
 		'synonym'   => '#5f6368',
 	];
+}
+
+/**
+ * When true, SERP paint is transparent so the WordPress theme background shows through.
+ * Default false → solid SERP background (factory white unless a custom bg hex is saved).
+ */
+function fw_si_serp_theme_bg_is_transparent(): bool {
+	return (bool) fw_si_config( 'serp_theme_bg_transparent', false );
 }
 
 /**
@@ -115,7 +123,7 @@ function fw_si_get_serp_theme_colors_saved(): array {
  * Effective color for admin display: saved or factory.
  *
  * @param string $key Config key.
- * @return string Hex for color input (bg uses factory #FFFFFF when unset = inherit in CSS).
+ * @return string Hex for color input (bg factory #FFFFFF = painted white, unless transparent option is on).
  */
 function fw_si_serp_theme_effective_hex_for_ui( string $key ): string {
 	$saved   = fw_si_get_serp_theme_colors_saved();
@@ -125,6 +133,16 @@ function fw_si_serp_theme_effective_hex_for_ui( string $key ): string {
 	}
 	$fac = $factory[ $key ] ?? null;
 	return is_string( $fac ) ? $fac : '#FFFFFF';
+}
+
+/**
+ * CSS value for --fw-si-serp-bg: transparent or a #RRGGBB paint.
+ */
+function fw_si_serp_theme_bg_css_value(): string {
+	if ( fw_si_serp_theme_bg_is_transparent() ) {
+		return 'transparent';
+	}
+	return fw_si_serp_theme_effective_hex_for_ui( 'bg' );
 }
 
 /**
@@ -250,27 +268,33 @@ function fw_si_serp_search_box_icon_hexes( string $surface_hex ): array {
 /**
  * Build inline CSS for .fw-si-serp-main custom properties (main is full width; .fw-si-serp-inner is the 800px column).
  *
- * @return string Safe CSS (no user-controlled raw CSS; values are hex-only).
+ * @return string Safe CSS (hex colors and transparent for bg only — no raw user CSS).
  */
 function fw_si_get_serp_theme_inline_css(): string {
 	$colors = fw_si_get_serp_theme_colors_saved();
 	$lines  = [];
 	foreach ( $colors as $key => $hex ) {
-		if ( $hex === '' ) {
+		if ( $hex === '' || $key === 'bg' ) {
+			// bg is always emitted below (solid paint or transparent) so factory white is not "no override".
 			continue;
 		}
 		$var     = 'fw-si-serp-' . str_replace( '_', '-', $key );
 		$lines[] = '--' . $var . ': ' . $hex . ';';
 	}
+	// Always set bg explicitly: default paints white; optional transparent matches theme.
+	$bg_css  = fw_si_serp_theme_bg_css_value();
+	$lines[] = '--fw-si-serp-bg: ' . $bg_css . ';';
+
 	$surface_effective = fw_si_serp_theme_effective_hex_for_ui( 'surface' );
 	$icons             = fw_si_serp_search_box_icon_hexes( $surface_effective );
 	$lines[]           = '--fw-si-serp-search-box-icon: ' . $icons['default'] . ';';
 	$lines[]           = '--fw-si-serp-search-box-icon-hover: ' . $icons['hover'] . ';';
 
-	$bg_effective  = fw_si_serp_theme_effective_hex_for_ui( 'bg' );
-	$sec_effective = fw_si_serp_theme_effective_hex_for_ui( 'secondary' );
-	$api0_color    = fw_si_serp_ensure_contrast( $sec_effective, $bg_effective, 3.0 );
-	$lines[]       = '--fw-si-serp-api-0-color: ' . $api0_color . ';';
+	// Contrast basis: solid paint hex, or white when bg is transparent (theme may vary).
+	$bg_for_contrast = ( $bg_css === 'transparent' ) ? '#FFFFFF' : $bg_css;
+	$sec_effective   = fw_si_serp_theme_effective_hex_for_ui( 'secondary' );
+	$api0_color      = fw_si_serp_ensure_contrast( $sec_effective, $bg_for_contrast, 3.0 );
+	$lines[]         = '--fw-si-serp-api-0-color: ' . $api0_color . ';';
 
 	return '.fw-si-serp-main{' . implode( '', $lines ) . '}';
 }
@@ -283,35 +307,62 @@ function fw_si_get_serp_theme_inline_css(): string {
  */
 function fw_si_sanitize_serp_theme_config( array $config ): array {
 	$factory = fw_si_serp_theme_factory_hexes();
-	$posted  = isset( $config['serp_theme_colors'] ) && is_array( $config['serp_theme_colors'] )
+	$posted  = ( isset( $config['serp_theme_colors'] ) && is_array( $config['serp_theme_colors'] ) )
 		? $config['serp_theme_colors']
-		: [];
+		: null;
 
+	// Legacy flag (pre transparent option) — never store.
 	unset( $config['serp_theme_use_bg'] );
 
-	$clean = [];
+	// Checkbox: absent when unchecked (or omitted + pre-merged from previous config).
+	$config['serp_theme_bg_transparent'] = ! empty( $config['serp_theme_bg_transparent'] );
 
-	foreach ( fw_si_serp_theme_color_keys() as $key ) {
-		if ( ! isset( $posted[ $key ] ) ) {
-			continue;
+	// Start from last saved colors so disabled/omitted inputs (e.g. bg when transparent) are not wiped.
+	$prev_raw = get_option( 'fw_si_config', [] );
+	$clean    = [];
+	if ( is_array( $prev_raw ) && isset( $prev_raw['serp_theme_colors'] ) && is_array( $prev_raw['serp_theme_colors'] ) ) {
+		foreach ( fw_si_serp_theme_color_keys() as $key ) {
+			if ( ! isset( $prev_raw['serp_theme_colors'][ $key ] ) ) {
+				continue;
+			}
+			$hex = fw_si_sanitize_serp_theme_hex( $prev_raw['serp_theme_colors'][ $key ] );
+			if ( $hex === '' ) {
+				continue;
+			}
+			$fac = $factory[ $key ] ?? null;
+			if ( is_string( $fac ) && strtoupper( $fac ) === $hex ) {
+				continue;
+			}
+			$clean[ $key ] = $hex;
 		}
-		$hex = fw_si_sanitize_serp_theme_hex( $posted[ $key ] );
-		if ( $hex === '' ) {
-			continue;
+	}
+
+	if ( is_array( $posted ) ) {
+		foreach ( fw_si_serp_theme_color_keys() as $key ) {
+			if ( ! array_key_exists( $key, $posted ) ) {
+				// Field not submitted (e.g. bg disabled while “transparent” is on) — keep previous.
+				continue;
+			}
+			$hex = fw_si_sanitize_serp_theme_hex( $posted[ $key ] );
+			if ( $hex === '' ) {
+				unset( $clean[ $key ] );
+				continue;
+			}
+			$fac = $factory[ $key ] ?? null;
+			if ( is_string( $fac ) && strtoupper( $fac ) === $hex ) {
+				unset( $clean[ $key ] );
+				continue;
+			}
+			$clean[ $key ] = $hex;
 		}
-		$fac = $factory[ $key ] ?? null;
-		if ( is_string( $fac ) && strtoupper( $fac ) === $hex ) {
-			continue;
-		}
-		$clean[ $key ] = $hex;
 	}
 
 	if ( empty( $clean ) ) {
 		unset( $config['serp_theme_colors'] );
-		return $config;
+	} else {
+		$config['serp_theme_colors'] = $clean;
 	}
 
-	$config['serp_theme_colors'] = $clean;
 	return $config;
 }
 
@@ -326,7 +377,9 @@ function fw_si_serp_theme_on_config_update( $old_value, $value ): void {
 	$new = is_array( $value ) ? $value : [];
 	$a   = isset( $old['serp_theme_colors'] ) && is_array( $old['serp_theme_colors'] ) ? $old['serp_theme_colors'] : [];
 	$b   = isset( $new['serp_theme_colors'] ) && is_array( $new['serp_theme_colors'] ) ? $new['serp_theme_colors'] : [];
-	if ( $a === $b ) {
+	$old_t = ! empty( $old['serp_theme_bg_transparent'] );
+	$new_t = ! empty( $new['serp_theme_bg_transparent'] );
+	if ( $a === $b && $old_t === $new_t ) {
 		return;
 	}
 	fw_si_serp_theme_run_cache_invalidation();
@@ -403,7 +456,7 @@ function fw_si_handle_admin_reset_serp_theme(): void {
 	if ( ! is_array( $config ) ) {
 		$config = [];
 	}
-	unset( $config['serp_theme_colors'] );
+	unset( $config['serp_theme_colors'], $config['serp_theme_bg_transparent'] );
 	update_option( 'fw_si_config', $config );
 	fw_si_serp_theme_run_cache_invalidation();
 	set_transient( 'fw_si_serp_theme_reset_notice', '1', 60 );

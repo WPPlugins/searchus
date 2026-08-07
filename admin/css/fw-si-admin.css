@@ -1379,6 +1379,28 @@ input[type="submit"][aria-busy="true"]::before {
   margin-bottom: 12px;
 }
 
+.fw-si-serp-theme-bg-mode {
+  margin: 0 0 14px;
+  max-width: 52em;
+}
+
+.fw-si-serp-theme-bg-transparent-label {
+  font-weight: 500;
+}
+
+.fw-si-serp-theme-bg-transparent-desc {
+  margin: 6px 0 0 24px;
+}
+
+.fw-si-serp-theme-panel[data-fw-si-bg-transparent="1"] .fw-si-serp-theme-col--bg {
+  opacity: 0.45;
+}
+
+.fw-si-serp-theme-panel[data-fw-si-bg-transparent="1"] .fw-si-serp-theme-col--bg .fw-si-serp-theme-color,
+.fw-si-serp-theme-panel[data-fw-si-bg-transparent="1"] .fw-si-serp-theme-col--bg .fw-si-serp-theme-hex {
+  pointer-events: none;
+}
+
 .fw-si-serp-colors-picker-row {
   display: flex;
   align-items: flex-start;

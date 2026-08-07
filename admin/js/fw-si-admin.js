@@ -3955,6 +3955,32 @@ document.addEventListener('DOMContentLoaded', function () {
     bindColorHexPair(pickers[i]);
   }
 
+  function syncFwSiSerpBgTransparentUi() {
+    var cb = document.getElementById('fw_si_serp_theme_bg_transparent');
+    var on = !!(cb && cb.checked);
+    root.setAttribute('data-fw-si-bg-transparent', on ? '1' : '0');
+    var bgCol = root.querySelector('[data-fw-si-serp-bg-controls="1"]');
+    if (!bgCol) {
+      return;
+    }
+    var controls = bgCol.querySelectorAll('.fw-si-serp-theme-color, .fw-si-serp-theme-hex');
+    var j;
+    for (j = 0; j < controls.length; j++) {
+      controls[j].disabled = on;
+      if (on) {
+        controls[j].setAttribute('aria-disabled', 'true');
+      } else {
+        controls[j].removeAttribute('aria-disabled');
+      }
+    }
+  }
+
+  var bgTransparentCb = document.getElementById('fw_si_serp_theme_bg_transparent');
+  if (bgTransparentCb) {
+    bgTransparentCb.addEventListener('change', syncFwSiSerpBgTransparentUi);
+  }
+  syncFwSiSerpBgTransparentUi();
+
   syncFwSiSerpThemeVisibility();
 
   if (wpDefaultRadio) {

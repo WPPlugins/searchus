@@ -2889,6 +2889,7 @@ add_action( 'wp_ajax_fw_si_reset_all_settings', function () {
       'serp_display_mode'      => 'list',
       'serp_excerpt_length'    => 'medium',
       'serp_group_results'     => false,
+      'serp_theme_bg_transparent' => false,
       'serp_pagination_mode'   => 'regular',
       'serp_per_page_list'     => 10,
       'serp_per_page_tile'     => 6,

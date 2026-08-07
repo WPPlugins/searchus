@@ -947,18 +947,37 @@ function fw_si_render_serp_theme_colors() {
 		return;
 	}
 
-	$labels    = fw_si_serp_theme_field_labels();
-	$chunks    = array_chunk( fw_si_serp_theme_color_keys(), 5 );
-	$reset_url = wp_nonce_url( admin_url( 'admin-post.php?action=fw_si_reset_serp_theme' ), 'fw_si_reset_serp_theme' );
-	$can_save  = function_exists( 'fw_si_settings_page_can_edit' ) && fw_si_settings_page_can_edit();
-	$src       = get_option( 'fw_si_search_result_source', 'funnelwon' );
-	$tpl       = get_option( 'fw_si_serp_template', 'funnelwon' );
-	$visible   = ( $src === 'funnelwon' && $tpl === 'funnelwon' );
+	$labels      = fw_si_serp_theme_field_labels();
+	$chunks      = array_chunk( fw_si_serp_theme_color_keys(), 5 );
+	$reset_url   = wp_nonce_url( admin_url( 'admin-post.php?action=fw_si_reset_serp_theme' ), 'fw_si_reset_serp_theme' );
+	$can_save    = function_exists( 'fw_si_settings_page_can_edit' ) && fw_si_settings_page_can_edit();
+	$src         = get_option( 'fw_si_search_result_source', 'funnelwon' );
+	$tpl         = get_option( 'fw_si_serp_template', 'funnelwon' );
+	$visible     = ( $src === 'funnelwon' && $tpl === 'funnelwon' );
+	$bg_transparent = function_exists( 'fw_si_serp_theme_bg_is_transparent' )
+		? fw_si_serp_theme_bg_is_transparent()
+		: (bool) ( function_exists( 'fw_si_config' ) ? fw_si_config( 'serp_theme_bg_transparent', false ) : false );
 	?>
-	<div id="fw-si-serp-theme-root" class="fw-si-serp-theme-panel" data-fw-si-visible="<?php echo $visible ? '1' : '0'; ?>">
+	<div id="fw-si-serp-theme-root" class="fw-si-serp-theme-panel" data-fw-si-visible="<?php echo $visible ? '1' : '0'; ?>" data-fw-si-bg-transparent="<?php echo $bg_transparent ? '1' : '0'; ?>">
 		<p class="description fw-si-serp-theme-colors-desc">
-			<?php esc_html_e( 'Customize the SERP Template CSS variables to match your site. Click the color swatch for the browser color picker, or type #rgb / #rrggbb below. Use Reset Colors to clear all overrides back to default. The search box clear and search icons contrast automatically with Search Box / Tiles (no extra controls).', 'searchus' ); ?>
+			<?php esc_html_e( 'Customize the SERP Template CSS variables to match your site. Default SERP Background is solid white. Enable Transparent / match theme if you want your theme’s page background to show through. Click a color swatch for the browser color picker, or type #rgb / #rrggbb below. Use Reset Colors to clear overrides (including transparent) back to defaults. Search box clear and search icons contrast automatically with Search Box / Tiles.', 'searchus' ); ?>
 		</p>
+		<div class="fw-si-serp-theme-bg-mode">
+			<label class="fw-si-checkbox fw-si-serp-theme-bg-transparent-label">
+				<input
+					type="checkbox"
+					name="fw_si_config[serp_theme_bg_transparent]"
+					id="fw_si_serp_theme_bg_transparent"
+					class="fw-si-serp-theme-bg-transparent"
+					value="1"
+					<?php checked( $bg_transparent ); ?>
+				/>
+				<?php esc_html_e( 'Transparent / match theme background', 'searchus' ); ?>
+			</label>
+			<p class="description fw-si-serp-theme-bg-transparent-desc">
+				<?php esc_html_e( 'When on, the SERP area is transparent so your theme background shows through. When off, the SERP Background color is painted (default white).', 'searchus' ); ?>
+			</p>
+		</div>
 		<div class="fw-si-serp-colors-picker-row">
 			<div class="fw-si-serp-theme-reset-wrap">
 				<a
@@ -990,8 +1009,12 @@ function fw_si_render_serp_theme_colors() {
 				__( 'Color picker: %s', 'searchus' ),
 				$label
 			);
+			$col_class = 'fw-si-serp-theme-col';
+			if ( $key === 'bg' ) {
+				$col_class .= ' fw-si-serp-theme-col--bg';
+			}
 			?>
-			<div class="fw-si-serp-theme-col">
+			<div class="<?php echo esc_attr( $col_class ); ?>"<?php echo $key === 'bg' ? ' data-fw-si-serp-bg-controls="1"' : ''; ?>>
 				<div class="fw-si-serp-theme-lbl">
 					<label class="fw-si-serp-theme-label" for="<?php echo esc_attr( $fid ); ?>"><?php echo esc_html( $label ); ?></label>
 				</div>

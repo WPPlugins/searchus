@@ -10,7 +10,8 @@
   margin: 0;
   padding: 1em 0 0;
   box-sizing: border-box;
-  background-color: var(--fw-si-serp-bg, transparent);
+  /* Default solid white; --fw-si-serp-bg may be a hex or transparent (match theme). */
+  background-color: var(--fw-si-serp-bg, #ffffff);
   /* Min-height for short pages: set by fw-si-serp-layout.js (measured vs viewport; no theme-specific guesses). */
 }
 

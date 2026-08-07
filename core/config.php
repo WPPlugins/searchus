@@ -91,6 +91,8 @@ function fw_si_config_defaults() {
     'serp_pagination_mode' => 'regular',
     'serp_per_page_list'   => 10,
     'serp_per_page_tile'   => 6,
+    // SERP bg: solid paint by default; true = transparent so theme background shows through.
+    'serp_theme_bg_transparent' => false,
     // WooCommerce Buy Now on product result cards (SERP > Layout > Ecommerce Config).
     'serp_wc_buy_now_destination' => 'checkout',
 
