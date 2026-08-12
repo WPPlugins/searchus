@@ -30,11 +30,8 @@ get_header();
 
 $raw_s = trim( sanitize_text_field( fw_si_public_query_string( 's', '' ) ) );
 $fw_si_serp_query = ( $raw_s === '*' ) ? '*' : $raw_s;
-$view  = sanitize_key( fw_si_public_query_string( 'view', 'all' ) );
-$allowed_views = [ 'all', 'content', 'media', 'images', 'videos', 'documents', 'audio', 'products' ];
-if ( ! in_array( $view, $allowed_views, true ) ) {
-  $view = 'all';
-}
+// Use fw_si_get_serp_view so products-only embeds default to Shopping (not All).
+$view = function_exists( 'fw_si_get_serp_view' ) ? fw_si_get_serp_view() : sanitize_key( fw_si_public_query_string( 'view', 'all' ) );
 
 $form_action = '';
 if ( function_exists( 'fw_si_get_search_page_url' ) ) {

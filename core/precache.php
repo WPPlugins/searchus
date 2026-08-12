@@ -7,7 +7,7 @@ if ( ! defined( 'ABSPATH' ) ) exit;
 
 /**
  * Pre-cache: warm the API query cache with top N queries.
- * Primary source: top queries by count (from query log). Fallback: top tokens from index (document frequency).
+ * Primary source: top tokens from API index. Secondary: top queries by count from the log.
  */
 
 if ( ! defined( 'FW_SI_OPTION_QUERY_LOG' ) ) {
@@ -73,8 +73,7 @@ if ( ! defined( 'FW_SI_PRECACHE_LOG_LIMIT' ) ) {
 
 /**
  * Get top tokens for precache (highest usage/count from index). Fetches from API when
- * fw_si_fetch_top_tokens_from_api is available; result is cached 1 hour. Filter
- * fw_si_top_tokens_for_precache can override or extend.
+ * fw_si_fetch_top_tokens_from_api is available. Filter fw_si_top_tokens_for_precache can override.
  *
  * @param int $limit Max number of tokens.
  * @return string[] List of token strings (normalized).
@@ -82,7 +81,8 @@ if ( ! defined( 'FW_SI_PRECACHE_LOG_LIMIT' ) ) {
 function fw_si_get_top_tokens_from_index( $limit = 20 ) {
 	$tokens = [];
 	if ( function_exists( 'fw_si_fetch_top_tokens_from_api' ) ) {
-		$tokens = fw_si_fetch_top_tokens_from_api( $limit );
+		// Always force refresh for pre-cache runs so we see post-reindex token_map.
+		$tokens = fw_si_fetch_top_tokens_from_api( $limit, true );
 	}
 	return apply_filters( 'fw_si_top_tokens_for_precache', $tokens, $limit );
 }
@@ -139,19 +139,22 @@ function fw_si_get_top_queries_for_precache( $limit = 0 ) {
  *
  * @param array|null $queries Optional. List of query strings. If null, uses fw_si_get_top_queries_for_precache().
  * @param int        $limit   Used only when $queries is null; number of queries to fetch and warm.
- * @return array{ queries_count: int, tokens_count: int, log_count: int, cached_before: int, cached_after: int } Stats for UI.
+ * @return array{ queries_count: int, tokens_count: int, log_count: int, cached_before: int, cached_after: int, filled: int } Stats for UI.
  */
 function fw_si_run_precache( $queries = null, $limit = 0 ) {
 	$stats = [
-		'queries_count'   => 0,
+		'queries_count'  => 0,
 		'tokens_count'   => 0,
 		'log_count'      => 0,
 		'cached_before'  => 0,
 		'cached_after'   => 0,
+		'filled'         => 0,
 	];
 	if ( ! function_exists( 'fw_si_query_api' ) ) {
 		return $stats;
 	}
+	// phpcs:ignore Squiz.PHP.DiscouragedFunctions.Discouraged, WordPress.PHP.NoSilencedErrors.Discouraged -- Intentional long batch warm; cap runaway runtime.
+	@set_time_limit( 120 );
 	$map_opt = defined( 'FW_SI_OPTION_QUERY_CACHE_MAP' ) ? FW_SI_OPTION_QUERY_CACHE_MAP : 'fw_si_query_cache_map';
 	$stats['cached_before'] = 0;
 	$map = get_option( $map_opt, [] );
@@ -160,13 +163,39 @@ function fw_si_run_precache( $queries = null, $limit = 0 ) {
 	}
 	if ( $queries === null ) {
 		$token_limit = (int) ( defined( 'FW_SI_PRECACHE_TOKENS_LIMIT' ) ? FW_SI_PRECACHE_TOKENS_LIMIT : 20 );
-		$log_limit   = (int) ( defined( 'FW_SI_PRECACHE_LOG_LIMIT' ) ? FW_SI_PRECACHE_LOG_LIMIT : 20 );
 		$tokens = function_exists( 'fw_si_get_top_tokens_from_index' ) ? fw_si_get_top_tokens_from_index( $token_limit ) : [];
 		$stats['tokens_count'] = is_array( $tokens ) ? count( $tokens ) : 0;
 		$log = get_option( defined( 'FW_SI_OPTION_QUERY_LOG' ) ? FW_SI_OPTION_QUERY_LOG : 'fw_si_query_log', [] );
 		$log = is_array( $log ) ? $log : [];
 		$stats['log_count'] = count( $log );
 		$queries = fw_si_get_top_queries_for_precache( 0 );
+		// Avoid double API top-tokens fetch: rebuild from tokens we already have + log.
+		if ( is_array( $tokens ) && $tokens !== [] ) {
+			$seen = [];
+			$queries = [];
+			foreach ( $tokens as $t ) {
+				$q = fw_si_normalize_query_for_log( $t );
+				if ( $q !== '' && ! isset( $seen[ $q ] ) ) {
+					$queries[] = $q;
+					$seen[ $q ] = true;
+				}
+			}
+			$log_limit = (int) ( defined( 'FW_SI_PRECACHE_LOG_LIMIT' ) ? FW_SI_PRECACHE_LOG_LIMIT : 20 );
+			arsort( $log, SORT_NUMERIC );
+			$added = 0;
+			foreach ( array_keys( $log ) as $q ) {
+				if ( $added >= $log_limit ) {
+					break;
+				}
+				$q = fw_si_normalize_query_for_log( $q );
+				if ( $q === '' || isset( $seen[ $q ] ) ) {
+					continue;
+				}
+				$queries[] = $q;
+				$seen[ $q ] = true;
+				$added++;
+			}
+		}
 	}
 	if ( empty( $queries ) || ! is_array( $queries ) ) {
 		$map = get_option( $map_opt, [] );
@@ -186,18 +215,20 @@ function fw_si_run_precache( $queries = null, $limit = 0 ) {
 		$stats['cached_after'] = is_array( $map ) ? count( $map ) : 0;
 		return $stats;
 	}
-	$used_batch = false;
-	if ( function_exists( 'fw_si_query_api_batch' ) ) {
-		$batch_result = fw_si_query_api_batch( $normalized, [ 'skip_log' => true ] );
-		if ( $batch_result !== false ) {
-			$used_batch = true;
+
+	// Prefer sequential /v1/query: batch endpoint may be missing on API; individual calls are reliable.
+	$filled = 0;
+	foreach ( $normalized as $q ) {
+		$payload = fw_si_query_api( $q, [ 'skip_log' => true ] );
+		if ( ! is_array( $payload ) || ! array_key_exists( 'all', $payload ) ) {
+			continue;
+		}
+		$is_empty = empty( $payload['all'] ) && ( empty( $payload['result_count'] ) || (int) $payload['result_count'] === 0 );
+		if ( ! $is_empty && empty( $payload['domain_limit_reached'] ) ) {
+			$filled++;
 		}
 	}
-	if ( ! $used_batch ) {
-		foreach ( $normalized as $q ) {
-			fw_si_query_api( $q, [ 'skip_log' => true ] );
-		}
-	}
+	$stats['filled'] = $filled;
 	$map = get_option( $map_opt, [] );
 	$stats['cached_after'] = is_array( $map ) ? count( $map ) : 0;
 	return $stats;
@@ -233,16 +264,52 @@ function fw_si_trigger_post_reindex_precache( $api_index_confirmed = false ) {
 }
 
 /**
- * On reindex completed: clear API query cache and set a transient so the next
- * admin page load auto-triggers precache via AJAX.
+ * Deferred pre-cache runner (WP-Cron). Runs even if settings stay locked.
+ */
+function fw_si_do_deferred_precache() {
+	if ( ! function_exists( 'fw_si_run_precache' ) ) {
+		return;
+	}
+	$stats = fw_si_run_precache( null, 0 );
+	if ( function_exists( 'fw_si_plugin_diagnostic_log' ) ) {
+		fw_si_plugin_diagnostic_log(
+			'[FW_SI_PRECACHE] deferred run: queries=' . (int) ( $stats['queries_count'] ?? 0 )
+			. ' filled=' . (int) ( $stats['filled'] ?? 0 )
+			. ' cached_after=' . (int) ( $stats['cached_after'] ?? 0 )
+		);
+	}
+	// Clear pending only when we actually got entries — otherwise leave it for admin JS backup.
+	if ( (int) ( $stats['cached_after'] ?? 0 ) > 0 ) {
+		delete_transient( 'fw_si_precache_pending' );
+	}
+}
+
+/**
+ * On reindex completed: clear API query cache, queue deferred pre-cache (server-side),
+ * and leave a short-lived flag so admin JS can re-run as backup.
  */
 add_action( 'fw_si_reindex_completed', function () {
 	if ( function_exists( 'fw_si_clear_api_query_cache' ) ) {
 		fw_si_clear_api_query_cache();
 	}
-	$set_ok = set_transient( 'fw_si_precache_pending', '1', 300 );
-	fw_si_plugin_diagnostic_log( '[FW_SI_PRECACHE] reindex_completed hook fired — transient set_ok=' . ( $set_ok ? 'true' : 'false' ) );
+	if ( function_exists( 'fw_si_invalidate_top_tokens_cache' ) ) {
+		fw_si_invalidate_top_tokens_cache();
+	}
+	$set_ok = set_transient( 'fw_si_precache_pending', '1', 600 );
+	fw_si_plugin_diagnostic_log( '[FW_SI_PRECACHE] reindex_completed — transient set_ok=' . ( $set_ok ? 'true' : 'false' ) );
+
+	// Server-side warm: does not depend on admin unlock or the next page load.
+	$hook = 'fw_si_do_deferred_precache';
+	if ( ! wp_next_scheduled( $hook ) ) {
+		wp_schedule_single_event( time() + 3, $hook );
+	}
+	// Kick WP-Cron when possible (local/dev often needs page traffic otherwise).
+	if ( function_exists( 'spawn_cron' ) ) {
+		spawn_cron( time() );
+	}
 }, 10, 0 );
+
+add_action( 'fw_si_do_deferred_precache', 'fw_si_do_deferred_precache' );
 
 /**
  * Consume precache-pending transient once (used when localizing admin JS).

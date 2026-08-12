@@ -489,7 +489,14 @@ function fwSiPollReindexJob(jobId, btn) {
       var status = (res.data && res.data.status) ? res.data.status : '';
 
       if (status === 'completed') {
-        window.location.reload();
+        // Warm query cache silently, then reload (no alert popup).
+        if (typeof fwSiRunPrecacheRequest === 'function') {
+          fwSiRunPrecacheRequest({ reload: false, showMessage: false })
+            .catch(function () { return null; })
+            .then(function () { window.location.reload(); });
+        } else {
+          window.location.reload();
+        }
         return;
       }
 
@@ -1066,7 +1073,7 @@ function fwSiApplyLockState() {
   }
 
   // File inputs that must be disabled when locked (synonyms + exclusions bulk upload)
-  var lockDisabledFileIds = ['fw-si-synonym-file', 'fw-si-exclude-url-file'];
+  var lockDisabledFileIds = ['fw-si-synonym-file', 'fw-si-exclude-url-file', 'fw-si-variant-alias-file'];
   for (var fi = 0; fi < lockDisabledFileIds.length; fi++) {
     var fileEl = document.getElementById(lockDisabledFileIds[fi]);
     if (fileEl) {
@@ -1124,10 +1131,16 @@ function fwSiApplyLockState() {
       continue;
     }
 
-    // Clear Cache and Reset to Defaults: disabled when settings are locked (Manage Subscription link stays clickable)
-    if (btn.id === 'fw-si-clear-search-cache' || btn.id === 'fw-si-run-precache' || btn.id === 'fw-si-reset-all-settings') {
+    // Clear Cache and Reset to Defaults: disabled when settings are locked (Manage Subscription link stays clickable).
+    // Pre-Cache is maintenance and may run while locked (after reindex settings are usually locked).
+    if (btn.id === 'fw-si-clear-search-cache' || btn.id === 'fw-si-reset-all-settings') {
       btn.disabled = locked;
       btn.setAttribute('aria-disabled', locked ? 'true' : 'false');
+      continue;
+    }
+    if (btn.id === 'fw-si-run-precache') {
+      btn.disabled = false;
+      btn.setAttribute('aria-disabled', 'false');
       continue;
     }
 
@@ -1443,14 +1456,23 @@ if (typeof window.addEventListener === 'function') {
 // =========================================================
 // Pre-Cache (Advanced > Plugin Settings > Search Cache)
 // =========================================================
-function fwSiRunPrecacheRequest(reloadOnSuccess) {
+/**
+ * @param {boolean|object} reloadOrOpts True to reload on success, or { reload, showMessage }.
+ *   showMessage: only for manual Pre-Cache click (not auto after reindex).
+ */
+function fwSiRunPrecacheRequest(reloadOrOpts) {
   if (!fwSiData || !fwSiData.ajaxUrl || !fwSiData.precacheNonce) {
     return Promise.resolve(null);
   }
-  var lockBar = document.querySelector('.fw-si-lock-bar');
-  if (lockBar && lockBar.classList.contains('is-locked')) {
-    return Promise.resolve(null);
+  var reloadOnSuccess = false;
+  var showMessage = false;
+  if (reloadOrOpts && typeof reloadOrOpts === 'object') {
+    reloadOnSuccess = !!reloadOrOpts.reload;
+    showMessage = !!reloadOrOpts.showMessage;
+  } else {
+    reloadOnSuccess = !!reloadOrOpts;
   }
+  // Pre-cache is a maintenance warm, not a settings edit — do NOT require unlock.
   var data = new FormData();
   data.append('action', 'fw_si_run_precache');
   data.append('nonce', fwSiData.precacheNonce);
@@ -1464,6 +1486,9 @@ function fwSiRunPrecacheRequest(reloadOnSuccess) {
       if (!res || !res.success) {
         return res;
       }
+      if (showMessage && res.data && res.data.message) {
+        alert(res.data.message);
+      }
       if (reloadOnSuccess) {
         window.location.reload();
       }
@@ -1476,7 +1501,8 @@ function fwSiRunPrecacheRequest(reloadOnSuccess) {
     if (!fwSiData || !fwSiData.precacheAutoRun) {
       return;
     }
-    fwSiRunPrecacheRequest(true);
+    // Silent after reindex — no popup.
+    fwSiRunPrecacheRequest({ reload: true, showMessage: false });
   };
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', runAuto);
@@ -1502,16 +1528,11 @@ function fwSiRunPrecacheRequest(reloadOnSuccess) {
     if (btn.disabled || btn.getAttribute('aria-disabled') === 'true') {
       return;
     }
-    var lockBar = document.querySelector('.fw-si-lock-bar');
-    if (lockBar && lockBar.classList.contains('is-locked')) {
-      alert(fwSiData.i18nLockedPreCache);
-      return;
-    }
 
     btn.disabled = true;
     btn.setAttribute('aria-busy', 'true');
 
-    fwSiRunPrecacheRequest(true)
+    fwSiRunPrecacheRequest({ reload: true, showMessage: true })
       .then(function (res) {
         if (!res || !res.success) {
           var msg = (res && res.data && res.data.message) ? res.data.message : fwSiData.i18nPreCacheFailed;
@@ -1991,6 +2012,87 @@ function fwSiRunPrecacheRequest(reloadOnSuccess) {
   }
 
   // ==============================
+  // VARIANT ALIAS FILE UPLOAD (Ecommerce → WooCommerce)
+  // ==============================
+  var variantAliasFile = document.getElementById('fw-si-variant-alias-file');
+  var variantAliasTextarea = document.getElementById('fw-si-variant-alias-textarea');
+
+  if (variantAliasFile && variantAliasTextarea) {
+    variantAliasFile.addEventListener('change', function () {
+      var f = variantAliasFile.files[0];
+      if (!f) return;
+
+      var msg = (fwSiData && fwSiData.i18nConfirmReplaceVariantAliases)
+        ? fwSiData.i18nConfirmReplaceVariantAliases
+        : 'Replace all existing variant option aliases?';
+      if (!confirm(msg)) {
+        variantAliasFile.value = '';
+        return;
+      }
+
+      var r = new FileReader();
+      r.onload = function (e) {
+        variantAliasTextarea.value = e.target.result || '';
+      };
+      r.readAsText(f);
+    });
+  }
+
+  // ==============================
+  // AI / CATALOG SUGGEST (merge into synonym + variant textareas)
+  // ==============================
+  function fwSiBindSuggestButton(btnId, textareaId, statusId, kind) {
+    var btn = document.getElementById(btnId);
+    var ta = document.getElementById(textareaId);
+    var status = document.getElementById(statusId);
+    if (!btn || !ta) return;
+
+    btn.addEventListener('click', function () {
+      if (fwSiData && fwSiData.locked) {
+        if (status) {
+          status.textContent = (fwSiData.i18nSuggestLocked) || 'Unlock settings to use Suggest.';
+        }
+        return;
+      }
+      var working = (fwSiData && fwSiData.i18nSuggestWorking) ? fwSiData.i18nSuggestWorking : 'Suggesting…';
+      var failed = (fwSiData && fwSiData.i18nSuggestFailed) ? fwSiData.i18nSuggestFailed : 'Suggest failed.';
+      btn.disabled = true;
+      if (status) status.textContent = working;
+
+      var body = new FormData();
+      body.append('action', 'fw_si_ai_suggest_config');
+      body.append('nonce', (fwSiData && fwSiData.adminNonce) ? fwSiData.adminNonce : '');
+      body.append('kind', kind);
+      body.append('existing_raw', ta.value || '');
+
+      var ajaxUrl = (fwSiData && fwSiData.ajaxUrl) ? fwSiData.ajaxUrl : (typeof ajaxurl !== 'undefined' ? ajaxurl : '');
+      fetch(ajaxUrl, { method: 'POST', body: body, credentials: 'same-origin' })
+        .then(function (r) { return r.json(); })
+        .then(function (json) {
+          btn.disabled = false;
+          if (!json || !json.success || !json.data) {
+            var err = (json && json.data && json.data.message) ? json.data.message : failed;
+            if (status) status.textContent = err;
+            return;
+          }
+          if (typeof json.data.merged_raw === 'string') {
+            ta.value = json.data.merged_raw;
+          }
+          if (status) {
+            status.textContent = json.data.message || ('Added ' + (json.data.added_count || 0) + ' phrase(s).');
+          }
+        })
+        .catch(function () {
+          btn.disabled = false;
+          if (status) status.textContent = failed;
+        });
+    });
+  }
+
+  fwSiBindSuggestButton('fw-si-synonym-suggest', 'fw-si-synonym-textarea', 'fw-si-synonym-suggest-status', 'synonyms');
+  fwSiBindSuggestButton('fw-si-variant-alias-suggest', 'fw-si-variant-alias-textarea', 'fw-si-variant-alias-suggest-status', 'variant_aliases');
+
+  // ==============================
   // CRAWL EXCLUSION FILE UPLOAD
   // ==============================
   var exclusionFile = document.getElementById('fw-si-exclude-url-file');
@@ -2423,12 +2525,14 @@ document.addEventListener('click', function (e) {
     return;
   }
 
-  // Keep overlay/spinner visible until page reload replaces the DOM.
-  // Precache is triggered server-side via transient (set by reindex handler),
-  // so the next page load auto-fires it in the background.
-
-  // Reload page so usage stats, plan info, and reindex button reflect fresh API data.
-  window.location.reload();
+  // Warm cache silently after sync reindex; no popup (manual Pre-Cache still alerts).
+  if (typeof fwSiRunPrecacheRequest === 'function') {
+    fwSiRunPrecacheRequest({ reload: false, showMessage: false })
+      .catch(function () { return null; })
+      .then(function () { window.location.reload(); });
+  } else {
+    window.location.reload();
+  }
     })
       .catch(function () {
     clearTimeout(overlayTimer);
@@ -2597,8 +2701,9 @@ function fwSiStartEditTimer(expiresAt) {
 
     if (remaining <= 0) {
       fwSiStopEditTimer();
-      /* Auto-lock UI when session expires */
+      /* Auto-lock UI + server so idle tabs do not leave flip-toggle races. */
       fwSiApplyLockBarState(true);
+      fwSiServerSetLocked(true);
       /* Bug fix: Wait 15s before starting non-editor poll to let server session fully expire
          This prevents infinite reset loop where client expires but server still active */
       setTimeout(function () {
@@ -3089,19 +3194,23 @@ function fwSiApplyLockBarState(locked, opts) {
   }
 }
 
-function toggleSettingsLock() {
+function toggleSettingsLock(desiredLocked) {
 
   var btn = document.getElementById('fw-si-lock-toggle');
-  if (!btn) return;
+  if (!btn) return Promise.resolve({ success: false });
 
-  var nonce = btn.dataset.nonce;
-  if (!nonce) return;
+  var nonce = btn.dataset.nonce || (fwSiData && fwSiData.lockNonce);
+  if (!nonce) return Promise.resolve({ success: false });
 
   var data = new FormData();
   data.append('action', 'fw_si_toggle_lock_ajax');
   data.append('nonce', nonce);
+  // Explicit desired state — avoids flip races after idle (UI locked but server still unlocked).
+  if (typeof desiredLocked === 'boolean') {
+    data.append('locked', desiredLocked ? '1' : '0');
+  }
 
-  fetch(fwSiData.ajaxUrl, {
+  return fetch(fwSiData.ajaxUrl, {
     method: 'POST',
     credentials: 'same-origin',
     body: data
@@ -3111,34 +3220,63 @@ function toggleSettingsLock() {
 })
     .then(function (res) {
       if (!res || !res.success) {
-        /* Lock toggle failed — restore button to unlocked state */
+        /* Lock toggle failed — restore button label based on current lock bar */
         var labelSpan = btn.querySelector('.fw-si-lock-label');
+        var bar = document.querySelector('.fw-si-lock-bar');
+        var isLocked = !!(bar && bar.classList.contains('is-locked'));
         if (labelSpan) {
-          labelSpan.textContent = fwSiData.i18nLockSettings;
+          labelSpan.textContent = isLocked ? fwSiData.i18nUnlockSettings : fwSiData.i18nLockSettings;
         }
         btn.disabled = false;
         btn.removeAttribute('aria-busy');
-        return;
+        return res || { success: false };
       }
 
       var locked = !!res.data.locked;
       fwSiApplyLockBarState(locked);
+      return res;
     })
     .catch(function () {
-      /* Lock toggle error — restore button to unlocked state */
+      /* Lock toggle error — restore button from DOM state */
       var labelSpan = btn.querySelector('.fw-si-lock-label');
+      var bar = document.querySelector('.fw-si-lock-bar');
+      var isLocked = !!(bar && bar.classList.contains('is-locked'));
       if (labelSpan) {
-        labelSpan.textContent = fwSiData.i18nLockSettings;
+        labelSpan.textContent = isLocked ? fwSiData.i18nUnlockSettings : fwSiData.i18nLockSettings;
       }
       btn.disabled = false;
       btn.removeAttribute('aria-busy');
+      return { success: false };
     });
+}
+
+/** Fire-and-forget server lock (session expiry). Nonce from lock toggle or localize. */
+function fwSiServerSetLocked(locked) {
+  var btn = document.getElementById('fw-si-lock-toggle');
+  var nonce = (btn && btn.dataset.nonce) || (fwSiData && fwSiData.lockNonce);
+  if (!fwSiData || !fwSiData.ajaxUrl || !nonce) return;
+  var data = new FormData();
+  data.append('action', 'fw_si_toggle_lock_ajax');
+  data.append('nonce', nonce);
+  data.append('locked', locked ? '1' : '0');
+  fetch(fwSiData.ajaxUrl, { method: 'POST', credentials: 'same-origin', body: data }).catch(function () {});
 }
 
 // =========================================================
 // FunnelWon AJAX Toggle Settings Lock
 // =========================================================
 var fwSiClaimInProgress = false;
+
+function fwSiRestoreLockToggleButton(btn, labelSpan, text) {
+  if (labelSpan && typeof text === 'string') {
+    labelSpan.textContent = text;
+  }
+  if (btn) {
+    btn.disabled = false;
+    btn.removeAttribute('aria-busy');
+  }
+  fwSiClaimInProgress = false;
+}
 
 document.addEventListener('click', function (e) {
 
@@ -3156,7 +3294,7 @@ document.addEventListener('click', function (e) {
     (labelSpan && labelSpan.textContent.indexOf(fwSiData.i18nUnlockSettings) >= 0)
   );
 
-  var nonce = btn.dataset.nonce;
+  var nonce = btn.dataset.nonce || (fwSiData && fwSiData.lockNonce);
   if (!nonce) return;
   if (!fwSiData || !fwSiData.ajaxUrl) return;
 
@@ -3168,72 +3306,31 @@ document.addEventListener('click', function (e) {
   btn.disabled = true;
   btn.setAttribute('aria-busy', 'true');
 
-  var data = new FormData();
-  
-  if (isUnlocking) {
-  try { sessionStorage.removeItem('fw_si_lock_drawer_collapsed'); } catch (ex) {}
-  /* If we're already the editor with an active session, just toggle lock — don't claim (preserve timer) */
-  fwSiClaimInProgress = true;
-  var checkData = new FormData();
-  checkData.append('action', 'fw_si_get_edit_session');
-  checkData.append('nonce', fwSiData.adminNonce);
-  fetch(fwSiData.ajaxUrl, {
-    method: 'POST',
-    credentials: 'same-origin',
-    body: checkData
-  })
-    .then(function (r) { return r.json(); })
-    .then(function (checkRes) {
-      if (checkRes && checkRes.success && checkRes.data &&
-          checkRes.data.active && checkRes.data.is_editor && checkRes.data.expires_at) {
-        /* Same user, active session — unlock only, preserve existing timer (no refresh) */
-        var toggleData = new FormData();
-        toggleData.append('action', 'fw_si_toggle_lock_ajax');
-        toggleData.append('nonce', btn.dataset.nonce);
-        fetch(fwSiData.ajaxUrl, {
-          method: 'POST',
-          credentials: 'same-origin',
-          body: toggleData
-        })
-          .then(function (r) { return r.json(); })
-          .then(function (res) {
-            if (!res || !res.success) {
-              /* Unlock failed — restore button */
-              if (labelSpan) {
-                labelSpan.textContent = originalText;
-              }
-              btn.disabled = false;
-              btn.removeAttribute('aria-busy');
-              return;
-            }
-            /* Toggle succeeded - unlock UI and sync timer to current session time */
-            fwSiApplyLockBarState(false, { skipRefresh: true });
-            fwSiStartEditTimer(parseInt(checkRes.data.expires_at, 10));
-          })
-          .catch(function () {
-            /* Restore button if toggle fails */
-            if (labelSpan) {
-              labelSpan.textContent = originalText;
-            }
-            btn.disabled = false;
-            btn.removeAttribute('aria-busy');
-          });
+  // Lock path: set locked=true (releases session). No claim needed.
+  if (!isUnlocking) {
+    fwSiClaimInProgress = true;
+    toggleSettingsLock(true)
+      .then(function (res) {
+        if (!res || !res.success) {
+          fwSiRestoreLockToggleButton(btn, labelSpan, originalText);
+          return;
+        }
+        // toggleSettingsLock already applied lock bar state
         fwSiClaimInProgress = false;
-        return;
-      }
-      fwSiClaimInProgress = false;
-      runClaimFlow();
-    })
-    .catch(function () {
-      fwSiClaimInProgress = false;
-      /* If session check fails, try claiming anyway — runClaimFlow will restore button on error */
-      runClaimFlow();
-    });
+      })
+      .catch(function () {
+        fwSiRestoreLockToggleButton(btn, labelSpan, originalText);
+      });
+    return;
+  }
+
+  // Unlock path: always claim (or re-claim) then set locked=false. Never flip.
+  try { sessionStorage.removeItem('fw_si_lock_drawer_collapsed'); } catch (ex) {}
+  fwSiClaimInProgress = true;
 
   function runClaimFlow() {
     doClaim(false)
       .then(function (res) {
-        fwSiClaimInProgress = false;
         if (res && res.success) return;
         
         // Multi-User Mode OFF: Don't show editor name or offer takeover
@@ -3246,15 +3343,11 @@ document.addEventListener('click', function (e) {
             var mins = Math.floor(remaining / 60);
             var secs = remaining % 60;
             msg += fwSiData.i18nTryAgainIn.replace('%s', mins + ':' + (secs < 10 ? '0' : '') + secs);
+          } else {
+            msg += ' ' + (fwSiData.i18nEditSessionVerifyFailed || 'Please try again, or refresh the page.');
           }
           alert(msg);
-          /* Restore button */
-          if (labelSpan) {
-            labelSpan.textContent = originalText;
-          }
-          btn.disabled = false;
-          btn.removeAttribute('aria-busy');
-          fwSiClaimInProgress = false;
+          fwSiRestoreLockToggleButton(btn, labelSpan, originalText);
           return;
         }
         
@@ -3262,36 +3355,23 @@ document.addEventListener('click', function (e) {
         var name = (res && res.data && res.data.editor_name)
           ? res.data.editor_name
           : fwSiData.i18nAnotherUser;
-        var remaining = (res && res.data && res.data.expires_at)
+        var remainingMU = (res && res.data && res.data.expires_at)
           ? Math.max(0, res.data.expires_at - Math.floor(Date.now() / 1000))
           : 0;
-        var msg = fwSiData.i18nCurrentlyEditingSettings.replace('%s', name);
-        if (remaining > 0) {
-          var mins = Math.floor(remaining / 60);
-          var secs = remaining % 60;
-          msg += '\n' + fwSiData.i18nTryAgainIn.replace('%s', mins + ':' + (secs < 10 ? '0' : '') + secs);
+        var msgMU = fwSiData.i18nCurrentlyEditingSettings.replace('%s', name);
+        if (remainingMU > 0) {
+          var minsMU = Math.floor(remainingMU / 60);
+          var secsMU = remainingMU % 60;
+          msgMU += '\n' + fwSiData.i18nTryAgainIn.replace('%s', minsMU + ':' + (secsMU < 10 ? '0' : '') + secsMU);
         }
-        msg += fwSiData.i18nTakeoverConfirm;
-        if (confirm(msg)) {
+        msgMU += fwSiData.i18nTakeoverConfirm;
+        if (confirm(msgMU)) {
           return doClaim(true);
-        } else {
-          /* User cancelled takeover — restore button to original state */
-          if (labelSpan) {
-            labelSpan.textContent = originalText;
-          }
-          btn.disabled = false;
-          btn.removeAttribute('aria-busy');
-          fwSiClaimInProgress = false;
         }
+        fwSiRestoreLockToggleButton(btn, labelSpan, originalText);
       })
       .catch(function () {
-        fwSiClaimInProgress = false;
-        /* Restore button on error */
-        if (labelSpan) {
-          labelSpan.textContent = originalText;
-        }
-        btn.disabled = false;
-        btn.removeAttribute('aria-busy');
+        fwSiRestoreLockToggleButton(btn, labelSpan, originalText);
         alert(fwSiData.i18nEditSessionVerifyFailed);
       });
   }
@@ -3300,7 +3380,7 @@ document.addEventListener('click', function (e) {
     fwSiClaimInProgress = true;
     var claim = new FormData();
     claim.append('action', 'fw_si_claim_edit_session');
-    claim.append('nonce', btn.dataset.nonce);
+    claim.append('nonce', nonce);
     if (force) claim.append('force', '1');
 
     return fetch(fwSiData.ajaxUrl, {
@@ -3308,31 +3388,32 @@ document.addEventListener('click', function (e) {
       credentials: 'same-origin',
       body: claim
     })
-      .then(function (r) { return r.json(); })
+      .then(function (r) {
+        // Nonce/auth failures often return non-JSON (-1); surface as hard fail with restore.
+        return r.json().catch(function () {
+          return { success: false, data: { reason: 'bad_response' } };
+        });
+      })
       .then(function (res) {
         if (!res || !res.success) return res;
         fwSiRemoveEditSessionNotice();
         var expiresAt = (res.data && res.data.expires_at)
           ? parseInt(res.data.expires_at, 10)
           : Math.floor(Date.now() / 1000) + (fwSiData.editSessionTTL || 1800);
-        fwSiStartEditTimer(expiresAt);
-        /* Only toggle if settings are currently locked; otherwise we would flip unlocked->locked. */
-        var currentlyLocked = (res.data && res.data.locked !== false);
-        if (currentlyLocked) {
-          toggleSettingsLock();
-        } else {
-          fwSiApplyLockBarState(false);
-        }
-        fwSiClaimInProgress = false;
-        return res;
+        // Explicit unlock — never toggle (idle tabs used to re-lock when server was still open).
+        return toggleSettingsLock(false).then(function (lockRes) {
+          if (!lockRes || !lockRes.success) {
+            fwSiRestoreLockToggleButton(btn, labelSpan, originalText);
+            return { success: false };
+          }
+          fwSiStartEditTimer(expiresAt);
+          fwSiClaimInProgress = false;
+          return res;
+        });
       });
   }
 
-  return; // stop here — async path
-}
-
-  toggleSettingsLock();
-          
+  runClaimFlow();
 });
 
 // Disabled checkboxes are omitted from POST. PHP then treats the option as unchecked even when
@@ -6300,5 +6381,844 @@ document.addEventListener('DOMContentLoaded', function () {
     if (typeof fwSiApplyLockStateDeferred === 'function') {
       fwSiApplyLockStateDeferred();
     }
+  })();
+
+  // ── SERP > Search Embeds builder ──
+  (function initSearchEmbeds() {
+    var root = document.getElementById('fw-si-search-embeds-panel');
+    if (!root) {
+      return;
+    }
+    // Prefer window data; fall back to page JSON if inline script race left data empty.
+    var data = window.fwSiSearchEmbedsData || null;
+    if (!data || typeof data !== 'object') {
+      var bootEl = document.getElementById('fw-si-search-embeds-boot');
+      if (bootEl && bootEl.textContent) {
+        try {
+          data = JSON.parse(bootEl.textContent);
+          window.fwSiSearchEmbedsData = data;
+        } catch (bootErr) {
+          data = {};
+        }
+      } else {
+        data = {};
+      }
+    }
+    var embeds = Array.isArray(data.embeds) ? data.embeds.slice() : [];
+    var i18n = data.i18n || {};
+    // Prefer boot data; HTML data-can-edit is the server source of truth if boot race missed canEdit.
+    var canEdit =
+      !!data.canEdit || (root.getAttribute('data-can-edit') === '1');
+    var mediaCrawl = Array.isArray(data.mediaCrawl) ? data.mediaCrawl : [];
+    var jsonInput = document.getElementById('fw-si-search-embeds-json');
+    var listEl = document.getElementById('fw-si-search-embeds-list');
+    var emptyEl = document.getElementById('fw-si-search-embeds-empty');
+    var statusEl = document.getElementById('fw-si-search-embeds-status');
+    // Child map for hierarchy: parentId -> [childId, ...]
+    var catChildMap = {};
+    var catCbsCache = null;
+    var statusTimer = null;
+
+    function qs(id) {
+      return document.getElementById(id);
+    }
+    function setStatus(msg, isError) {
+      if (!statusEl) {
+        return;
+      }
+      if (statusTimer) {
+        window.clearTimeout(statusTimer);
+        statusTimer = null;
+      }
+      if (!msg) {
+        statusEl.style.display = 'none';
+        statusEl.textContent = '';
+        return;
+      }
+      statusEl.textContent = msg;
+      statusEl.style.display = '';
+      statusEl.style.color = isError ? '#b32d2e' : '#1d2327';
+      statusTimer = window.setTimeout(function () {
+        statusEl.style.display = 'none';
+      }, 6000);
+    }
+    function allCatCbs() {
+      if (!catCbsCache) {
+        catCbsCache = Array.prototype.slice.call(root.querySelectorAll('.fw-si-embed-cat-cb'));
+        catCbsCache.forEach(function (cb) {
+          var pid = parseInt(cb.getAttribute('data-parent') || '0', 10) || 0;
+          var id = parseInt(cb.value, 10);
+          if (!id) {
+            return;
+          }
+          if (!catChildMap[pid]) {
+            catChildMap[pid] = [];
+          }
+          catChildMap[pid].push(id);
+        });
+      }
+      return catCbsCache;
+    }
+    function descendantsOf(id) {
+      var out = [];
+      var stack = (catChildMap[id] || []).slice();
+      var cur;
+      var kids;
+      var k;
+      while (stack.length) {
+        cur = stack.pop();
+        out.push(cur);
+        kids = catChildMap[cur] || [];
+        for (k = 0; k < kids.length; k++) {
+          stack.push(kids[k]);
+        }
+      }
+      return out;
+    }
+    function syncJson() {
+      if (jsonInput) {
+        jsonInput.value = JSON.stringify(embeds);
+      }
+      // Signal intentional wipe of every embed so server sanitize accepts [] over previous list.
+      var allowEmpty = document.getElementById('fw-si-search-embeds-allow-empty');
+      if (allowEmpty) {
+        allowEmpty.value = embeds.length === 0 ? '1' : '0';
+      }
+    }
+    function slugify(s) {
+      return String(s || '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 64);
+    }
+    function shortcodeFor(id) {
+      return '[searchus_search scope="' + id + '"]';
+    }
+    function copyText(text, btn) {
+      var done = function () {
+        if (btn) {
+          var old = btn.textContent;
+          btn.textContent = i18n.copied || 'Copied';
+          setTimeout(function () {
+            btn.textContent = old;
+          }, 1200);
+        }
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done).catch(function () {
+          window.prompt('Shortcode', text);
+        });
+      } else {
+        window.prompt('Shortcode', text);
+        done();
+      }
+    }
+    function scopeSummary(e) {
+      if (e.include_all) {
+        return 'All indexed content';
+      }
+      var parts = [];
+      if (e.include_pages) {
+        parts.push('Pages');
+      }
+      if (e.include_posts) {
+        parts.push('Posts');
+      }
+      if (e.include_products) {
+        var n = (e.product_cat_ids || []).length;
+        parts.push(n ? 'Products (' + n + ' cats)' : 'Products (all categories)');
+      }
+      if (e.include_media) {
+        var mts = e.media_types || [];
+        if (!mts.length || mts.length === mediaCrawl.length) {
+          parts.push('All media');
+        } else {
+          parts.push(mts.join(', '));
+        }
+      }
+      return parts.join(' · ') || 'All indexed content';
+    }
+    function renderList() {
+      if (!listEl) {
+        return;
+      }
+      listEl.innerHTML = '';
+      if (!embeds.length) {
+        if (emptyEl) {
+          emptyEl.style.display = '';
+        }
+        return;
+      }
+      if (emptyEl) {
+        emptyEl.style.display = 'none';
+      }
+      embeds.forEach(function (e) {
+        var row = document.createElement('div');
+        row.className = 'fw-si-search-embed-row';
+        row.innerHTML =
+          '<div class="fw-si-search-embed-row__main">' +
+          '<strong class="fw-si-search-embed-row__name"></strong>' +
+          '<span class="fw-si-search-embed-row__scope description"></span>' +
+          '<code class="fw-si-search-embed-row__sc"></code>' +
+          '</div>' +
+          '<div class="fw-si-search-embed-row__actions"></div>';
+        row.querySelector('.fw-si-search-embed-row__name').textContent = e.label || e.id;
+        row.querySelector('.fw-si-search-embed-row__scope').textContent = scopeSummary(e);
+        row.querySelector('.fw-si-search-embed-row__sc').textContent = shortcodeFor(e.id);
+        var actions = row.querySelector('.fw-si-search-embed-row__actions');
+        var copyBtn = document.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'button button-small';
+        copyBtn.textContent = i18n.copy || 'Copy shortcode';
+        copyBtn.addEventListener('click', function () {
+          copyText(shortcodeFor(e.id), copyBtn);
+        });
+        actions.appendChild(copyBtn);
+        if (canEdit) {
+          var editBtn = document.createElement('button');
+          editBtn.type = 'button';
+          editBtn.className = 'button button-small';
+          editBtn.textContent = i18n.edit || 'Edit';
+          editBtn.addEventListener('click', function () {
+            loadIntoForm(e, true);
+          });
+          actions.appendChild(editBtn);
+          var delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'button button-small';
+          delBtn.textContent = i18n.delete || 'Delete';
+          delBtn.addEventListener('click', function () {
+            if (!window.confirm(i18n.confirmDelete || 'Remove?')) {
+              return;
+            }
+            embeds = embeds.filter(function (x) {
+              return x.id !== e.id;
+            });
+            syncJson();
+            renderList();
+            if (qs('fw-si-embed-edit-id') && qs('fw-si-embed-edit-id').value === e.id) {
+              resetForm();
+            }
+          });
+          actions.appendChild(delBtn);
+        }
+        listEl.appendChild(row);
+      });
+    }
+    function getCheckedMediaTypes() {
+      var allCb = qs('fw-si-embed-media-all');
+      if (allCb && allCb.checked) {
+        return mediaCrawl.slice();
+      }
+      var out = [];
+      root.querySelectorAll('.fw-si-embed-media-type-cb:checked').forEach(function (cb) {
+        out.push(cb.value);
+      });
+      return out;
+    }
+    /**
+     * Return explicit category ids. Empty array = all categories (same semantics as media "all").
+     */
+    function getCheckedCats() {
+      var allCb = qs('fw-si-embed-cats-all');
+      var cbs = allCatCbs();
+      if (!cbs.length) {
+        return [];
+      }
+      if (allCb && allCb.checked) {
+        return [];
+      }
+      var out = [];
+      var j;
+      var n;
+      for (j = 0; j < cbs.length; j++) {
+        if (cbs[j].checked) {
+          n = parseInt(cbs[j].value, 10);
+          if (n) {
+            out.push(n);
+          }
+        }
+      }
+      // All individuals checked → store as all (empty).
+      if (out.length === cbs.length) {
+        return [];
+      }
+      return out;
+    }
+    function setCatTreeChecked(ids, allSelected) {
+      var cbs = allCatCbs();
+      var allCb = qs('fw-si-embed-cats-all');
+      var map = {};
+      var j;
+      var id;
+      var desc;
+      var d;
+      ids = ids || [];
+      if (allSelected) {
+        if (allCb) {
+          allCb.checked = true;
+        }
+        for (j = 0; j < cbs.length; j++) {
+          cbs[j].checked = true;
+          cbs[j].disabled = !canEdit || true;
+        }
+        return;
+      }
+      if (allCb) {
+        allCb.checked = false;
+      }
+      for (j = 0; j < ids.length; j++) {
+        map[parseInt(ids[j], 10)] = true;
+        desc = descendantsOf(ids[j]);
+        for (d = 0; d < desc.length; d++) {
+          map[desc[d]] = true;
+        }
+      }
+      for (j = 0; j < cbs.length; j++) {
+        id = parseInt(cbs[j].value, 10);
+        cbs[j].checked = !!map[id];
+        cbs[j].disabled = !canEdit;
+      }
+      // If everything selected after expand, treat as "all".
+      var allOn = cbs.length > 0;
+      for (j = 0; j < cbs.length; j++) {
+        if (!cbs[j].checked) {
+          allOn = false;
+          break;
+        }
+      }
+      if (allOn) {
+        applyAllCatsMode(true);
+      }
+    }
+    function applyAllCatsMode(on) {
+      var allCb = qs('fw-si-embed-cats-all');
+      var cbs = allCatCbs();
+      var j;
+      if (allCb) {
+        allCb.checked = !!on;
+      }
+      for (j = 0; j < cbs.length; j++) {
+        cbs[j].checked = !!on;
+        cbs[j].disabled = !canEdit || !!on;
+      }
+    }
+    function onParentCatToggle(cb) {
+      var id = parseInt(cb.value, 10);
+      var on = !!cb.checked;
+      var desc = descendantsOf(id);
+      var cbs = allCatCbs();
+      var j;
+      var vid;
+      var d;
+      var want = {};
+      var parentId;
+      var parentCb;
+      for (d = 0; d < desc.length; d++) {
+        want[desc[d]] = true;
+      }
+      for (j = 0; j < cbs.length; j++) {
+        vid = parseInt(cbs[j].value, 10);
+        if (want[vid]) {
+          cbs[j].checked = on;
+        }
+      }
+      cb.checked = on;
+      // If a child was unchecked, clear ancestors so "parent" is not falsely full-selected.
+      if (!on) {
+        parentId = parseInt(cb.getAttribute('data-parent') || '0', 10) || 0;
+        while (parentId) {
+          parentCb = null;
+          for (j = 0; j < cbs.length; j++) {
+            if (parseInt(cbs[j].value, 10) === parentId) {
+              parentCb = cbs[j];
+              break;
+            }
+          }
+          if (!parentCb) {
+            break;
+          }
+          parentCb.checked = false;
+          parentId = parseInt(parentCb.getAttribute('data-parent') || '0', 10) || 0;
+        }
+      }
+      var allCb = qs('fw-si-embed-cats-all');
+      if (allCb) {
+        allCb.checked = false;
+      }
+      for (j = 0; j < cbs.length; j++) {
+        cbs[j].disabled = !canEdit;
+      }
+      var allOn = cbs.length > 0;
+      for (j = 0; j < cbs.length; j++) {
+        if (!cbs[j].checked) {
+          allOn = false;
+          break;
+        }
+      }
+      if (allOn) {
+        applyAllCatsMode(true);
+      }
+    }
+    function applyCatFilter() {
+      var filter = qs('fw-si-embed-cat-filter');
+      var emptyMsg = qs('fw-si-embed-cat-filter-empty');
+      var q = filter ? (filter.value || '').toLowerCase().trim() : '';
+      var rows = root.querySelectorAll('.fw-si-embed-cat-row');
+      var visible = 0;
+      var j;
+      var name;
+      for (j = 0; j < rows.length; j++) {
+        name = rows[j].getAttribute('data-name') || '';
+        if (!q || name.indexOf(q) !== -1) {
+          rows[j].classList.remove('is-filtered-out');
+          visible++;
+        } else {
+          rows[j].classList.add('is-filtered-out');
+        }
+      }
+      if (emptyMsg) {
+        emptyMsg.style.display = q && visible === 0 ? '' : 'none';
+      }
+    }
+    function setMediaUi(types, includeMedia) {
+      var panel = qs('fw-si-embed-media-panel');
+      if (panel) {
+        panel.style.display = includeMedia ? '' : 'none';
+      }
+      types = types || [];
+      var allCrawl =
+        mediaCrawl.length > 0 &&
+        types.length === mediaCrawl.length &&
+        mediaCrawl.every(function (t) {
+          return types.indexOf(t) !== -1;
+        });
+      var allCb = qs('fw-si-embed-media-all');
+      if (allCb) {
+        allCb.checked = includeMedia && (allCrawl || types.length === 0);
+      }
+      root.querySelectorAll('.fw-si-embed-media-type-cb').forEach(function (cb) {
+        cb.checked =
+          includeMedia &&
+          (allCb && allCb.checked ? true : types.indexOf(cb.value) !== -1);
+        cb.disabled = !canEdit || (allCb && allCb.checked);
+      });
+    }
+    function setProductsUi(includeProducts, catIds) {
+      var panel = qs('fw-si-embed-products-panel');
+      if (panel) {
+        panel.style.display = includeProducts ? '' : 'none';
+      }
+      if (!includeProducts) {
+        return;
+      }
+      // Only touch cat checkboxes when products panel is open.
+      if (typeof catIds === 'undefined') {
+        // Leave current tree state; ensure filter still works.
+        applyCatFilter();
+        return;
+      }
+      // Empty array = all categories (default).
+      if (!catIds || !catIds.length) {
+        setCatTreeChecked([], true);
+      } else {
+        setCatTreeChecked(catIds, false);
+      }
+      applyCatFilter();
+    }
+    function updatePartVsAll() {
+      var all = qs('fw-si-embed-all');
+      var parts = root.querySelectorAll('.fw-si-embed-part');
+      if (!all) {
+        return;
+      }
+      if (all.checked) {
+        parts.forEach(function (cb) {
+          cb.checked = false;
+          cb.disabled = true || !canEdit;
+        });
+        setMediaUi([], false);
+        setProductsUi(false);
+      } else {
+        parts.forEach(function (cb) {
+          if (cb.id === 'fw-si-embed-media' && !mediaCrawl.length) {
+            cb.disabled = true;
+          } else {
+            cb.disabled = !canEdit;
+          }
+        });
+        var mediaOn = qs('fw-si-embed-media') && qs('fw-si-embed-media').checked;
+        var prodOn = qs('fw-si-embed-products') && qs('fw-si-embed-products').checked;
+        setMediaUi(mediaOn ? getCheckedMediaTypes() : [], !!mediaOn);
+        // Don’t rewrite cat checks just for show/hide.
+        setProductsUi(!!prodOn);
+      }
+      updatePreview();
+    }
+    function updatePreview() {
+      var slug = (qs('fw-si-embed-slug') && qs('fw-si-embed-slug').value) || '';
+      if (!slug && qs('fw-si-embed-label')) {
+        slug = slugify(qs('fw-si-embed-label').value);
+      }
+      var sc = qs('fw-si-embed-shortcode-preview');
+      if (sc) {
+        sc.textContent = shortcodeFor(slug || '…');
+      }
+    }
+    function collectFromForm() {
+      var label = (qs('fw-si-embed-label') && qs('fw-si-embed-label').value.trim()) || '';
+      var id =
+        (qs('fw-si-embed-slug') && qs('fw-si-embed-slug').value.trim()) || slugify(label);
+      id = slugify(id);
+      var includeAll = !!(qs('fw-si-embed-all') && qs('fw-si-embed-all').checked);
+      var includePages = !includeAll && !!(qs('fw-si-embed-pages') && qs('fw-si-embed-pages').checked);
+      var includePosts = !includeAll && !!(qs('fw-si-embed-posts') && qs('fw-si-embed-posts').checked);
+      var includeProducts =
+        !includeAll && !!(qs('fw-si-embed-products') && qs('fw-si-embed-products').checked);
+      var includeMedia = !includeAll && !!(qs('fw-si-embed-media') && qs('fw-si-embed-media').checked);
+      return {
+        id: id,
+        label: label || id,
+        include_all: includeAll,
+        include_pages: includePages,
+        include_posts: includePosts,
+        include_products: includeProducts,
+        include_media: includeMedia,
+        media_types: includeMedia ? getCheckedMediaTypes() : [],
+        product_cat_ids: includeProducts ? getCheckedCats() : [],
+        placeholder: (qs('fw-si-embed-placeholder') && qs('fw-si-embed-placeholder').value.trim()) || '',
+        button_label: (qs('fw-si-embed-button') && qs('fw-si-embed-button').value.trim()) || '',
+      };
+    }
+    function loadIntoForm(e, isEdit) {
+      if (qs('fw-si-embed-edit-id')) {
+        qs('fw-si-embed-edit-id').value = isEdit ? e.id : '';
+      }
+      var title = qs('fw-si-embed-builder-title');
+      if (title) {
+        title.textContent = isEdit ? i18n.editTitle || 'Edit embed' : i18n.createTitle || 'Create embed';
+      }
+      var saveBtn = qs('fw-si-embed-save-btn');
+      if (saveBtn) {
+        saveBtn.textContent = isEdit ? i18n.updateBtn || 'Update embed' : i18n.addBtn || 'Add to list';
+      }
+      if (qs('fw-si-embed-label')) {
+        qs('fw-si-embed-label').value = e.label || '';
+      }
+      if (qs('fw-si-embed-slug')) {
+        qs('fw-si-embed-slug').value = e.id || '';
+      }
+      if (qs('fw-si-embed-placeholder')) {
+        qs('fw-si-embed-placeholder').value = e.placeholder || '';
+      }
+      if (qs('fw-si-embed-button')) {
+        qs('fw-si-embed-button').value = e.button_label || '';
+      }
+      if (qs('fw-si-embed-all')) {
+        qs('fw-si-embed-all').checked = !!e.include_all;
+      }
+      if (qs('fw-si-embed-pages')) {
+        qs('fw-si-embed-pages').checked = !!e.include_pages;
+      }
+      if (qs('fw-si-embed-posts')) {
+        qs('fw-si-embed-posts').checked = !!e.include_posts;
+      }
+      if (qs('fw-si-embed-products')) {
+        qs('fw-si-embed-products').checked = !!e.include_products;
+      }
+      if (qs('fw-si-embed-media')) {
+        qs('fw-si-embed-media').checked = !!e.include_media;
+      }
+      if (qs('fw-si-embed-cat-filter')) {
+        qs('fw-si-embed-cat-filter').value = '';
+      }
+      updatePartVsAll();
+      setMediaUi(e.media_types || [], !!e.include_media && !e.include_all);
+      if (qs('fw-si-embed-products') && qs('fw-si-embed-products').checked && !e.include_all) {
+        setProductsUi(true, e.product_cat_ids || []);
+      }
+      updatePreview();
+    }
+    function resetForm() {
+      if (qs('fw-si-embed-cat-filter')) {
+        qs('fw-si-embed-cat-filter').value = '';
+      }
+      loadIntoForm(
+        {
+          id: '',
+          label: '',
+          include_all: true,
+          include_pages: false,
+          include_posts: false,
+          include_products: false,
+          include_media: false,
+          media_types: [],
+          product_cat_ids: [],
+          placeholder: '',
+          button_label: '',
+        },
+        false
+      );
+      if (qs('fw-si-embed-edit-id')) {
+        qs('fw-si-embed-edit-id').value = '';
+      }
+      // Fresh create defaults to all categories when Products is later enabled.
+      applyAllCatsMode(true);
+      setProductsUi(false);
+    }
+    /**
+     * Merge current builder values into embeds[].
+     * @param {Object} opts
+     * @param {boolean} [opts.quiet] Skip alerts (form submit).
+     * @param {boolean} [opts.requireValid] Require name+scope (default true).
+     * @param {boolean} [opts.resetAfter] Clear builder after merge (default true for button).
+     * @return {boolean} Whether embeds changed.
+     */
+    function commitFormToEmbeds(opts) {
+      opts = opts || {};
+      var quiet = !!opts.quiet;
+      var requireValid = opts.requireValid !== false;
+      var resetAfter = opts.resetAfter !== false;
+      if (!canEdit) {
+        if (!quiet) {
+          setStatus(i18n.unlockFirst || 'Unlock settings to add or edit search embeds.', true);
+        }
+        return false;
+      }
+      // Normalize shortcode id from whatever the user typed.
+      if (qs('fw-si-embed-slug') && qs('fw-si-embed-slug').value) {
+        qs('fw-si-embed-slug').value = slugify(qs('fw-si-embed-slug').value);
+      }
+      var row = collectFromForm();
+      var hasName = !!(row.label && String(row.label).trim());
+      var hasScope =
+        !!row.include_all ||
+        !!row.include_pages ||
+        !!row.include_posts ||
+        !!row.include_products ||
+        !!row.include_media;
+      // On quiet submit: only auto-pick draft if user filled something meaningful
+      // (not the idle empty form defaults).
+      if (quiet) {
+        if (!hasName || !hasScope) {
+          return false;
+        }
+      }
+      if (requireValid) {
+        if (!hasName) {
+          if (!quiet) {
+            setStatus(i18n.needName || 'Name required', true);
+          }
+          return false;
+        }
+        if (!hasScope) {
+          if (!quiet) {
+            setStatus(i18n.needScope || 'Select types', true);
+          }
+          return false;
+        }
+      }
+      if (!row.id) {
+        row.id = slugify(row.label) || 'embed';
+      }
+      var editId = qs('fw-si-embed-edit-id') && qs('fw-si-embed-edit-id').value;
+      var wasEdit = !!editId;
+      if (editId) {
+        embeds = embeds.map(function (x) {
+          if (x.id === editId) {
+            if (!row.id) {
+              row.id = editId;
+            }
+            return row;
+          }
+          return x;
+        });
+        var seen = {};
+        embeds = embeds.filter(function (x) {
+          if (seen[x.id]) {
+            return false;
+          }
+          seen[x.id] = true;
+          return true;
+        });
+      } else {
+        // Quiet submit: if same id already exists, update it instead of creating -2.
+        if (quiet) {
+          var existingIdx = -1;
+          var ei;
+          for (ei = 0; ei < embeds.length; ei++) {
+            if (embeds[ei].id === row.id) {
+              existingIdx = ei;
+              break;
+            }
+          }
+          if (existingIdx >= 0) {
+            embeds[existingIdx] = row;
+            wasEdit = true;
+          } else {
+            embeds.push(row);
+          }
+        } else {
+          var base = row.id;
+          var n = 2;
+          while (
+            embeds.some(function (x) {
+              return x.id === row.id;
+            })
+          ) {
+            row.id = base.slice(0, 56) + '-' + n;
+            n++;
+          }
+          embeds.push(row);
+        }
+      }
+      syncJson();
+      renderList();
+      if (resetAfter) {
+        resetForm();
+      }
+      if (!quiet) {
+        setStatus(
+          wasEdit
+            ? i18n.updated || 'Updated in the list. Click “Save Changes” to persist permanently.'
+            : i18n.added || 'Added to the list. Click “Save Changes” to persist permanently.',
+          false
+        );
+      }
+      return true;
+    }
+    function saveFromForm() {
+      commitFormToEmbeds({ quiet: false, requireValid: true, resetAfter: true });
+    }
+
+    // Events
+    if (qs('fw-si-embed-all')) {
+      qs('fw-si-embed-all').addEventListener('change', updatePartVsAll);
+    }
+    root.querySelectorAll('.fw-si-embed-part').forEach(function (cb) {
+      cb.addEventListener('change', function () {
+        if (qs('fw-si-embed-all')) {
+          qs('fw-si-embed-all').checked = false;
+        }
+        // When enabling Products with no prior selection, default to all categories.
+        if (cb.id === 'fw-si-embed-products' && cb.checked) {
+          var noneChecked = true;
+          var cbs = allCatCbs();
+          var allCats = qs('fw-si-embed-cats-all');
+          var j;
+          for (j = 0; j < cbs.length; j++) {
+            if (cbs[j].checked) {
+              noneChecked = false;
+              break;
+            }
+          }
+          if (noneChecked && allCats && !allCats.checked) {
+            applyAllCatsMode(true);
+          }
+        }
+        updatePartVsAll();
+      });
+    });
+    if (qs('fw-si-embed-media-all')) {
+      qs('fw-si-embed-media-all').addEventListener('change', function () {
+        root.querySelectorAll('.fw-si-embed-media-type-cb').forEach(function (cb) {
+          cb.checked = qs('fw-si-embed-media-all').checked;
+          cb.disabled = !canEdit || qs('fw-si-embed-media-all').checked;
+        });
+      });
+    }
+    root.querySelectorAll('.fw-si-embed-media-type-cb').forEach(function (cb) {
+      cb.addEventListener('change', function () {
+        var allCb = qs('fw-si-embed-media-all');
+        if (allCb) {
+          allCb.checked = false;
+        }
+        cb.disabled = !canEdit;
+        var allOn = true;
+        root.querySelectorAll('.fw-si-embed-media-type-cb').forEach(function (c) {
+          if (!c.checked) {
+            allOn = false;
+          }
+        });
+        if (allOn && allCb) {
+          allCb.checked = true;
+          root.querySelectorAll('.fw-si-embed-media-type-cb').forEach(function (c) {
+            c.disabled = !canEdit || true;
+          });
+        }
+      });
+    });
+    if (qs('fw-si-embed-cats-all')) {
+      qs('fw-si-embed-cats-all').addEventListener('change', function () {
+        applyAllCatsMode(!!qs('fw-si-embed-cats-all').checked);
+      });
+    }
+    root.querySelectorAll('.fw-si-embed-cat-cb').forEach(function (cb) {
+      cb.addEventListener('change', function () {
+        onParentCatToggle(cb);
+      });
+    });
+    if (qs('fw-si-embed-cat-filter')) {
+      qs('fw-si-embed-cat-filter').addEventListener('input', applyCatFilter);
+    }
+    if (qs('fw-si-embed-label')) {
+      qs('fw-si-embed-label').addEventListener('input', function () {
+        if (qs('fw-si-embed-slug') && !qs('fw-si-embed-edit-id').value) {
+          qs('fw-si-embed-slug').value = slugify(qs('fw-si-embed-label').value);
+        }
+        updatePreview();
+      });
+    }
+    if (qs('fw-si-embed-slug')) {
+      qs('fw-si-embed-slug').addEventListener('input', updatePreview);
+    }
+    if (qs('fw-si-embed-save-btn')) {
+      qs('fw-si-embed-save-btn').addEventListener('click', saveFromForm);
+    }
+    if (qs('fw-si-embed-reset-btn')) {
+      qs('fw-si-embed-reset-btn').addEventListener('click', resetForm);
+    }
+    if (qs('fw-si-embed-copy-preview')) {
+      qs('fw-si-embed-copy-preview').addEventListener('click', function () {
+        var sc = qs('fw-si-embed-shortcode-preview');
+        if (sc) {
+          copyText(sc.textContent, qs('fw-si-embed-copy-preview'));
+        }
+      });
+    }
+
+    // Prefer server-rendered JSON as source of truth after full save
+    if (jsonInput && jsonInput.value) {
+      try {
+        var parsed = JSON.parse(jsonInput.value);
+        if (Array.isArray(parsed)) {
+          embeds = parsed;
+        }
+      } catch (err) {
+        /* keep data.embeds */
+      }
+    }
+    // Before options.php save: commit a filled builder draft into the hidden JSON
+    // so floating "Save Changes" alone works without a separate "Add to list" click.
+    var optsForm = root.closest('form');
+    if (optsForm) {
+      optsForm.addEventListener(
+        'submit',
+        function () {
+          commitFormToEmbeds({ quiet: true, requireValid: true, resetAfter: false });
+          syncJson();
+          // Ensure disabled category checkboxes do not matter — embeds JSON is the source.
+          if (jsonInput && !jsonInput.disabled) {
+            /* always enabled */
+          }
+        },
+        true
+      );
+    }
+    // Warm cat cache for hierarchy once.
+    allCatCbs();
+    renderList();
+    resetForm();
   })();
 })();

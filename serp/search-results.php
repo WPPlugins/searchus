@@ -182,12 +182,30 @@ function fw_si_get_search_results( string $query, array $options = [] ): array {
   $qt_debug = function_exists( 'fw_si_debug_plugin_log_enabled' ) && fw_si_debug_plugin_log_enabled();
   $qt_start = $qt_debug ? microtime( true ) : 0;
 
+  // NL price: strip "under $100" etc. from the API keyword query; hard-filter products after.
+  $price_constraints = function_exists( 'fw_si_parse_query_price_constraints' )
+    ? fw_si_parse_query_price_constraints( $query )
+    : null;
+  $api_query = $query;
+  if ( is_array( $price_constraints ) && function_exists( 'fw_si_price_constraints_active' )
+    && fw_si_price_constraints_active( $price_constraints )
+    && function_exists( 'fw_si_price_constraints_api_query' ) ) {
+    $api_query = fw_si_price_constraints_api_query( $price_constraints );
+  }
+  // Residual keywords for synonym display / promotions when price was stripped.
+  $keyword_query = ( is_array( $price_constraints ) && ! empty( $price_constraints['search_query'] ) )
+    ? (string) $price_constraints['search_query']
+    : $query;
+  if ( trim( $keyword_query ) === '' || $keyword_query === '*' ) {
+    $keyword_query = $query;
+  }
+
   if ( function_exists( 'fw_si_query_api' ) ) {
     $site_id = function_exists( 'fw_si_get_site_id' ) ? fw_si_get_site_id() : '';
     if ( $site_id !== '' ) {
       $qt_api_start = $qt_debug ? microtime( true ) : 0;
-      $payload = fw_si_query_api( $query );
-      if ( $qt_debug ) { fw_si_plugin_diagnostic_log( '[FW_SI_QT] api_call=' . round( ( microtime( true ) - $qt_api_start ) * 1000 ) . 'ms' ); }
+      $payload = fw_si_query_api( $api_query );
+      if ( $qt_debug ) { fw_si_plugin_diagnostic_log( '[FW_SI_QT] api_call=' . round( ( microtime( true ) - $qt_api_start ) * 1000 ) . 'ms api_query=' . substr( $api_query, 0, 60 ) ); }
 
       if ( is_array( $payload ) && ! empty( $payload['_fw_error'] ) ) {
         $empty = fw_si_empty_payload();
@@ -199,7 +217,7 @@ function fw_si_get_search_results( string $query, array $options = [] ): array {
       if ( is_array( $payload ) && array_key_exists( 'all', $payload ) ) {
         $qt_promo_start = $qt_debug ? microtime( true ) : 0;
         if ( function_exists( 'fw_si_apply_promotions_to_payload' ) ) {
-          $payload = fw_si_apply_promotions_to_payload( $payload, $query, $options );
+          $payload = fw_si_apply_promotions_to_payload( $payload, $keyword_query, $options );
         }
         if ( $qt_debug ) { fw_si_plugin_diagnostic_log( '[FW_SI_QT] promotions=' . round( ( microtime( true ) - $qt_promo_start ) * 1000 ) . 'ms' ); }
 
@@ -209,7 +227,7 @@ function fw_si_get_search_results( string $query, array $options = [] ): array {
 
         $qt_syn_start = $qt_debug ? microtime( true ) : 0;
         if ( function_exists( 'fw_si_get_synonym_match_for_display' ) ) {
-          $payload['synonym_match'] = fw_si_get_synonym_match_for_display( $query );
+          $payload['synonym_match'] = fw_si_get_synonym_match_for_display( $keyword_query );
         }
         if ( $qt_debug ) { fw_si_plugin_diagnostic_log( '[FW_SI_QT] synonyms=' . round( ( microtime( true ) - $qt_syn_start ) * 1000 ) . 'ms' ); }
 
@@ -218,6 +236,25 @@ function fw_si_get_search_results( string $query, array $options = [] ): array {
           $all_count = isset( $payload['all'] ) && is_array( $payload['all'] ) ? count( $payload['all'] ) : 0;
           fw_si_plugin_diagnostic_log( '[FW_SI_QT] total_search=' . round( ( microtime( true ) - $qt_start ) * 1000 ) . 'ms results_all=' . $all_count . ' results_content=' . $content_count );
         }
+
+        // Search Embeds: filter payload when form used [searchus_search scope="…"] / ?fw_scope=
+        $scope_embed = null;
+        if ( ! empty( $options['fw_scope'] ) && is_string( $options['fw_scope'] ) && function_exists( 'fw_si_get_search_embed' ) ) {
+          $scope_embed = fw_si_get_search_embed( $options['fw_scope'] );
+        } elseif ( function_exists( 'fw_si_get_active_search_embed' ) ) {
+          $scope_embed = fw_si_get_active_search_embed();
+        }
+        if ( $scope_embed && function_exists( 'fw_si_apply_search_embed_scope' ) ) {
+          $payload = fw_si_apply_search_embed_scope( $payload, $scope_embed );
+        }
+
+        // NL price filter last so scope-limited lists are also price-gated.
+        if ( is_array( $price_constraints ) && function_exists( 'fw_si_apply_price_constraints_to_payload' )
+          && function_exists( 'fw_si_price_constraints_active' )
+          && fw_si_price_constraints_active( $price_constraints ) ) {
+          $payload = fw_si_apply_price_constraints_to_payload( $payload, $price_constraints );
+        }
+
         return $payload;
       }
     }

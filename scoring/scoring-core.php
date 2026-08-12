@@ -33,7 +33,106 @@ function fw_si_scoring_core_defaults(): array {
       'audio'    => 0.5,
       'embed'    => 0.25,
     ],
+    // Product-vertical only (items with meta.commerce.has_variant_attrs). Content/media ignore these.
+    'commerce_variant_ranking'    => true,
+    'commerce_coverage_exponent'  => 1.75,
+    'commerce_type_miss_mode'     => 'penalize', // penalize | hide | off
+    'commerce_type_miss_penalty'  => 0.05,
   ];
+}
+
+/**
+ * Catalog type/modifier token sets from scoring config (built by API from product meta).
+ *
+ * @param array $cfg Scoring config.
+ * @return array{0: array<string,bool>, 1: array<string,bool>} type_set, modifier_set
+ */
+function fw_si_scoring_commerce_vocab( array $cfg ): array {
+  $type_set = [];
+  $mod_set  = [];
+  foreach ( (array) ( $cfg['commerce_type_tokens'] ?? [] ) as $t ) {
+    $t = is_string( $t ) ? $t : '';
+    if ( $t !== '' ) {
+      $type_set[ $t ] = true;
+    }
+  }
+  foreach ( (array) ( $cfg['commerce_modifier_tokens'] ?? [] ) as $t ) {
+    $t = is_string( $t ) ? $t : '';
+    if ( $t !== '' ) {
+      $mod_set[ $t ] = true;
+    }
+  }
+  return [ $type_set, $mod_set ];
+}
+
+/**
+ * True when this candidate is a product with color/size/etc. attributes (ranking scope).
+ *
+ * @param array $data Index item.
+ */
+function fw_si_scoring_is_commerce_variant_product( array $data ): bool {
+  if ( ( $data['vertical'] ?? '' ) !== 'product' ) {
+    return false;
+  }
+  $meta = isset( $data['meta'] ) && is_array( $data['meta'] ) ? $data['meta'] : [];
+  $c    = isset( $meta['commerce'] ) && is_array( $meta['commerce'] ) ? $meta['commerce'] : [];
+  if ( ! empty( $c['has_variant_attrs'] ) ) {
+    return true;
+  }
+  // Fallback: any stored commerce attribute tokens imply variant-style product.
+  if ( ! empty( $c['modifier_tokens'] ) && is_array( $c['modifier_tokens'] ) ) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Prefer product-type (category) tokens as primary_token; never let pure color/size win.
+ *
+ * @param array<string,float> $keywords Absolute keyword weights.
+ * @param array               $meta     Item meta (may contain commerce).
+ * @return string|null
+ */
+function fw_si_scoring_prefer_product_primary_token( array $keywords, array $meta ): ?string {
+  if ( $keywords === [] ) {
+    return null;
+  }
+  $c       = isset( $meta['commerce'] ) && is_array( $meta['commerce'] ) ? $meta['commerce'] : [];
+  $type_set = [];
+  $mod_set  = [];
+  foreach ( (array) ( $c['type_tokens'] ?? [] ) as $t ) {
+    if ( is_string( $t ) && $t !== '' && isset( $keywords[ $t ] ) ) {
+      $type_set[ $t ] = true;
+    }
+  }
+  foreach ( (array) ( $c['modifier_tokens'] ?? [] ) as $t ) {
+    if ( is_string( $t ) && $t !== '' ) {
+      $mod_set[ $t ] = true;
+    }
+  }
+  $ordered = array_keys( $keywords );
+  usort(
+    $ordered,
+    static function ( $a, $b ) use ( $keywords ) {
+      $sa = (float) $keywords[ $a ];
+      $sb = (float) $keywords[ $b ];
+      if ( $sa === $sb ) {
+        return strcmp( (string) $a, (string) $b );
+      }
+      return ( $sa > $sb ) ? -1 : 1;
+    }
+  );
+  foreach ( $ordered as $tok ) {
+    if ( isset( $type_set[ $tok ] ) ) {
+      return (string) $tok;
+    }
+  }
+  foreach ( $ordered as $tok ) {
+    if ( ! isset( $mod_set[ $tok ] ) ) {
+      return (string) $tok;
+    }
+  }
+  return (string) $ordered[0];
 }
 
 /**
@@ -64,6 +163,56 @@ function fw_si_score_and_order(
   $intent_match_floor = isset( $cfg['intent_match_floor'] ) ? (float) $cfg['intent_match_floor'] : 0.7;
   $intent_fallback_mode = isset( $cfg['intent_fallback_mode'] ) ? (string) $cfg['intent_fallback_mode'] : 'penalize';
   $is_wildcard = ! empty( $cfg['is_wildcard'] );
+  $commerce_on = ! empty( $cfg['commerce_variant_ranking'] );
+  [ $catalog_type, $catalog_mod ] = fw_si_scoring_commerce_vocab( $cfg );
+  $coverage_exp = (float) ( $cfg['commerce_coverage_exponent'] ?? 1.75 );
+  $type_miss_mode = (string) ( $cfg['commerce_type_miss_mode'] ?? 'penalize' );
+  $type_miss_penalty = (float) ( $cfg['commerce_type_miss_penalty'] ?? 0.05 );
+
+  // Intent synonym clique expansion (hoodie ↔ hoodies/hoody). Not variant option aliases.
+  $syn_exp = [];
+  if ( isset( $cfg['synonym_expansion'] ) && is_array( $cfg['synonym_expansion'] ) ) {
+    $syn_exp = $cfg['synonym_expansion'];
+  } elseif ( function_exists( 'fw_si_build_synonym_expansion_map' ) ) {
+    $syn_exp = fw_si_build_synonym_expansion_map();
+  }
+  $expansion_forms = static function ( string $token ) use ( $syn_exp ): array {
+    if ( isset( $syn_exp[ $token ] ) && is_array( $syn_exp[ $token ] ) && $syn_exp[ $token ] !== [] ) {
+      return $syn_exp[ $token ];
+    }
+    return [ $token ];
+  };
+
+  // Query roles from catalog vocabulary + synonym forms for type heads.
+  $query_type_heads = [];
+  $query_content_tokens = [];
+  if ( $commerce_on && ! empty( $query_tokens ) ) {
+    foreach ( $query_tokens as $qt ) {
+      $qt = is_string( $qt ) ? $qt : '';
+      if ( $qt === '' ) {
+        continue;
+      }
+      $type_hit = false;
+      foreach ( $expansion_forms( $qt ) as $form ) {
+        if ( isset( $catalog_type[ $form ] ) ) {
+          $query_type_heads[ $form ] = true;
+          $type_hit = true;
+        }
+      }
+      $is_content = $type_hit;
+      if ( ! $is_content ) {
+        foreach ( $expansion_forms( $qt ) as $form ) {
+          if ( ! isset( $catalog_mod[ $form ] ) ) {
+            $is_content = true;
+            break;
+          }
+        }
+      }
+      if ( $is_content ) {
+        $query_content_tokens[ $qt ] = true;
+      }
+    }
+  }
 
   $results = [];
 
@@ -88,6 +237,10 @@ function fw_si_score_and_order(
     }
 
     $keywords_absolute = $data['keywords']['absolute'] ?? [];
+    // Flat keywords map (API shape) support.
+    if ( $keywords_absolute === [] && isset( $data['keywords'] ) && is_array( $data['keywords'] ) && ! isset( $data['keywords']['absolute'] ) ) {
+      $keywords_absolute = $data['keywords'];
+    }
 
     // Tokens used for scoring and primary-intent boost (per-mode)
     if ( $expansion_mode === 'strict' ) {
@@ -98,14 +251,33 @@ function fw_si_score_and_order(
       $tokens_for_item = $intent_check_tokens;
     }
 
-    // ---------- QUERY-DEPENDENT SCORE ----------
+    // ---------- QUERY-DEPENDENT SCORE (Intent synonym forms match once per query role) ----------
     $matched_tokens    = [];
+    $matched_set       = [];
     $query_dependent_score = 0;
-    if ( ! empty( $query_tokens ) && ! empty( $tokens_for_item ) ) {
-      foreach ( $tokens_for_item as $check_token ) {
-        if ( isset( $keywords_absolute[ $check_token ] ) ) {
-          $query_dependent_score += (float) $keywords_absolute[ $check_token ];
-          $matched_tokens[] = $check_token;
+    $scoring_roles = ! empty( $query_tokens ) ? $query_tokens : $tokens_for_item;
+    if ( ! empty( $scoring_roles ) ) {
+      foreach ( $scoring_roles as $role ) {
+        $role = is_string( $role ) ? $role : '';
+        if ( $role === '' ) {
+          continue;
+        }
+        $best     = 0.0;
+        $hit_form = null;
+        foreach ( $expansion_forms( $role ) as $form ) {
+          if ( isset( $keywords_absolute[ $form ] ) ) {
+            $w = (float) $keywords_absolute[ $form ];
+            if ( $w >= $best ) {
+              $best     = $w;
+              $hit_form = $form;
+            }
+          }
+        }
+        if ( $best > 0 && $hit_form !== null ) {
+          $query_dependent_score += $best;
+          $matched_tokens[]       = $hit_form;
+          $matched_set[ $role ]   = true;
+          $matched_set[ $hit_form ] = true;
         }
       }
     }
@@ -115,9 +287,21 @@ function fw_si_score_and_order(
     }
 
     // ---------- INTENT MATCH SCORE (P.7 / py-1.4) ----------
-    // Option A: 1.0 if page primary_token is in tokens_for_item, else 0.0. Used for strictness floor + fallback.
     $primary = $data['primary_token'] ?? null;
-    $intent_match_score = ( $primary && in_array( $primary, $tokens_for_item, true ) ) ? 1.0 : 0.0;
+    $intent_match_score = 0.0;
+    if ( $primary ) {
+      if ( in_array( $primary, $tokens_for_item, true ) ) {
+        $intent_match_score = 1.0;
+      } else {
+        foreach ( $scoring_roles as $role ) {
+          $role = is_string( $role ) ? $role : '';
+          if ( $role !== '' && in_array( $primary, $expansion_forms( $role ), true ) ) {
+            $intent_match_score = 1.0;
+            break;
+          }
+        }
+      }
+    }
 
     $s = [
       'score'          => $query_dependent_score,
@@ -135,7 +319,7 @@ function fw_si_score_and_order(
     }
 
     if ( ! empty( $query_tokens ) ) {
-      if ( $primary && in_array( $primary, $tokens_for_item, true ) && $intent_match_score >= $intent_match_floor ) {
+      if ( $primary && $intent_match_score >= $intent_match_floor ) {
         $boost = (float) ( $cfg['primary_intent_query_boost'] ?? 1.5 );
         $s['score'] *= $boost;
         $s['boosts'][] = [ 'type' => 'primary_intent', 'factor' => $boost, 'when' => 'query' ];
@@ -165,6 +349,77 @@ function fw_si_score_and_order(
       $media_type = $data['media_type'] ?? 'image';
       $mult = isset( $media_multipliers[ $media_type ] ) ? (float) $media_multipliers[ $media_type ] : 0.2;
       $s['score'] *= $mult;
+    }
+
+    // ---------- COMMERCE VARIANT PRODUCTS ONLY (colors/sizes/etc.) ----------
+    // Content, media, and products without variant attributes: unchanged path.
+    if ( $commerce_on && ! $is_wildcard && fw_si_scoring_is_commerce_variant_product( $data ) ) {
+      $meta = isset( $data['meta'] ) && is_array( $data['meta'] ) ? $data['meta'] : [];
+      $c    = isset( $meta['commerce'] ) && is_array( $meta['commerce'] ) ? $meta['commerce'] : [];
+      $item_types = [];
+      foreach ( (array) ( $c['type_tokens'] ?? [] ) as $t ) {
+        if ( is_string( $t ) && $t !== '' ) {
+          $item_types[ $t ] = true;
+        }
+      }
+
+      // Soft coverage on content tokens (excludes pure catalog modifiers like color/size when vocab known).
+      if ( $query_content_tokens !== [] && $coverage_exp > 0 ) {
+        $content_total = count( $query_content_tokens );
+        $content_hit   = 0;
+        foreach ( array_keys( $query_content_tokens ) as $ct ) {
+          if ( isset( $matched_set[ $ct ] ) ) {
+            $content_hit++;
+          }
+        }
+        if ( $content_total > 0 ) {
+          $coverage = $content_hit / $content_total;
+          if ( $coverage < 1.0 ) {
+            $factor = pow( max( $coverage, 0.0 ), $coverage_exp );
+            if ( $factor < 1.0 ) {
+              $s['score'] *= $factor;
+              $s['boosts'][] = [
+                'type'     => 'commerce_coverage',
+                'factor'   => $factor,
+                'when'     => 'query',
+                'coverage' => $coverage,
+              ];
+            }
+          }
+        }
+      }
+
+      // Type head must match product category when query expresses a catalog type.
+      if ( $query_type_heads !== [] && $type_miss_mode !== 'off' ) {
+        $type_match = false;
+        foreach ( array_keys( $query_type_heads ) as $th ) {
+          if ( isset( $item_types[ $th ] ) || isset( $keywords_absolute[ $th ] ) ) {
+            // Require category alignment when item published type_tokens; else keyword fallback.
+            if ( $item_types !== [] ) {
+              if ( isset( $item_types[ $th ] ) ) {
+                $type_match = true;
+                break;
+              }
+            } elseif ( isset( $keywords_absolute[ $th ] ) ) {
+              $type_match = true;
+              break;
+            }
+          }
+        }
+        if ( ! $type_match ) {
+          if ( $type_miss_mode === 'hide' ) {
+            continue;
+          }
+          // penalize
+          $pen = $type_miss_penalty > 0 ? $type_miss_penalty : 0.05;
+          $s['score'] *= $pen;
+          $s['boosts'][] = [
+            'type'   => 'commerce_type_miss',
+            'factor' => $pen,
+            'when'   => 'query',
+          ];
+        }
+      }
     }
 
     // ---------- INTENT STRICTNESS FLOOR + FALLBACK (P.7 / py-1.4) ----------

@@ -158,6 +158,15 @@ add_action( 'admin_init', function () {
     'default'           => '',
   ] );
 
+  /**
+   * WooCommerce variant option aliases (SERP preselect). Same format as intent synonyms.
+   */
+  register_setting( 'fw_si_settings', 'fw_si_wc_variant_aliases_raw', [
+    'type'              => 'string',
+    'sanitize_callback' => 'fw_si_sanitize_wc_variant_aliases_raw_option',
+    'default'           => '',
+  ] );
+
   register_setting( 'fw_si_settings', 'fw_si_config', [
     'type' => 'array',
     'sanitize_callback' => function ( $config ) {
@@ -752,6 +761,13 @@ add_action( 'admin_init', function () {
 	  'sanitize_callback' => function ( $v ) {
 	    return in_array( $v, [ 'theme', 'funnelwon' ], true ) ? $v : 'funnelwon';
 	  },
+	] );
+
+	// JSON string from admin hidden field (not a multi-value array POST).
+	register_setting( 'fw_si_settings', 'fw_si_search_embeds', [
+	  'type'              => 'string',
+	  'default'           => '[]',
+	  'sanitize_callback' => 'fw_si_sanitize_search_embeds',
 	] );
 
 	add_settings_field(

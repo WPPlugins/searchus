@@ -138,9 +138,13 @@ function fw_si_public_query_string( string $key, string $default = '' ): string 
  */
 function fw_si_admin_get_page_slug(): string {
 	$page = fw_si_public_query_string( 'page', '' );
-	if ( $page === '' && isset( $_POST['page'] ) && is_scalar( $_POST['page'] ) ) {
-		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Routing only; restore handler verifies its own nonce.
-		$page = (string) wp_unslash( $_POST['page'] );
+	if ( $page === '' ) {
+		// phpcs:disable WordPress.Security.NonceVerification.Missing -- Routing only; handlers verify nonces before mutations.
+		// phpcs:disable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Sanitized via sanitize_key() below.
+		if ( isset( $_POST['page'] ) && is_scalar( $_POST['page'] ) ) {
+			$page = (string) wp_unslash( $_POST['page'] );
+		}
+		// phpcs:enable WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 	}
 	return sanitize_key( $page );
 }

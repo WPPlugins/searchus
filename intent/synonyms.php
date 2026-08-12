@@ -79,9 +79,14 @@ function fw_si_get_synonym_map() {
 
 /**
  * Build precomputed synonym expansion map for query-time lookup.
- * Maps every token (canonical or phrase-derived) to its full expanded set.
+ * Each token in a synonym group (canonical + tokenized phrases) expands to the full group.
  *
- * Example: "developer" maps to ["developer", "website"] if "developer" is a phrase synonym of "website".
+ * Example Intent config:
+ *   hoodie:
+ *   - hoodies
+ * Token group after plural fold may be {hoodie, hoody}; each maps to both so
+ * search "hoodie" matches titles indexed from "Hoodies" (hoody).
+ * Product-type singular/plural belongs here — not variant option aliases.
  *
  * @return array [ token => [ expanded tokens... ], ... ]
  */
@@ -94,25 +99,40 @@ function fw_si_build_synonym_expansion_map(): array {
   $expansion = [];
 
   foreach ( $map as $canonical => $phrases ) {
-    // Canonical expands to itself
-    if ( ! isset( $expansion[ $canonical ] ) ) {
-      $expansion[ $canonical ] = [ $canonical ];
-    } elseif ( ! in_array( $canonical, $expansion[ $canonical ], true ) ) {
-      $expansion[ $canonical ][] = $canonical;
+    $group = [];
+    $add_group = static function ( string $t ) use ( &$group ): void {
+      $t = strtolower( trim( $t ) );
+      if ( $t !== '' && ! in_array( $t, $group, true ) ) {
+        $group[] = $t;
+      }
+    };
+
+    // Canonical key (may be multi-word) → tokens + raw key when single-token-ish.
+    $canon = is_string( $canonical ) ? strtolower( trim( $canonical ) ) : '';
+    if ( $canon !== '' ) {
+      $add_group( $canon );
+      foreach ( fw_si_tokenize( $canon ) as $t ) {
+        $add_group( (string) $t );
+      }
+    }
+    foreach ( (array) $phrases as $phrase ) {
+      if ( ! is_string( $phrase ) || $phrase === '' ) {
+        continue;
+      }
+      $add_group( $phrase );
+      foreach ( fw_si_tokenize( $phrase ) as $t ) {
+        $add_group( (string) $t );
+      }
     }
 
-    // Each phrase token expands to include the canonical
-    foreach ( $phrases as $phrase ) {
-      $phrase_tokens = fw_si_tokenize( $phrase );
-      foreach ( $phrase_tokens as $pt ) {
-        if ( $pt === '' ) {
-          continue;
-        }
-        if ( ! isset( $expansion[ $pt ] ) ) {
-          $expansion[ $pt ] = [ $pt ];
-        }
-        if ( ! in_array( $canonical, $expansion[ $pt ], true ) ) {
-          $expansion[ $pt ][] = $canonical;
+    // Clique: every group member expands to every member (incl. self).
+    foreach ( $group as $t ) {
+      if ( ! isset( $expansion[ $t ] ) ) {
+        $expansion[ $t ] = [];
+      }
+      foreach ( $group as $g ) {
+        if ( ! in_array( $g, $expansion[ $t ], true ) ) {
+          $expansion[ $t ][] = $g;
         }
       }
     }
@@ -135,44 +155,49 @@ function fw_si_resolve_intent_tokens( array $tokens, array $keywords ): array {
     return $tokens;
   }
 
-  // BALANCED: only expand if no direct match
+  $expansion = function_exists( 'fw_si_build_synonym_expansion_map' )
+    ? fw_si_build_synonym_expansion_map()
+    : [];
+
+  $forms = static function ( string $t ) use ( $expansion ): array {
+    if ( isset( $expansion[ $t ] ) && is_array( $expansion[ $t ] ) && $expansion[ $t ] !== [] ) {
+      return $expansion[ $t ];
+    }
+    return [ $t ];
+  };
+
+  // BALANCED: any synonym form hits keywords → keep raw roles (scoring expands forms)
   if ( $mode === 'balanced' ) {
     foreach ( $tokens as $t ) {
-      if ( isset( $keywords[ $t ] ) ) {
-        return $tokens;
+      $t = is_string( $t ) ? $t : '';
+      if ( $t === '' ) {
+        continue;
       }
-    }
-  }
-
-  // AGGRESSIVE or BALANCED fallback
-  $resolved = [];
-
-  foreach ( $tokens as $t ) {
-    $matched = false;
-
-    foreach ( $map as $canonical => $phrases ) {
-
-      if ( $t === $canonical ) {
-        $resolved[] = $canonical;
-        $matched = true;
-        break;
-      }
-
-      foreach ( $phrases as $phrase ) {
-        if ( in_array( $t, fw_si_tokenize( $phrase ), true ) ) {
-          $resolved[] = $canonical;
-          $matched = true;
-          break 2;
+      foreach ( $forms( $t ) as $f ) {
+        if ( isset( $keywords[ $f ] ) ) {
+          return $tokens;
         }
       }
     }
+  }
 
-    if ( ! $matched ) {
-      $resolved[] = $t;
+  // AGGRESSIVE or BALANCED fallback: full synonym clique per query token
+  $resolved = [];
+  $seen     = [];
+  foreach ( $tokens as $t ) {
+    $t = is_string( $t ) ? $t : '';
+    if ( $t === '' ) {
+      continue;
+    }
+    foreach ( $forms( $t ) as $f ) {
+      if ( ! isset( $seen[ $f ] ) ) {
+        $seen[ $f ] = true;
+        $resolved[] = $f;
+      }
     }
   }
 
-  return array_values( array_unique( $resolved ) );
+  return array_values( $resolved );
 }
 
 /**

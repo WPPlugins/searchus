@@ -1,10 +1,22 @@
 /**
  * FunnelWon SERP template — Google-style layout.
+ *
+ * Form controls (select / buttons / inputs) are sealed under .fw-si-serp-main so
+ * themes cannot restyle them independently (Results Per Page vs Color/Size parity).
  */
 
 /* Full-width main so SERP background (--fw-si-serp-bg) spans the theme content area; column lives on .fw-si-serp-inner.
    Top spacing is padding on main (not margin on inner) so the background paints the gap and margin-collapse does not show theme white. */
 .fw-si-serp-main {
+  --fw-si-serp-control-height: 30px;
+  --fw-si-serp-control-radius: 6px;
+  --fw-si-serp-control-border: var(--fw-si-serp-border, #d0d7de);
+  --fw-si-serp-control-bg: var(--fw-si-serp-surface, #ffffff);
+  --fw-si-serp-control-fg: var(--fw-si-serp-primary, #202124);
+  --fw-si-serp-control-font: 12px;
+  /* Chevron for native selects (neutral ink that works on light surfaces). */
+  --fw-si-serp-select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M2.5 4.25L6 7.75L9.5 4.25' stroke='%235f6368' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+
   width: 100%;
   max-width: none;
   margin: 0;
@@ -12,7 +24,18 @@
   box-sizing: border-box;
   /* Default solid white; --fw-si-serp-bg may be a hex or transparent (match theme). */
   background-color: var(--fw-si-serp-bg, #ffffff);
+  /* Stable metrics across Botiga / FSE / classic themes. */
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--fw-si-serp-primary, #202124);
   /* Min-height for short pages: set by fw-si-serp-layout.js (measured vs viewport; no theme-specific guesses). */
+}
+
+.fw-si-serp-main *,
+.fw-si-serp-main *::before,
+.fw-si-serp-main *::after {
+  box-sizing: border-box;
 }
 
 .fw-si-serp-inner {
@@ -22,13 +45,104 @@
   box-sizing: border-box;
 }
 
-/* No default / accent focus rings inside SERP (tabs still use underline for active; links use hover underline where set). */
+/* ---------- Form-control isolation (theme leak shield) ---------- */
+
+/* Shared native <select> skin: appearance none, fixed chrome, custom chevron. */
+.fw-si-serp-main select,
+.fw-si-serp-main .fw-si-serp-select,
+.fw-si-serp-main .fw-si-serp-var-select,
+.fw-si-serp-main .fw-si-serp-per-page-form select {
+  -webkit-appearance: none !important;
+  -moz-appearance: none !important;
+  appearance: none !important;
+  display: inline-block !important;
+  width: auto;
+  max-width: 100%;
+  min-width: 0;
+  min-height: var(--fw-si-serp-control-height) !important;
+  height: var(--fw-si-serp-control-height) !important;
+  margin: 0 !important;
+  padding: 0 1.85em 0 0.55em !important;
+  border: 1px solid var(--fw-si-serp-control-border) !important;
+  border-radius: var(--fw-si-serp-control-radius) !important;
+  background-color: var(--fw-si-serp-control-bg) !important;
+  background-image: var(--fw-si-serp-select-chevron) !important;
+  background-repeat: no-repeat !important;
+  background-position: right 0.45em center !important;
+  background-size: 12px 12px !important;
+  box-shadow: none !important;
+  color: var(--fw-si-serp-control-fg) !important;
+  font-family: inherit !important;
+  font-size: var(--fw-si-serp-control-font) !important;
+  font-weight: 400 !important;
+  line-height: 1.25 !important;
+  letter-spacing: normal !important;
+  text-transform: none !important;
+  text-align: left !important;
+  text-indent: 0 !important;
+  vertical-align: middle;
+  cursor: pointer;
+  /* Kill theme “form control” filters / transitions that change height. */
+  filter: none !important;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.fw-si-serp-main select:hover,
+.fw-si-serp-main .fw-si-serp-select:hover,
+.fw-si-serp-main .fw-si-serp-var-select:hover,
+.fw-si-serp-main .fw-si-serp-per-page-form select:hover {
+  border-color: #b0b7bf !important;
+}
+
+.fw-si-serp-main select:focus,
+.fw-si-serp-main select:focus-visible,
+.fw-si-serp-main .fw-si-serp-select:focus,
+.fw-si-serp-main .fw-si-serp-select:focus-visible,
+.fw-si-serp-main .fw-si-serp-var-select:focus,
+.fw-si-serp-main .fw-si-serp-var-select:focus-visible {
+  outline: none !important;
+  border-color: var(--fw-si-serp-accent, #1a73e8) !important;
+  box-shadow: 0 0 0 1px var(--fw-si-serp-accent, #1a73e8) !important;
+}
+
+/* IE/legacy arrow */
+.fw-si-serp-main select::-ms-expand {
+  display: none;
+}
+
+/* Reset theme button chrome on SERP chrome controls (not product CTAs — those have their own skin). */
+.fw-si-serp-main button.fw-si-serp-search-clear,
+.fw-si-serp-main button.fw-si-serp-search-submit,
+.fw-si-serp-main .fw-si-media-modal__close,
+.fw-si-serp-main .fw-si-media-modal__toggle-size,
+.fw-si-serp-main .fw-si-media-modal__variant-btn {
+  -webkit-appearance: none !important;
+  appearance: none !important;
+  font-family: inherit !important;
+  text-transform: none !important;
+  letter-spacing: normal !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+}
+
+/* Product CTA links styled as buttons — strip theme .button / a.button */
+.fw-si-serp-main a.fw-si-serp-product-btn,
+.fw-si-serp-main span.fw-si-serp-product-btn {
+  -webkit-appearance: none !important;
+  appearance: none !important;
+  font-family: inherit !important;
+  text-transform: none !important;
+  letter-spacing: normal !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+  float: none !important;
+}
+
+/* No default / accent rings unless our select focus ring above. */
 .fw-si-serp-main a:focus,
 .fw-si-serp-main a:focus-visible,
 .fw-si-serp-main button:focus,
 .fw-si-serp-main button:focus-visible,
-.fw-si-serp-main select:focus,
-.fw-si-serp-main select:focus-visible,
 .fw-si-serp-main input:focus,
 .fw-si-serp-main input:focus-visible {
   outline: none;
@@ -37,10 +151,95 @@
 
 /* Page title (h1) above search */
 .fw-si-serp-page-title {
-  margin: 0 0 1em;
+  margin: 0 0 0.35em;
   font-size: 1.75rem;
   font-weight: 400;
   color: var(--fw-si-serp-primary, #202124);
+}
+
+/* Scoped search context (Search Embeds / fw_scope) */
+.fw-si-serp-scope-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin: 0 0 1em;
+}
+
+.fw-si-serp-scope-banner {
+  margin: 0;
+  padding: 0;
+  font-size: 0.95rem;
+  line-height: 1.45;
+  color: var(--fw-si-serp-secondary, #5f6368);
+}
+
+.fw-si-serp-scope-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  max-width: 100%;
+  padding: 0.2rem 0.35rem 0.2rem 0.55rem;
+  border: 1px solid var(--fw-si-serp-border, #dadce0);
+  border-radius: 999px;
+  background: var(--fw-si-serp-surface, #f1f3f4);
+  color: var(--fw-si-serp-primary, #202124);
+  font-size: 0.8rem;
+  font-weight: 500;
+  line-height: 1.3;
+  text-decoration: none;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.fw-si-serp-scope-chip:hover,
+.fw-si-serp-scope-chip:focus {
+  background: #e8eaed;
+  border-color: #bdc1c6;
+  color: var(--fw-si-serp-primary, #202124);
+  text-decoration: none;
+  outline: none;
+}
+
+.fw-si-serp-scope-chip__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 12rem;
+}
+
+.fw-si-serp-scope-chip__remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.1rem;
+  height: 1.1rem;
+  border-radius: 50%;
+  font-size: 0.95rem;
+  line-height: 1;
+  color: var(--fw-si-serp-secondary, #5f6368);
+}
+
+.fw-si-serp-scope-chip:hover .fw-si-serp-scope-chip__remove,
+.fw-si-serp-scope-chip:focus .fw-si-serp-scope-chip__remove {
+  color: var(--fw-si-serp-primary, #202124);
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.fw-si-serp-main--scoped .fw-si-serp-page-title {
+  margin-bottom: 0.25em;
+}
+
+.fw-si-serp-scope-row--price + .fw-si-serp-search-form,
+.fw-si-serp-scope-row + .fw-si-serp-scope-row--price {
+  margin-top: -0.35em;
+}
+
+.fw-si-serp-scope-row + .fw-si-serp-scope-row--price {
+  margin-bottom: 1em;
+}
+
+.fw-si-serp-scope-banner--secondary {
+  font-size: 0.875rem;
 }
 
 /* Search form — pill with X, divider, input, magnifying glass */
@@ -69,15 +268,16 @@
   width: 100%;
   padding: 0.5em 0.75em;
   font-size: 16px;
-  border: 1px solid var(--fw-si-serp-border, #dadce0);
-  border-radius: 24px;
-  background: var(--fw-si-serp-surface, #ffffff);
+  border: 1px solid var(--fw-si-serp-border, #dadce0) !important;
+  border-radius: 24px !important;
+  background: var(--fw-si-serp-surface, #ffffff) !important;
+  box-shadow: none !important;
 }
 
 /* Keep the same border as unfocused — no accent ring around the whole pill + submit. */
 .fw-si-serp-search-box:focus-within {
-  border-color: var(--fw-si-serp-border, #dadce0);
-  box-shadow: none;
+  border-color: var(--fw-si-serp-border, #dadce0) !important;
+  box-shadow: none !important;
 }
 
 .fw-si-serp-search-left {
@@ -91,18 +291,24 @@
   display: none;
   align-items: center;
   justify-content: center;
-  padding: 0;
-  margin: 0;
-  margin-right: 0.5em;
-  background: none;
-  border: none;
+  padding: 0 !important;
+  margin: 0 !important;
+  margin-right: 0.5em !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  height: auto !important;
+  width: auto !important;
+  background: none !important;
+  border: none !important;
+  border-radius: 0 !important;
   cursor: pointer;
   /* Icons: auto from Search Box / Tiles (surface) via inline --fw-si-serp-search-box-icon */
-  color: var(--fw-si-serp-search-box-icon, var(--fw-si-serp-secondary, #5f6368));
+  color: var(--fw-si-serp-search-box-icon, var(--fw-si-serp-secondary, #5f6368)) !important;
 }
 
 .fw-si-serp-search-clear:hover {
-  color: var(--fw-si-serp-search-box-icon-hover, var(--fw-si-serp-primary, #202124));
+  color: var(--fw-si-serp-search-box-icon-hover, var(--fw-si-serp-primary, #202124)) !important;
+  background: none !important;
 }
 
 .fw-si-serp-search-divider {
@@ -114,13 +320,25 @@
 .fw-si-serp-search-input {
   flex: 1;
   min-width: 0;
-  padding: 0.35em 0;
-  font-size: 16px;
-  line-height: 1.5;
-  border: none;
-  background: none;
-  -webkit-appearance: none;
-  appearance: none;
+  max-width: none !important;
+  width: auto !important;
+  height: auto !important;
+  min-height: 0 !important;
+  padding: 0.35em 0 !important;
+  margin: 0 !important;
+  font-family: inherit !important;
+  font-size: 16px !important;
+  font-weight: 400 !important;
+  line-height: 1.5 !important;
+  letter-spacing: normal !important;
+  text-transform: none !important;
+  border: none !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--fw-si-serp-primary, #202124) !important;
+  -webkit-appearance: none !important;
+  appearance: none !important;
 }
 
 /* type=search adds a native clear (X) on the right in WebKit/Blink; we already have .fw-si-serp-search-clear. */
@@ -136,26 +354,35 @@
 }
 
 .fw-si-serp-search-input:focus {
-  outline: none;
+  outline: none !important;
+  box-shadow: none !important;
+  border: none !important;
 }
 
 .fw-si-serp-search-input::placeholder {
   color: var(--fw-si-serp-secondary, #9aa0a6);
+  opacity: 1;
 }
 
 .fw-si-serp-search-submit {
   flex-shrink: 0;
-  padding: 0.35em;
-  margin: 0;
-  margin-left: 0.25em;
-  background: none;
-  border: none;
+  padding: 0.35em !important;
+  margin: 0 !important;
+  margin-left: 0.25em !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  height: auto !important;
+  width: auto !important;
+  background: none !important;
+  border: none !important;
+  border-radius: 0 !important;
   cursor: pointer;
-  color: var(--fw-si-serp-search-box-icon, var(--fw-si-serp-secondary, #5f6368));
+  color: var(--fw-si-serp-search-box-icon, var(--fw-si-serp-secondary, #5f6368)) !important;
 }
 
 .fw-si-serp-search-submit:hover {
-  color: var(--fw-si-serp-search-box-icon-hover, var(--fw-si-serp-primary, #202124));
+  color: var(--fw-si-serp-search-box-icon-hover, var(--fw-si-serp-primary, #202124)) !important;
+  background: none !important;
 }
 
 /* Search results heading + synonym */
@@ -180,6 +407,8 @@
 .fw-si-serp-result-count {
   margin: 0;
   font-size: 12px;
+  font-weight: 400;
+  line-height: 1.4;
   color: var(--fw-si-serp-secondary, #5f6368);
 }
 
@@ -189,25 +418,408 @@
   gap: 10px;
   margin: 0 0 18px;
   flex-wrap: wrap;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--fw-si-serp-secondary, #5f6368);
+}
+
+.fw-si-serp-results-meta__facets {
+  display: inline-flex;
+  align-items: center;
+  margin-left: auto;
+}
+
+.fw-si-serp-results-meta__facets + .fw-si-serp-per-page-form {
+  margin-left: 0;
+}
+
+/* Filter trigger */
+.fw-si-serp-filter-btn {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0.35rem 0.7rem;
+  border: 1px solid var(--fw-si-serp-control-border, #d0d7de) !important;
+  border-radius: var(--fw-si-serp-control-radius, 6px) !important;
+  background: var(--fw-si-serp-control-bg, #fff) !important;
+  color: var(--fw-si-serp-control-fg, #202124) !important;
+  font-family: inherit !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  line-height: 1.3 !important;
+  cursor: pointer;
+  text-decoration: none !important;
+  box-shadow: none !important;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.fw-si-serp-filter-btn:hover,
+.fw-si-serp-filter-btn:focus {
+  background: #f8f9fa !important;
+  border-color: #bdc1c6 !important;
+  color: var(--fw-si-serp-control-fg, #202124) !important;
+  outline: none;
+}
+
+.fw-si-serp-filter-btn:focus-visible {
+  box-shadow: 0 0 0 2px rgba(26, 115, 232, 0.28) !important;
+}
+
+.fw-si-serp-filter-btn__icon {
+  flex: 0 0 auto;
+  display: block;
+}
+
+.fw-si-serp-filter-btn__count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.15rem;
+  height: 1.15rem;
+  padding: 0 0.3rem;
+  border-radius: 999px;
+  background: #1a73e8;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+/* Product facets drawer */
+.fw-si-serp-facets[hidden] {
+  display: none !important;
+}
+
+.fw-si-serp-facets {
+  position: fixed;
+  inset: 0;
+  z-index: 100050;
+  display: block;
+}
+
+.fw-si-serp-facets__backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(32, 33, 36, 0.45);
+  cursor: pointer;
+  animation: fw-si-facets-fade 0.18s ease both;
+}
+
+.fw-si-serp-facets__drawer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  width: min(22.5rem, 100vw);
+  height: 100%;
+  max-height: 100vh;
+  max-height: 100dvh;
+  background: var(--fw-si-serp-surface, #fff);
+  color: var(--fw-si-serp-primary, #202124);
+  box-shadow: -8px 0 28px rgba(0, 0, 0, 0.12);
+  animation: fw-si-facets-slide 0.22s ease both;
+  outline: none;
+}
+
+@keyframes fw-si-facets-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes fw-si-facets-slide {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+
+.fw-si-serp-facets__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex: 0 0 auto;
+  padding: 1rem 1rem 0.75rem;
+  border-bottom: 1px solid var(--fw-si-serp-border, #dadce0);
+}
+
+.fw-si-serp-facets__title {
+  margin: 0;
+  padding: 0;
+  font-size: 1.05rem;
+  font-weight: 600;
+  line-height: 1.3;
+  color: inherit;
+}
+
+.fw-si-serp-facets__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  margin: 0;
+  padding: 0;
+  border: none !important;
+  border-radius: 50%;
+  background: transparent !important;
+  color: var(--fw-si-serp-secondary, #5f6368) !important;
+  font-size: 1.5rem;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: none !important;
+}
+
+.fw-si-serp-facets__close:hover,
+.fw-si-serp-facets__close:focus {
+  background: #f1f3f4 !important;
+  color: var(--fw-si-serp-primary, #202124) !important;
+  outline: none;
+}
+
+.fw-si-serp-facets__form {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+
+.fw-si-serp-facets__body {
+  flex: 1 1 auto;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0.75rem 1rem 1.25rem;
+  -webkit-overflow-scrolling: touch;
+}
+
+.fw-si-serp-facets__group {
+  margin: 0 0 1.15rem;
+  padding: 0;
+  border: none;
+  min-width: 0;
+}
+
+.fw-si-serp-facets__group-title {
+  display: block;
+  margin: 0 0 0.5rem;
+  padding: 0;
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--fw-si-serp-secondary, #5f6368);
+}
+
+.fw-si-serp-facets__options {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  max-height: 12.5rem;
+  overflow: auto;
+}
+
+.fw-si-serp-facets__option label {
+  display: flex !important;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 !important;
+  padding: 0.35rem 0.25rem;
+  border-radius: 4px;
+  font-size: 0.875rem !important;
+  font-weight: 400 !important;
+  line-height: 1.35 !important;
+  color: var(--fw-si-serp-primary, #202124) !important;
+  cursor: pointer;
+  width: 100%;
+}
+
+.fw-si-serp-facets__option label:hover {
+  background: #f8f9fa;
+}
+
+.fw-si-serp-facets__option input[type="checkbox"] {
+  flex: 0 0 auto;
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  accent-color: #1a73e8;
+}
+
+.fw-si-serp-facets__option-label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.fw-si-serp-facets__option-count {
+  flex: 0 0 auto;
+  font-size: 0.75rem;
+  color: var(--fw-si-serp-secondary, #5f6368);
+}
+
+.fw-si-serp-facets__price-readout {
+  margin: 0 0 0.5rem;
+  font-size: 0.95rem;
+  font-weight: 500;
+  color: var(--fw-si-serp-primary, #202124);
+}
+
+.fw-si-serp-facets__price-inputs {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.fw-si-serp-facets__price-field {
+  flex: 1 1 0;
+  margin: 0 !important;
+}
+
+.fw-si-serp-facets__price-input {
+  width: 100% !important;
+  min-width: 0 !important;
+  height: var(--fw-si-serp-control-height, 30px) !important;
+}
+
+.fw-si-serp-facets__price-sep {
+  flex: 0 0 auto;
+  color: var(--fw-si-serp-secondary, #5f6368);
+}
+
+.fw-si-serp-facets__hint {
+  margin: 0.45rem 0 0;
+  font-size: 0.75rem;
+  line-height: 1.35;
+  color: var(--fw-si-serp-secondary, #5f6368);
+}
+
+.fw-si-serp-facets__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex: 0 0 auto;
+  padding: 0.85rem 1rem;
+  border-top: 1px solid var(--fw-si-serp-border, #dadce0);
+  background: var(--fw-si-serp-surface, #fff);
+}
+
+.fw-si-serp-facets__clear {
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: #1a73e8;
+  text-decoration: none;
+}
+
+.fw-si-serp-facets__clear:hover,
+.fw-si-serp-facets__clear:focus {
+  text-decoration: underline;
+  color: #1558b0;
+}
+
+.fw-si-serp-facets__apply {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 0.55rem 1rem !important;
+  border: none !important;
+  border-radius: var(--fw-si-serp-control-radius, 6px) !important;
+  background: #1a73e8 !important;
+  color: #fff !important;
+  font-family: inherit !important;
+  font-size: 0.875rem !important;
+  font-weight: 600 !important;
+  line-height: 1.3 !important;
+  cursor: pointer;
+  box-shadow: none !important;
+}
+
+.fw-si-serp-facets__apply:hover,
+.fw-si-serp-facets__apply:focus {
+  background: #1558b0 !important;
+  color: #fff !important;
+  outline: none;
+}
+
+html.fw-si-serp-facets-open {
+  overflow: hidden;
+}
+
+[dir="rtl"].fw-si-serp-main .fw-si-serp-results-meta__facets {
+  margin-left: 0;
+  margin-right: auto;
+}
+
+[dir="rtl"] .fw-si-serp-facets__drawer {
+  right: auto;
+  left: 0;
+  box-shadow: 8px 0 28px rgba(0, 0, 0, 0.12);
+  animation-name: fw-si-facets-slide-rtl;
+}
+
+@keyframes fw-si-facets-slide-rtl {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(0); }
 }
 
 .fw-si-serp-results-meta-sep {
   color: var(--fw-si-serp-secondary, #5f6368);
   font-size: 12px;
+  line-height: 1.4;
 }
 
+/* Theme label/form styles often force vertical stack or tiny type; keep SERP meta one size. */
 .fw-si-serp-per-page-form {
-  display: inline-flex;
-  align-items: center;
+  display: inline-flex !important;
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
   gap: 8px;
-  margin: 0;
+  margin: 0 0 0 auto;
+  padding: 0;
+  border: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
   font-size: 12px;
+  font-weight: 400;
+  line-height: 1.4;
   color: var(--fw-si-serp-secondary, #5f6368);
-  margin-left: auto;
+  white-space: nowrap;
 }
 
-.fw-si-serp-per-page-form select {
-  min-width: 74px;
+.fw-si-serp-per-page-form label {
+  display: inline !important;
+  float: none !important;
+  width: auto !important;
+  max-width: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  font-family: inherit !important;
+  font-size: 12px !important;
+  font-weight: 400 !important;
+  line-height: 1.4 !important;
+  color: inherit !important;
+  white-space: nowrap !important;
+  writing-mode: horizontal-tb !important;
+  text-transform: none !important;
+  letter-spacing: normal !important;
+  background: transparent !important;
+  border: none !important;
+}
+
+/* Width only — chrome comes from shared .fw-si-serp-main select rules. */
+.fw-si-serp-per-page-form select,
+.fw-si-serp-per-page-form .fw-si-serp-select {
+  min-width: 4.5rem !important;
+  flex: 0 0 auto;
 }
 
 .fw-si-serp-pagination {
@@ -222,6 +834,19 @@
   justify-content: flex-start;
   gap: 10px;
   margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.fw-si-serp-pagination--inline .fw-si-serp-pagination__link,
+.fw-si-serp-pagination--inline .fw-si-serp-pagination__status {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--fw-si-serp-secondary, #5f6368);
+}
+
+.fw-si-serp-pagination--inline .fw-si-serp-pagination__link {
+  color: var(--fw-si-serp-accent, #1a73e8);
 }
 
 .fw-si-serp-pagination-bottom {
@@ -763,33 +1388,113 @@ a.fw-si-serp-result-favicon-link {
   justify-content: flex-start;
 }
 
+.fw-si-serp-product-actions--variable {
+  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.45em;
+}
+
+.fw-si-serp-var-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4em 0.55em;
+  align-items: flex-end;
+}
+
+.fw-si-serp-var-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15em;
+  min-width: 5.5em;
+  flex: 1 1 auto;
+  max-width: 11em;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: none !important;
+  background: transparent !important;
+  font-size: 12px;
+  color: var(--fw-si-serp-secondary, #5f6368);
+}
+
+.fw-si-serp-var-label {
+  font-size: 11px !important;
+  font-weight: 500 !important;
+  line-height: 1.2 !important;
+  color: var(--fw-si-serp-secondary, #5f6368) !important;
+  text-transform: none !important;
+  letter-spacing: normal !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+/* Full width of card field; chrome from shared select rules. */
+.fw-si-serp-var-select {
+  width: 100% !important;
+  max-width: 100% !important;
+}
+
+.fw-si-serp-product-actions--variable .fw-si-serp-var-buy {
+  align-self: flex-start;
+  width: auto;
+  max-width: 100%;
+}
+
+.fw-si-serp-results--shopping-grid .fw-si-serp-product-actions--variable .fw-si-serp-var-fields {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.fw-si-serp-results--shopping-grid .fw-si-serp-var-field {
+  max-width: none;
+}
+
 .fw-si-serp-product-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 30px;
-  padding: 0 0.62em;
-  border-radius: 6px;
-  border: 1px solid var(--fw-si-serp-border, #d0d7de);
-  background: var(--fw-si-serp-surface, #ffffff);
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  min-height: var(--fw-si-serp-control-height) !important;
+  height: auto !important;
+  padding: 0 0.62em !important;
+  margin: 0 !important;
+  border-radius: var(--fw-si-serp-control-radius) !important;
+  border: 1px solid var(--fw-si-serp-border, #d0d7de) !important;
+  background: var(--fw-si-serp-surface, #ffffff) !important;
   color: var(--fw-si-serp-link, #1a0dab) !important;
   text-decoration: none !important;
-  font-size: 12px;
-  font-weight: 500;
-  margin-left: 0;
+  font-family: inherit !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  line-height: 1.25 !important;
+  letter-spacing: normal !important;
+  text-transform: none !important;
+  white-space: nowrap;
+  cursor: pointer;
 }
 
 .fw-si-serp-product-btn--primary {
-  background: #1a73e8;
-  border-color: var(--fw-si-serp-accent, #1a73e8);
+  background: var(--fw-si-serp-accent, #1a73e8) !important;
+  border-color: var(--fw-si-serp-accent, #1a73e8) !important;
   color: #fff !important;
 }
 
+.fw-si-serp-product-btn--primary:hover,
+.fw-si-serp-product-btn--primary:focus {
+  filter: brightness(0.96);
+  color: #fff !important;
+  text-decoration: none !important;
+}
+
 .fw-si-serp-product-btn--disabled {
-  background: var(--fw-si-serp-btn-muted, #f1f3f4);
-  border-color: var(--fw-si-serp-border, #dadce0);
+  background: var(--fw-si-serp-btn-muted, #f1f3f4) !important;
+  border-color: var(--fw-si-serp-border, #dadce0) !important;
   color: var(--fw-si-serp-secondary, #5f6368) !important;
-  cursor: not-allowed;
+  cursor: not-allowed !important;
+  pointer-events: none;
+}
+
+.fw-si-serp-product-btn--disabled:hover {
+  filter: none;
 }
 
 /* Smart 404 recovery: 2 cols, wider/taller tiles, images fill width, max 6 (enforced in PHP) */
@@ -948,6 +1653,16 @@ a.fw-si-serp-result-favicon-link {
   text-align: center;
   background: var(--fw-si-serp-surface, #f8f9fa);
   border-radius: 8px;
+  line-height: 1.55;
+}
+
+.fw-si-serp-no-results a {
+  color: var(--fw-si-serp-link, #09b1c5);
+  text-decoration: underline;
+}
+
+.fw-si-serp-no-results a:hover {
+  color: var(--fw-si-serp-link-hover, #078a9a);
 }
 
 .fw-si-serp-api-0 {
@@ -1335,6 +2050,16 @@ body.fw-si-modal-open {
 [dir="rtl"].fw-si-serp-main .fw-si-serp-per-page-form {
   margin-left: 0;
   margin-right: auto;
+}
+
+/* Select chevron + padding flip for RTL. */
+[dir="rtl"].fw-si-serp-main select,
+[dir="rtl"].fw-si-serp-main .fw-si-serp-select,
+[dir="rtl"].fw-si-serp-main .fw-si-serp-var-select,
+[dir="rtl"].fw-si-serp-main .fw-si-serp-per-page-form select {
+  padding: 0 0.55em 0 1.85em !important;
+  background-position: left 0.45em center !important;
+  text-align: right !important;
 }
 
 [dir="rtl"].fw-si-serp-main .fw-si-read-more {

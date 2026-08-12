@@ -33,7 +33,7 @@ function fw_si_render_admin_title_brand() {
 		printf(
 			'<img src="%1$s" alt="%2$s" class="fw-si-plugin-title-logo" />',
 			esc_url( $url ),
-			esc_attr__( 'SearchUs – Site Search + Smart 404 Recovery', 'searchus' )
+			esc_attr__( 'SearchUs – Site Search for WordPress & WooCommerce', 'searchus' )
 		);
 	} else {
 		echo '<span class="fw-si-plugin-title-fallback">' . esc_html__( 'SearchUs', 'searchus' ) . '</span>';
@@ -243,7 +243,7 @@ if ( $multi_user_mode && $edit_session && ! $is_active_editor ) {
       <?php
       echo esc_html( sprintf(
         /* translators: %s: Display name of the user who holds the edit lock. */
-        __( '%s is currently editing SearchUs – Site Search + Smart 404 Recovery settings. You can view configuration, but editing is temporarily disabled.', 'searchus' ),
+        __( '%s is currently editing SearchUs – Site Search for WordPress & WooCommerce settings. You can view configuration, but editing is temporarily disabled.', 'searchus' ),
         $name
       ) );
       ?>
@@ -738,7 +738,7 @@ function fw_si_claim_edit_session( $ttl = null, $force = false ) {
   /* Serialize claims to prevent race when two users unlock simultaneously */
   $lock_name = 'fw_si_claim_edit_session';
   // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- MySQL advisory lock for edit-session claim.
-  $acquired  = $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 1)', $lock_name ) );
+  $acquired  = $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 5)', $lock_name ) );
   if ( $acquired != 1 ) {
     fw_si_edit_session_log( 'claim_lock_timeout' );
     return false;
@@ -921,22 +921,41 @@ add_action( 'wp_ajax_fw_si_claim_edit_session', function () {
     wp_send_json_error([
       'editor_name' => $user ? $user->display_name : __( 'Another user', 'searchus' ),
       'expires_at'  => (int) $existing['expires_at'],
+      'reason'      => 'held_by_other',
     ]);
   }
 
-  if ( ! fw_si_claim_edit_session( null, $force ) ) {
+  // Retry claim once — GET_LOCK can miss under brief contention after long idle tabs re-focus.
+  $claimed = fw_si_claim_edit_session( null, $force );
+  if ( ! $claimed ) {
+    usleep( 250000 ); // 250ms
+    $claimed = fw_si_claim_edit_session( null, $force );
+  }
+  if ( ! $claimed ) {
     fw_si_edit_session_log( 'claim_blocked_inside' );
-    $session = fw_si_get_edit_session();
-    $user   = $session ? get_user_by( 'id', (int) $session['user_id'] ) : null;
+    $session = fw_si_get_edit_session_from_db();
+    // Same user still owns session: treat as success (contention resolved by re-read).
+    if ( $session && (int) $session['user_id'] === get_current_user_id() ) {
+      $claimed = true;
+      $session = fw_si_claim_edit_session( null, true ) ? fw_si_get_edit_session_from_db() : $session;
+    }
+  }
+  if ( ! $claimed ) {
+    $session = fw_si_get_edit_session_from_db();
+    $user    = $session ? get_user_by( 'id', (int) $session['user_id'] ) : null;
 
     wp_send_json_error([
       'editor_name' => $user ? $user->display_name : __( 'Another user', 'searchus' ),
       'expires_at'  => $session ? (int) $session['expires_at'] : null,
+      'reason'      => 'claim_failed',
     ]);
   }
 
   $session = fw_si_get_edit_session();
-  $locked   = (bool) get_option( 'fw_si_settings_locked', true );
+  if ( ! $session ) {
+    $session = fw_si_get_edit_session_from_db();
+  }
+  $locked = (bool) get_option( 'fw_si_settings_locked', true );
 
   fw_si_edit_session_log( 'claim_success', [ 'expires_at' => $session ? $session['expires_at'] : null ] );
 
@@ -975,8 +994,13 @@ add_action( 'wp_ajax_fw_si_toggle_lock_ajax', function () {
     wp_send_json_error();
   }
 
-  $locked = (bool) get_option( 'fw_si_settings_locked', true );
-  $locked = ! $locked;
+  // Prefer explicit locked=0|1 (avoids flip races after idle tabs). Fall back to toggle.
+  $has_desired = array_key_exists( 'locked', $_POST );
+  if ( $has_desired ) {
+    $locked = (bool) (int) sanitize_text_field( wp_unslash( (string) $_POST['locked'] ) );
+  } else {
+    $locked = ! (bool) get_option( 'fw_si_settings_locked', true );
+  }
 
   update_option( 'fw_si_settings_locked', $locked, false );
   
@@ -2822,23 +2846,25 @@ add_action( 'wp_ajax_fw_si_run_precache', function () {
   $before = isset( $stats['cached_before'] ) ? (int) $stats['cached_before'] : 0;
   $tokens = isset( $stats['tokens_count'] ) ? (int) $stats['tokens_count'] : 0;
   $log = isset( $stats['log_count'] ) ? (int) $stats['log_count'] : 0;
+  $filled = isset( $stats['filled'] ) ? (int) $stats['filled'] : 0;
   if ( $n === 0 ) {
     $message = sprintf(
       /* translators: 1: Count of top tokens from API, 2: Count of queries in the local log. */
-      __( 'Pre-cache: no queries to warm. Top tokens from API: %1$s; queries in log: %2$s. Run some searches first, or ensure the API provides top tokens (GET /v1/top-tokens). Refresh the page to see the Query Cache table.', 'searchus' ),
+      __( 'Pre-cache: no queries to warm. Top tokens from API: %1$s; queries in log: %2$s. Run some front-end searches first, or ensure GET /v1/top-tokens returns tokens for this site. Refresh the page to see the Query Cache table.', 'searchus' ),
       $tokens,
       $log
     );
-  } elseif ( $n > 0 && $after <= $before ) {
+  } elseif ( $filled === 0 || $after === 0 ) {
     $message = sprintf(
-      /* translators: 1: number of queries run */
-      __( 'Pre-cache ran %1$d queries but no new entries were cached (API returned no results for these queries). Empty results are not cached. Check that the index is built and the site ID is correct. Refresh the page to see the Query Cache table.', 'searchus' ),
-      $n
+      /* translators: 1: number of queries run 2: how many returned non-empty results */
+      __( 'Pre-cache ran %1$d queries; %2$d returned results that could be cached. Empty results are not stored. Check the index is built for this site ID, then refresh this page.', 'searchus' ),
+      $n,
+      $filled
     );
   } else {
     $message = sprintf(
       /* translators: 1: number of queries run, 2: cache size after, 3: cache size before */
-      __( 'Pre-cache completed. Ran %1$d queries; cache has %2$d entries (was %3$d). Refresh the page to see the Query Cache table.', 'searchus' ),
+      __( 'Pre-cache completed. Ran %1$d queries; cache has %2$d entries (was %3$d).', 'searchus' ),
       $n,
       $after,
       $before
@@ -2931,8 +2957,9 @@ add_action( 'wp_ajax_fw_si_reset_all_settings', function () {
     //   - fw_si_exclude_urls_raw (URL/path exclusions)
     // PINNING:
     //   - fw_si_serp_pinning (Pinned Results)
-    // SYNONYMS:
+    // SYNONYMS / VARIANT ALIASES:
     //   - Synonym mappings
+    //   - fw_si_wc_variant_aliases_raw (Ecommerce variant option aliases)
   ];
 
   foreach ( $options_to_reset as $option_name => $default_value ) {
@@ -3799,6 +3826,7 @@ function fw_si_settings_page() {
 				  <a href="#" class="nav-tab" data-subtab="lock-serp"><?php esc_html_e( 'SERP', 'searchus' ); ?></a>
 				  <a href="#" class="nav-tab" data-subtab="smart-404s"><?php esc_html_e( 'Smart 404s', 'searchus' ); ?></a>
 				  <a href="#" class="nav-tab" data-subtab="analytics"><?php esc_html_e( 'Analytics', 'searchus' ); ?></a>
+				  <a href="#" class="nav-tab" data-subtab="ecommerce-settings"><?php esc_html_e( 'Ecommerce', 'searchus' ); ?></a>
 				  <a href="#" class="nav-tab" data-subtab="lock-system-settings"><?php esc_html_e( 'Plugin Settings', 'searchus' ); ?></a>
 				</h3>
 
@@ -3813,6 +3841,7 @@ function fw_si_settings_page() {
 		  <a href="#" class="nav-tab nav-tab-active" data-subtab="serp-layout"><?php esc_html_e( 'Layout', 'searchus' ); ?></a>
 		  <a href="#" class="nav-tab" data-subtab="serp-reordering"><?php esc_html_e( 'Reordering', 'searchus' ); ?></a>
 		  <a href="#" class="nav-tab" data-subtab="serp-injections"><?php esc_html_e( 'Injections', 'searchus' ); ?></a>
+		  <a href="#" class="nav-tab" data-subtab="serp-search-embeds"><?php esc_html_e( 'Search Embeds', 'searchus' ); ?></a>
 		</h3>
 
 		<!-- SERP LAYOUT (includes Results content at top) -->
@@ -3849,16 +3878,6 @@ function fw_si_settings_page() {
 		  <table class="form-table fw-si-serp-layout-fields-table">
 		  <?php do_settings_fields( 'searchus', 'fw_si_serp_layout' ); ?>
 		  </table>
-
-		  <div class="fw-si-serp-layout-heading-searchus">
-		  <h3><?php esc_html_e( 'Ecommerce Config', 'searchus' ); ?></h3>
-		  <p class="description">
-			<?php esc_html_e( 'WooCommerce product cards on the SearchUs results page (Products tab and product rows on All). Requires WooCommerce and indexed products.', 'searchus' ); ?>
-		  </p>
-		  </div>
-		  <table class="form-table fw-si-serp-layout-fields-table">
-		  <?php do_settings_fields( 'searchus', 'fw_si_serp_ecommerce' ); ?>
-		  </table>
 		  </div>
 		</div>
 		  
@@ -3875,6 +3894,14 @@ function fw_si_settings_page() {
 		  <?php
 		  if ( function_exists( 'fw_si_render_serp_injections_panel' ) ) {
 			  fw_si_render_serp_injections_panel();
+		  }
+		  ?>
+		</div>
+		<!-- SERP SEARCH EMBEDS -->
+		<div class="fw-si-subtab-panel drawer-sub-sub-tab" data-subtab="serp-search-embeds" style="display:none;">
+		  <?php
+		  if ( function_exists( 'fw_si_render_serp_search_embeds_panel' ) ) {
+			  fw_si_render_serp_search_embeds_panel();
 		  }
 		  ?>
 		</div>
@@ -3972,6 +3999,21 @@ function fw_si_settings_page() {
 							<p class="description">
 							  <?php esc_html_e( 'Upload a TXT/YML/YAML synonym map (canonical term with list items). Upload replaces the current list.', 'searchus' ); ?>
 							</p>
+							<p style="margin:12px 0 8px;">
+							  <button type="button" class="button" id="fw-si-synonym-suggest" data-fw-si-suggest="synonyms" <?php disabled( $locked ); ?>>
+								<?php esc_html_e( 'Suggest more', 'searchus' ); ?>
+							  </button>
+							  <span class="description" id="fw-si-synonym-suggest-status" style="margin-left:8px;" aria-live="polite"></span>
+							</p>
+							<p class="description" style="margin:0 0 8px;">
+							  <?php
+							  if ( function_exists( 'fw_si_ai_assist_is_unlimited' ) && fw_si_ai_assist_is_unlimited() ) {
+								  esc_html_e( 'Language synonyms: stemmer gaps and related shopper words (e.g. sneakers ↔ shoes, hoody ↔ hoodie). Not product titles or size/color. Review and Save. Your plan has no monthly assist limit.', 'searchus' );
+							  } else {
+								  esc_html_e( 'Language synonyms: stemmer gaps and related shopper words (e.g. sneakers ↔ shoes, hoody ↔ hoodie). Not product titles or size/color. Review and Save. Free plans: up to 5 assists per month; over budget you still get a language draft.', 'searchus' );
+							  }
+							  ?>
+							</p>
 							<textarea
 							  id="fw-si-synonym-textarea"
 							  name="fw_si_intent_synonyms_raw"
@@ -4045,6 +4087,87 @@ function fw_si_settings_page() {
 					  echo '<p class="description">' . esc_html__( 'Analytics module loading…', 'searchus' ) . '</p>';
 				  }
 				  ?>
+				  </div>
+				</div>
+
+				<!-- Tab Panel: Ecommerce (storefront / product result cards; provider children e.g. WooCommerce) -->
+				<div class="fw-si-subtab-panel" data-subtab="ecommerce-settings" style="display:none;">
+				  <div class="fw-drawer-content drawer-sub-tab">
+					<h2><?php esc_html_e( 'Ecommerce Config', 'searchus' ); ?></h2>
+					<p>
+					  <?php esc_html_e( 'Configure how product results appear on the SearchUs results page — buy actions, variants, and store integrations.', 'searchus' ); ?>
+					</p>
+
+					<h3 id="ecommerce-nested-subtabs" class="nav-tab-wrapper fw-si-subtabs">
+					  <a href="#" class="nav-tab nav-tab-active" data-subtab="ecommerce-woocommerce"><?php esc_html_e( 'WooCommerce', 'searchus' ); ?></a>
+					</h3>
+
+					<div class="fw-si-subtab-panel drawer-sub-sub-tab" data-subtab="ecommerce-woocommerce" style="display:block;">
+					  <h3><?php esc_html_e( 'WooCommerce', 'searchus' ); ?></h3>
+					  <p class="description">
+						<?php esc_html_e( 'WooCommerce product cards on the SearchUs results page (Products tab and product rows on All). Requires WooCommerce and indexed products.', 'searchus' ); ?>
+					  </p>
+					  <table class="form-table">
+						<?php do_settings_fields( 'searchus', 'fw_si_serp_ecommerce' ); ?>
+					  </table>
+
+					  <h3><?php esc_html_e( 'Variant Option Aliases', 'searchus' ); ?></h3>
+					  <p>
+						<?php esc_html_e( 'Map how shoppers type colors, sizes, and other options to your WooCommerce attribute term slugs. Used to preselect variation dropdowns on product results (for example “extra extra large” → 2xl, “5 bedroom” → 5). Same format as Intent synonyms. Does not change search ranking — that uses Intent → Synonyms.', 'searchus' ); ?>
+					  </p>
+					  <?php
+					  $fw_si_variant_aliases = function_exists( 'fw_si_wc_get_variant_aliases_raw' )
+						  ? fw_si_wc_get_variant_aliases_raw()
+						  : '';
+					  ?>
+					  <table class="form-table">
+						<tr>
+						  <th><?php esc_html_e( 'Alias Definitions', 'searchus' ); ?></th>
+						  <td>
+							<p style="margin:0 0 8px;">
+							  <strong><?php esc_html_e( 'Bulk Upload', 'searchus' ); ?></strong>
+							</p>
+							<input type="file" id="fw-si-variant-alias-file" accept=".txt,.yml,.yaml">
+							<p class="description">
+							  <?php esc_html_e( 'Upload a TXT/YML/YAML map (canonical option slug with list items). Upload replaces the current list.', 'searchus' ); ?>
+							</p>
+							<p style="margin:12px 0 8px;">
+							  <button type="button" class="button" id="fw-si-variant-alias-suggest" data-fw-si-suggest="variant_aliases" <?php disabled( $locked ); ?>>
+								<?php esc_html_e( 'Suggest more', 'searchus' ); ?>
+							  </button>
+							  <span class="description" id="fw-si-variant-alias-suggest-status" style="margin-left:8px;" aria-live="polite"></span>
+							</p>
+							<p class="description" style="margin:0 0 8px;">
+							  <?php
+							  if ( function_exists( 'fw_si_ai_assist_is_unlimited' ) && fw_si_ai_assist_is_unlimited() ) {
+								  esc_html_e( 'Catalog-driven spoken forms for WooCommerce option slugs (size 7, extra extra large → 2xl). Not Intent synonyms. Review and Save. No monthly assist limit on your plan.', 'searchus' );
+							  } else {
+								  esc_html_e( 'Catalog-driven spoken forms for WooCommerce option slugs (size 7, extra extra large → 2xl). Not Intent synonyms. Review and Save. Shares free-plan assist budget with language synonym suggestions.', 'searchus' );
+							  }
+							  ?>
+							</p>
+							<textarea
+							  id="fw-si-variant-alias-textarea"
+							  name="fw_si_wc_variant_aliases_raw"
+							  rows="16"
+							  class="large-text code"
+							  style="margin-top:10px;"
+							><?php echo esc_textarea( $fw_si_variant_aliases ); ?></textarea>
+							<p class="description" style="margin-top:8px;">
+							  <?php esc_html_e( 'Use YAML map format:', 'searchus' ); ?> <code>store_option_slug:</code> <?php esc_html_e( 'then', 'searchus' ); ?> <code>- query phrase</code> <?php esc_html_e( 'lines under each slug. For example:', 'searchus' ); ?>
+							</p>
+							<p class="description" style="margin-top:4px;">
+							  <code>2xl:</code><br>
+							  <code>- extra extra large</code><br>
+							  <code>- xxl</code>
+							</p>
+							<p class="description" style="margin-top:4px;">
+							  <?php esc_html_e( 'Tip: Canonical (left) should match your product attribute term slug. Single-token phrases that are also slugs (xxl under 2xl) work for either product taxonomy. A starter pack of common apparel sizes and colors loads until you save your own list.', 'searchus' ); ?>
+							</p>
+						  </td>
+						</tr>
+					  </table>
+					</div>
 				  </div>
 				</div>
 
@@ -4322,7 +4445,7 @@ function fw_si_settings_page() {
 							<button type="button" id="fw-si-run-precache" class="button button-secondary"><?php esc_html_e( 'Pre-Cache', 'searchus' ); ?></button>
 						  </p>
 						  <p class="description" style="margin:0.5rem 0 0;">
-							<?php esc_html_e( 'Warms the query cache with the top 20 tokens (from index) and top 20 queries by count from the log (excluding duplicates). Runs automatically after reindex.', 'searchus' ); ?>
+							<?php esc_html_e( 'Warms the query cache with the top 20 tokens (from the API index) and top 20 queries by count from the log (excluding duplicates). Runs automatically after reindex (server + admin), even if settings are locked.', 'searchus' ); ?>
 						  </p>
 						</td>
 					  </tr>
@@ -4394,7 +4517,7 @@ function fw_si_settings_page() {
 							
 							<p class="description">
 							  <strong><?php esc_html_e( 'What this does:', 'searchus' ); ?></strong><br>
-							  <?php esc_html_e( 'Restores all SearchUs – Site Search + Smart 404 Recovery settings to their factory defaults.', 'searchus' ); ?><br>
+							  <?php esc_html_e( 'Restores all SearchUs – Site Search for WordPress & WooCommerce settings to their factory defaults.', 'searchus' ); ?><br>
 							  <?php esc_html_e( 'This includes ranking weights, multipliers, crawl settings, SERP options, and all other configuration.', 'searchus' ); ?><br>
 							  <br>
 							  <strong><?php esc_html_e( 'What it does NOT affect:', 'searchus' ); ?></strong><br>

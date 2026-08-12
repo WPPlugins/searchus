@@ -18,7 +18,9 @@ if ( ! defined('ABSPATH') ) exit;
  * - audio
  */
 function fw_si_get_serp_view(): string {
-  $view = sanitize_key( fw_si_public_query_string( 'view', 'all' ) );
+  // Empty view defaults later; allow products-only embeds to pick Shopping without ?view=.
+  $raw_view = fw_si_public_query_string( 'view', '' );
+  $view     = sanitize_key( is_string( $raw_view ) ? $raw_view : '' );
 
   $allowed = [
     'all',
@@ -30,6 +32,26 @@ function fw_si_get_serp_view(): string {
     'documents',
     'audio',
   ];
+
+  if ( $view !== '' && ! in_array( $view, $allowed, true ) ) {
+    $view = 'all';
+  }
+
+  // Scoped embeds: default view (e.g. products-only → products). Also rewrite bare "all"
+  // so All/Shopping are not duplicative for products-only.
+  if ( function_exists( 'fw_si_get_active_search_embed' ) && function_exists( 'fw_si_search_embed_default_view' ) ) {
+    $embed = fw_si_get_active_search_embed();
+    if ( is_array( $embed ) && empty( $embed['include_all'] ) ) {
+      $def = fw_si_search_embed_default_view( $embed );
+      if ( $view === '' || ( $view === 'all' && $def !== 'all' && function_exists( 'fw_si_search_embed_is_products_only' ) && fw_si_search_embed_is_products_only( $embed ) ) ) {
+        $view = $def;
+      }
+    }
+  }
+
+  if ( $view === '' ) {
+    $view = 'all';
+  }
 
   return in_array( $view, $allowed, true ) ? $view : 'all';
 }

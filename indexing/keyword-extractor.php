@@ -81,11 +81,9 @@ function fw_si_extract_raw_zones_from_post( $post_id, $head = null, $post = null
     // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Core WordPress filter name.
     $html = (string) apply_filters( 'the_content', $post->post_content );
   }
-  if ( $html === '' ) {
-    return [];
-  }
-  $dom = fw_si_prepare_content_block_dom( $html );
-  if ( $dom === null ) {
+  $is_product = ( $post->post_type === 'product' );
+  // Products may lack HTML body but still have SKU/attributes worth indexing.
+  if ( $html === '' && ! $is_product ) {
     return [];
   }
   $zones = [];
@@ -102,46 +100,343 @@ function fw_si_extract_raw_zones_from_post( $post_id, $head = null, $post = null
   if ( ! empty( $url_tokens ) ) {
     $zones['url'] = implode( ' ', $url_tokens );
   }
-  $h1_text = [];
-  foreach ( $dom->getElementsByTagName( 'h1' ) as $n ) {
-    $h1_text[] = trim( $n->textContent ?? '' );
-  }
-  if ( ! empty( $h1_text ) ) {
-    $zones['h1'] = implode( ' ', array_filter( $h1_text ) );
-  }
-  $h2_text = [];
-  foreach ( $dom->getElementsByTagName( 'h2' ) as $n ) {
-    $h2_text[] = trim( $n->textContent ?? '' );
-  }
-  if ( ! empty( $h2_text ) ) {
-    $zones['h2'] = implode( ' ', array_filter( $h2_text ) );
-  }
-  $h3plus_text = [];
-  foreach ( [ 'h3', 'h4', 'h5', 'h6' ] as $tag ) {
-    foreach ( $dom->getElementsByTagName( $tag ) as $n ) {
-      $h3plus_text[] = trim( $n->textContent ?? '' );
+  if ( $html !== '' ) {
+    $dom = fw_si_prepare_content_block_dom( $html );
+    if ( $dom === null && ! $is_product ) {
+      return [];
+    }
+    if ( $dom !== null ) {
+      $h1_text = [];
+      foreach ( $dom->getElementsByTagName( 'h1' ) as $n ) {
+        $h1_text[] = trim( $n->textContent ?? '' );
+      }
+      if ( ! empty( $h1_text ) ) {
+        $zones['h1'] = implode( ' ', array_filter( $h1_text ) );
+      }
+      $h2_text = [];
+      foreach ( $dom->getElementsByTagName( 'h2' ) as $n ) {
+        $h2_text[] = trim( $n->textContent ?? '' );
+      }
+      if ( ! empty( $h2_text ) ) {
+        $zones['h2'] = implode( ' ', array_filter( $h2_text ) );
+      }
+      $h3plus_text = [];
+      foreach ( [ 'h3', 'h4', 'h5', 'h6' ] as $tag ) {
+        foreach ( $dom->getElementsByTagName( $tag ) as $n ) {
+          $h3plus_text[] = trim( $n->textContent ?? '' );
+        }
+      }
+      if ( ! empty( $h3plus_text ) ) {
+        $zones['h3plus'] = implode( ' ', array_filter( $h3plus_text ) );
+      }
+      $body_el = $dom->getElementsByTagName( 'body' )->item( 0 );
+      if ( $body_el ) {
+        $body_text = trim( $body_el->textContent ?? '' );
+        if ( $body_text !== '' ) {
+          $zones['body'] = $body_text;
+        }
+      }
+      $em_text = [];
+      foreach ( [ 'strong', 'em', 'i' ] as $tag ) {
+        foreach ( $dom->getElementsByTagName( $tag ) as $n ) {
+          $em_text[] = trim( $n->textContent ?? '' );
+        }
+      }
+      if ( ! empty( $em_text ) ) {
+        $zones['emphasis'] = implode( ' ', array_filter( $em_text ) );
+      }
     }
   }
-  if ( ! empty( $h3plus_text ) ) {
-    $zones['h3plus'] = implode( ' ', array_filter( $h3plus_text ) );
-  }
-  $body_el = $dom->getElementsByTagName( 'body' )->item( 0 );
-  if ( $body_el ) {
-    $body_text = trim( $body_el->textContent ?? '' );
-    if ( $body_text !== '' ) {
-      $zones['body'] = $body_text;
-    }
-  }
-  $em_text = [];
-  foreach ( [ 'strong', 'em', 'i' ] as $tag ) {
-    foreach ( $dom->getElementsByTagName( $tag ) as $n ) {
-      $em_text[] = trim( $n->textContent ?? '' );
-    }
-  }
-  if ( ! empty( $em_text ) ) {
-    $zones['emphasis'] = implode( ' ', array_filter( $em_text ) );
+  if ( $is_product ) {
+    $zones = fw_si_merge_product_searchable_zones( (int) $post_id, $zones );
   }
   return $zones;
+}
+
+/**
+ * Append scanned WooCommerce catalog fields into known API zones (title/h2/body/emphasis/meta).
+ * Dynamically reads attributes, terms, and variation values per product — no hard-coded lists.
+ * Unknown zone keys are ignored by the API; only known zones are used.
+ *
+ * @param int                  $post_id Product post ID.
+ * @param array<string,string> $zones   Existing raw zones.
+ * @return array<string,string>
+ */
+function fw_si_merge_product_searchable_zones( int $post_id, array $zones ): array {
+  if ( $post_id <= 0 || ! function_exists( 'wc_get_product' ) ) {
+    return $zones;
+  }
+  $bag = fw_si_collect_product_searchable_fields( $post_id );
+  if ( empty( $bag ) ) {
+    return $zones;
+  }
+
+  // SKUs: higher-weight zones so exact/partial SKU queries surface without stuffing title SPAMs.
+  if ( ! empty( $bag['skus'] ) ) {
+    $sku_text = implode( ' ', $bag['skus'] );
+    $zones['h2'] = trim( ( isset( $zones['h2'] ) ? $zones['h2'] . ' ' : '' ) . $sku_text );
+  }
+
+  // Attribute values (color red, size 10) + brands: protected emphasis so multi-token queries
+  // like "red running shoes" can match attribute + title tokens without body-only demotion.
+  if ( ! empty( $bag['attributes'] ) ) {
+    $attr_text = implode( ' ', $bag['attributes'] );
+    $zones['emphasis'] = trim( ( isset( $zones['emphasis'] ) ? $zones['emphasis'] . ' ' : '' ) . $attr_text );
+  }
+
+  // Taxonomy names + short description + full bag for broader recall (categories, tags, etc.).
+  $body_bits = [];
+  if ( ! empty( $bag['short_description'] ) ) {
+    $body_bits[] = $bag['short_description'];
+  }
+  if ( ! empty( $bag['terms'] ) ) {
+    $body_bits[] = implode( ' ', $bag['terms'] );
+  }
+  if ( ! empty( $bag['attributes'] ) ) {
+    $body_bits[] = implode( ' ', $bag['attributes'] );
+  }
+  if ( ! empty( $bag['skus'] ) ) {
+    $body_bits[] = implode( ' ', $bag['skus'] );
+  }
+  if ( ! empty( $body_bits ) ) {
+    $zones['body'] = trim( ( isset( $zones['body'] ) ? $zones['body'] . ' ' : '' ) . implode( ' ', $body_bits ) );
+  }
+
+  return $zones;
+}
+
+/**
+ * Scan one product for searchable catalog fields currently attached (not a global store vocabulary).
+ *
+ * @param int $post_id Product post ID.
+ * @return array{skus?: string[], attributes?: string[], terms?: string[], short_description?: string}
+ */
+function fw_si_collect_product_searchable_fields( int $post_id ): array {
+  if ( $post_id <= 0 || ! function_exists( 'wc_get_product' ) ) {
+    return [];
+  }
+  $product = wc_get_product( $post_id );
+  if ( ! $product ) {
+    return [];
+  }
+
+  $skus       = [];
+  $attributes = [];
+  $terms      = [];
+
+  $parent_sku = trim( (string) $product->get_sku() );
+  if ( $parent_sku !== '' ) {
+    $skus[] = $parent_sku;
+  }
+
+  $short = trim( wp_strip_all_tags( (string) $product->get_short_description() ) );
+  if ( $short !== '' && function_exists( 'fw_si_decode_extracted_text' ) ) {
+    $short = trim( wp_strip_all_tags( fw_si_decode_extracted_text( $short ) ) );
+  }
+
+  // Global + custom product attributes on this product only.
+  $product_attrs = $product->get_attributes();
+  if ( is_array( $product_attrs ) ) {
+    foreach ( $product_attrs as $attr ) {
+      if ( is_a( $attr, 'WC_Product_Attribute' ) ) {
+        if ( $attr->is_taxonomy() ) {
+          $tax = $attr->get_name();
+          if ( is_string( $tax ) && $tax !== '' && taxonomy_exists( $tax ) ) {
+            $attr_terms = wp_get_post_terms( $post_id, $tax, [ 'fields' => 'names' ] );
+            if ( ! is_wp_error( $attr_terms ) && is_array( $attr_terms ) ) {
+              foreach ( $attr_terms as $name ) {
+                $name = trim( (string) $name );
+                if ( $name !== '' ) {
+                  $attributes[] = $name;
+                }
+              }
+            }
+          }
+        } else {
+          $options = $attr->get_options();
+          if ( is_array( $options ) ) {
+            foreach ( $options as $opt ) {
+              $name = trim( (string) $opt );
+              if ( $name !== '' ) {
+                $attributes[] = $name;
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // Variation SKUs + chosen attribute values (whatever exists on children — no preset list).
+  if ( $product->is_type( 'variable' ) && method_exists( $product, 'get_children' ) ) {
+    $child_ids = $product->get_children();
+    if ( is_array( $child_ids ) ) {
+      foreach ( $child_ids as $child_id ) {
+        $child = wc_get_product( (int) $child_id );
+        if ( ! $child ) {
+          continue;
+        }
+        $child_sku = trim( (string) $child->get_sku() );
+        if ( $child_sku !== '' ) {
+          $skus[] = $child_sku;
+        }
+        $var_attrs = $child->get_attributes();
+        if ( ! is_array( $var_attrs ) ) {
+          continue;
+        }
+        foreach ( $var_attrs as $tax_or_key => $value ) {
+          $value = trim( (string) $value );
+          if ( $value === '' ) {
+            continue;
+          }
+          $tax = is_string( $tax_or_key ) ? $tax_or_key : '';
+          if ( $tax !== '' && taxonomy_exists( $tax ) ) {
+            $term = get_term_by( 'slug', $value, $tax );
+            if ( $term && ! is_wp_error( $term ) && ! empty( $term->name ) ) {
+              $attributes[] = (string) $term->name;
+              continue;
+            }
+          }
+          // Custom attribute or unresolved slug: index the raw label/value.
+          $attributes[] = str_replace( [ '-', '_' ], ' ', $value );
+        }
+      }
+    }
+  }
+
+  // Categories, tags, and common brand taxonomies if registered on this site.
+  $term_taxonomies = [ 'product_cat', 'product_tag', 'product_brand', 'pwb-brand', 'yith_product_brand' ];
+  /**
+   * Filter which taxonomies contribute term names to product search text.
+   *
+   * @param string[] $term_taxonomies Taxonomy names.
+   * @param int      $post_id         Product ID.
+   */
+  $term_taxonomies = apply_filters( 'fw_si_product_search_term_taxonomies', $term_taxonomies, $post_id );
+  if ( is_array( $term_taxonomies ) ) {
+    foreach ( $term_taxonomies as $tax ) {
+      if ( ! is_string( $tax ) || $tax === '' || ! taxonomy_exists( $tax ) ) {
+        continue;
+      }
+      $tax_terms = wp_get_post_terms( $post_id, $tax, [ 'fields' => 'names' ] );
+      if ( is_wp_error( $tax_terms ) || ! is_array( $tax_terms ) ) {
+        continue;
+      }
+      foreach ( $tax_terms as $name ) {
+        $name = trim( (string) $name );
+        if ( $name !== '' ) {
+          $terms[] = $name;
+        }
+      }
+    }
+  }
+
+  $skus       = array_values( array_unique( array_filter( array_map( 'strval', $skus ) ) ) );
+  $attributes = array_values( array_unique( array_filter( array_map( 'strval', $attributes ) ) ) );
+  $terms      = array_values( array_unique( array_filter( array_map( 'strval', $terms ) ) ) );
+
+  $out = [];
+  if ( $skus !== [] ) {
+    $out['skus'] = $skus;
+  }
+  if ( $attributes !== [] ) {
+    $out['attributes'] = $attributes;
+  }
+  if ( $terms !== [] ) {
+    $out['terms'] = $terms;
+  }
+  if ( $short !== '' ) {
+    $out['short_description'] = $short;
+  }
+  return $out;
+}
+
+/**
+ * Commerce ranking signals for products with real catalog attributes (color/size/etc.).
+ * Stored on index meta.commerce — query scoring uses this only for product vertical;
+ * posts/pages/media never get these fields so content search is unchanged.
+ *
+ * @param int $post_id Product post ID.
+ * @return array{has_variant_attrs:bool,modifier_tokens:string[],type_tokens:string[]}|array{}
+ */
+function fw_si_build_product_commerce_meta( int $post_id ): array {
+  if ( $post_id <= 0 || ! function_exists( 'wc_get_product' ) ) {
+    return [];
+  }
+  $product = wc_get_product( $post_id );
+  if ( ! $product ) {
+    return [];
+  }
+
+  $has_variant_attrs = false;
+  if ( $product->is_type( 'variable' ) ) {
+    $has_variant_attrs = true;
+  }
+  $product_attrs = $product->get_attributes();
+  if ( is_array( $product_attrs ) ) {
+    foreach ( $product_attrs as $attr ) {
+      if ( ! is_a( $attr, 'WC_Product_Attribute' ) ) {
+        continue;
+      }
+      $opts = $attr->get_options();
+      if ( is_array( $opts ) && count( $opts ) > 0 ) {
+        $has_variant_attrs = true;
+        break;
+      }
+      if ( method_exists( $attr, 'get_variation' ) && $attr->get_variation() ) {
+        $has_variant_attrs = true;
+        break;
+      }
+    }
+  }
+
+  $modifier_tokens = [];
+  $type_tokens     = [];
+  $tokenize          = function_exists( 'fw_si_tokenize' ) ? 'fw_si_tokenize' : null;
+
+  $attr_labels = [];
+  $bag         = fw_si_collect_product_searchable_fields( $post_id );
+  if ( ! empty( $bag['attributes'] ) && is_array( $bag['attributes'] ) ) {
+    $attr_labels = $bag['attributes'];
+  }
+
+  if ( $tokenize ) {
+    foreach ( $attr_labels as $label ) {
+      foreach ( (array) $tokenize( (string) $label ) as $t ) {
+        if ( is_string( $t ) && $t !== '' ) {
+          $modifier_tokens[] = $t;
+        }
+      }
+    }
+  }
+
+  // product_cat only = product type/intent heads (not tags/brands).
+  if ( taxonomy_exists( 'product_cat' ) ) {
+    $cats = wp_get_post_terms( $post_id, 'product_cat', [ 'fields' => 'names' ] );
+    if ( ! is_wp_error( $cats ) && is_array( $cats ) && $tokenize ) {
+      foreach ( $cats as $name ) {
+        foreach ( (array) $tokenize( (string) $name ) as $t ) {
+          if ( is_string( $t ) && $t !== '' ) {
+            $type_tokens[] = $t;
+          }
+        }
+      }
+    }
+  }
+
+  $modifier_tokens = array_values( array_unique( $modifier_tokens ) );
+  $type_tokens     = array_values( array_unique( $type_tokens ) );
+
+  // Still useful without variation attrs if categories exist, but enforcement is has_variant_attrs-gated at score time.
+  if ( ! $has_variant_attrs && $modifier_tokens === [] && $type_tokens === [] ) {
+    return [];
+  }
+
+  return [
+    'has_variant_attrs' => (bool) $has_variant_attrs,
+    'modifier_tokens'   => $modifier_tokens,
+    'type_tokens'       => $type_tokens,
+  ];
 }
 
 /** @var int Keyword caps: parity with SearchSaaS app/zone_scoring.py */

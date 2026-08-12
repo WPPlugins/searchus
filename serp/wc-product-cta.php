@@ -40,7 +40,7 @@ function fw_si_wc_is_valid_store_page( string $page ): bool {
 }
 
 /**
- * Buy Now destination from SERP > Layout > Ecommerce Config.
+ * Buy Now destination from Ecommerce → WooCommerce.
  */
 function fw_si_wc_get_serp_buy_now_destination(): string {
   $dest = function_exists( 'fw_si_config' ) ? fw_si_config( 'serp_wc_buy_now_destination', 'checkout' ) : 'checkout';
@@ -52,13 +52,86 @@ function fw_si_wc_get_serp_buy_now_destination(): string {
 }
 
 /**
- * Add-to-cart URL for Buy Now when checkout or cart pages are configured.
- *
- * @param int                    $post_id Product post ID.
- * @param WC_Product|object|null $product Optional product (for filters).
+ * Current public search query string for SERP (color preselect, etc.).
  */
-function fw_si_wc_get_buy_now_url( int $post_id, $product = null ): string {
-  if ( $post_id <= 0 || fw_si_wc_get_serp_buy_now_destination() === 'off' ) {
+function fw_si_wc_get_serp_search_query(): string {
+  // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Public SERP ?s= read-only.
+  if ( isset( $_GET['s'] ) ) {
+    // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+    return sanitize_text_field( wp_unslash( (string) $_GET['s'] ) );
+  }
+  if ( function_exists( 'get_search_query' ) ) {
+    return (string) get_search_query( false );
+  }
+  return '';
+}
+
+/**
+ * Color tokens in a search query → WooCommerce option slugs (variant alias map).
+ *
+ * @param string $query Search query.
+ * @return array<string,true> Map of color slug => true.
+ */
+function fw_si_wc_query_color_slugs( string $query ): array {
+  if ( $query === '' || ! function_exists( 'fw_si_wc_query_variant_option_slugs' ) ) {
+    return [];
+  }
+  $wanted = fw_si_wc_query_variant_option_slugs( $query );
+  /**
+   * Filter color-like option slugs detected from a SERP query.
+   *
+   * @param array<string,true> $wanted Slug map.
+   * @param string             $query  Original query.
+   */
+  $wanted = apply_filters( 'fw_si_wc_query_color_slugs', $wanted, $query );
+  return is_array( $wanted ) ? $wanted : [];
+}
+
+/**
+ * Size / option tokens in a search query → attribute slugs (variant alias map).
+ *
+ * @param string $query Search query.
+ * @return array<string,true> Map of size slug => true.
+ */
+function fw_si_wc_query_size_slugs( string $query ): array {
+  if ( $query === '' || ! function_exists( 'fw_si_wc_query_variant_option_slugs' ) ) {
+    return [];
+  }
+  $wanted = fw_si_wc_query_variant_option_slugs( $query );
+  /**
+   * Filter size-like option slugs detected from a SERP query for variation preselect.
+   *
+   * @param array<string,true> $wanted Slug map.
+   * @param string             $query  Original query.
+   */
+  $wanted = apply_filters( 'fw_si_wc_query_size_slugs', $wanted, $query );
+  return is_array( $wanted ) ? $wanted : [];
+}
+
+/**
+ * Whether an attribute key is color-like (variation preselect / filtering helpers).
+ */
+function fw_si_wc_attr_key_is_color( string $key ): bool {
+  $k = strtolower( $key );
+  return ( strpos( $k, 'color' ) !== false || strpos( $k, 'colour' ) !== false );
+}
+
+/**
+ * Whether an attribute key is size-like.
+ */
+function fw_si_wc_attr_key_is_size( string $key ): bool {
+  $k = strtolower( $key );
+  return ( strpos( $k, 'size' ) !== false );
+}
+
+/**
+ * Add-to-cart URL for Buy Now (simple product or variation ID) when destination is configured.
+ *
+ * @param int                    $add_to_cart_id Product or variation post ID for add-to-cart.
+ * @param WC_Product|object|null $product        Optional product (for filters).
+ */
+function fw_si_wc_get_buy_now_url( int $add_to_cart_id, $product = null ): string {
+  if ( $add_to_cart_id <= 0 || fw_si_wc_get_serp_buy_now_destination() === 'off' ) {
     return '';
   }
 
@@ -79,16 +152,275 @@ function fw_si_wc_get_buy_now_url( int $post_id, $product = null ): string {
     return '';
   }
 
-  $url = add_query_arg( [ 'add-to-cart' => $post_id ], $base );
+  $url = add_query_arg( [ 'add-to-cart' => $add_to_cart_id ], $base );
 
   /**
-   * Filter Buy Now URL for a WooCommerce simple product.
+   * Filter Buy Now URL for a WooCommerce product or variation.
    *
-   * @param string                 $url     Add-to-cart URL.
-   * @param int                    $post_id Product post ID.
-   * @param WC_Product|object|null $product WooCommerce product when available.
+   * @param string                 $url            Add-to-cart URL.
+   * @param int                    $add_to_cart_id Product or variation ID.
+   * @param WC_Product|object|null $product        WooCommerce product when available.
    */
-  return (string) apply_filters( 'fw_si_wc_buy_now_url', $url, $post_id, $product );
+  return (string) apply_filters( 'fw_si_wc_buy_now_url', $url, $add_to_cart_id, $product );
+}
+
+/**
+ * Build in-stock variation matrix for SERP dropdowns (variable products only).
+ * Only purchasable, in-stock variations are included so UI never lists OOS combos.
+ *
+ * @param WC_Product|object $product   Variable product.
+ * @param int               $parent_id Parent product ID.
+ * @param string            $query     Search query (color preselect).
+ * @return array<string,mixed>|null Matrix for JSON, or null if not usable.
+ */
+function fw_si_wc_build_serp_variation_matrix( $product, int $parent_id, string $query = '' ): ?array {
+  if ( $parent_id <= 0 || ! is_object( $product ) || ! method_exists( $product, 'is_type' ) || ! $product->is_type( 'variable' ) ) {
+    return null;
+  }
+  if ( ! method_exists( $product, 'get_available_variations' ) || ! method_exists( $product, 'get_variation_attributes' ) ) {
+    return null;
+  }
+
+  $var_attrs = $product->get_variation_attributes();
+  if ( ! is_array( $var_attrs ) || $var_attrs === [] ) {
+    return null;
+  }
+
+  // Stable attribute order: color-like first, size-like second, then the rest.
+  $attr_keys = array_keys( $var_attrs );
+  usort(
+    $attr_keys,
+    static function ( $a, $b ) {
+      $rank = static function ( $k ) {
+        $k = strtolower( (string) $k );
+        if ( strpos( $k, 'color' ) !== false || strpos( $k, 'colour' ) !== false ) {
+          return 0;
+        }
+        if ( strpos( $k, 'size' ) !== false ) {
+          return 1;
+        }
+        return 2;
+      };
+      $ra = $rank( $a );
+      $rb = $rank( $b );
+      if ( $ra === $rb ) {
+        return strcmp( (string) $a, (string) $b );
+      }
+      return $ra <=> $rb;
+    }
+  );
+
+  $attributes = [];
+  foreach ( $attr_keys as $tax ) {
+    $tax = (string) $tax;
+    if ( $tax === '' ) {
+      continue;
+    }
+    $label = function_exists( 'wc_attribute_label' ) ? wc_attribute_label( $tax ) : $tax;
+    $attributes[] = [
+      'key'   => $tax,
+      'label' => is_string( $label ) && $label !== '' ? $label : $tax,
+    ];
+  }
+  if ( $attributes === [] ) {
+    return null;
+  }
+
+  $available = $product->get_available_variations();
+  if ( ! is_array( $available ) ) {
+    $available = [];
+  }
+
+  $variations = [];
+  foreach ( $available as $row ) {
+    if ( ! is_array( $row ) ) {
+      continue;
+    }
+    $vid = isset( $row['variation_id'] ) ? (int) $row['variation_id'] : 0;
+    if ( $vid <= 0 ) {
+      continue;
+    }
+    // Prefer live product checks over array flags.
+    $v_prod = function_exists( 'wc_get_product' ) ? wc_get_product( $vid ) : null;
+    if ( $v_prod ) {
+      if ( ! $v_prod->is_in_stock() || ! $v_prod->is_purchasable() ) {
+        continue;
+      }
+    } else {
+      if ( empty( $row['is_in_stock'] ) || empty( $row['is_purchasable'] ) ) {
+        continue;
+      }
+    }
+
+    $raw_attrs = isset( $row['attributes'] ) && is_array( $row['attributes'] ) ? $row['attributes'] : [];
+    $attrs     = [];
+    $labels    = [];
+    $complete  = true;
+    foreach ( $attributes as $adef ) {
+      $key  = $adef['key'];
+      $slug = '';
+      // WC keys attributes as attribute_pa_color or attribute_Color.
+      $candidates = [
+        'attribute_' . $key,
+        'attribute_' . sanitize_title( $key ),
+        $key,
+      ];
+      foreach ( $candidates as $ck ) {
+        if ( isset( $raw_attrs[ $ck ] ) && (string) $raw_attrs[ $ck ] !== '' ) {
+          $slug = sanitize_title( (string) $raw_attrs[ $ck ] );
+          break;
+        }
+      }
+      if ( $slug === '' && $v_prod && method_exists( $v_prod, 'get_attributes' ) ) {
+        $vattrs = $v_prod->get_attributes();
+        if ( is_array( $vattrs ) ) {
+          $slug_raw = isset( $vattrs[ $key ] ) ? (string) $vattrs[ $key ] : '';
+          if ( $slug_raw === '' ) {
+            foreach ( $vattrs as $vk => $vv ) {
+              if ( sanitize_title( (string) $vk ) === sanitize_title( $key ) ) {
+                $slug_raw = (string) $vv;
+                break;
+              }
+            }
+          }
+          $slug = sanitize_title( $slug_raw );
+        }
+      }
+      if ( $slug === '' ) {
+        $complete = false;
+        break;
+      }
+      $attrs[ $key ] = $slug;
+      $disp          = $slug;
+      if ( taxonomy_exists( $key ) ) {
+        $term = get_term_by( 'slug', $slug, $key );
+        if ( $term && ! is_wp_error( $term ) && ! empty( $term->name ) ) {
+          $disp = (string) $term->name;
+        }
+      } else {
+        $disp = ucwords( str_replace( [ '-', '_' ], ' ', $slug ) );
+      }
+      $labels[ $key ] = $disp;
+    }
+    if ( ! $complete ) {
+      continue;
+    }
+
+    $price_text = '';
+    if ( $v_prod ) {
+      $active_price = $v_prod->get_price();
+      if ( $active_price !== '' && $active_price !== null && function_exists( 'wc_price' ) ) {
+        $price_text = trim( wp_strip_all_tags( function_exists( 'fw_si_decode_extracted_text' ) ? fw_si_decode_extracted_text( (string) wc_price( $active_price ) ) : (string) wc_price( $active_price ) ) );
+      }
+    }
+
+    $image = '';
+    if ( ! empty( $row['image']['src'] ) && is_string( $row['image']['src'] ) ) {
+      $image = $row['image']['src'];
+    } elseif ( $v_prod ) {
+      $img_id = (int) $v_prod->get_image_id();
+      if ( $img_id > 0 ) {
+        $src = wp_get_attachment_image_url( $img_id, 'woocommerce_thumbnail' );
+        if ( is_string( $src ) && $src !== '' ) {
+          $image = $src;
+        }
+      }
+    }
+
+    $buy_url = fw_si_wc_get_buy_now_url( $vid, $v_prod ? $v_prod : $product );
+    if ( $buy_url === '' ) {
+      continue;
+    }
+
+    $variations[] = [
+      'id'         => $vid,
+      'attrs'      => $attrs,
+      'labels'     => $labels,
+      'price_text' => $price_text,
+      'image'      => $image,
+      'buy_url'    => $buy_url,
+    ];
+  }
+
+  if ( $variations === [] ) {
+    return null;
+  }
+
+  $preselect   = [];
+  $wanted_color = fw_si_wc_query_color_slugs( $query );
+  $wanted_size  = fw_si_wc_query_size_slugs( $query );
+
+  // Color preselect first (any in-stock variation).
+  if ( $wanted_color !== [] ) {
+    foreach ( $attributes as $adef ) {
+      $key = $adef['key'];
+      if ( ! fw_si_wc_attr_key_is_color( $key ) ) {
+        continue;
+      }
+      foreach ( $variations as $v ) {
+        $slug = isset( $v['attrs'][ $key ] ) ? (string) $v['attrs'][ $key ] : '';
+        if ( $slug !== '' && ! empty( $wanted_color[ $slug ] ) ) {
+          $preselect[ $key ] = $slug;
+          break 2;
+        }
+      }
+    }
+  }
+
+  // Size preselect: prefer a size that exists on an in-stock variation matching color preselect (two-way).
+  if ( $wanted_size !== [] ) {
+    foreach ( $attributes as $adef ) {
+      $key = $adef['key'];
+      if ( ! fw_si_wc_attr_key_is_size( $key ) ) {
+        continue;
+      }
+      $found = '';
+      foreach ( $variations as $v ) {
+        if ( ! is_array( $v['attrs'] ?? null ) ) {
+          continue;
+        }
+        // Must satisfy already-chosen preselect dims (e.g. red).
+        $ok = true;
+        foreach ( $preselect as $pk => $pv ) {
+          if ( (string) ( $v['attrs'][ $pk ] ?? '' ) !== (string) $pv ) {
+            $ok = false;
+            break;
+          }
+        }
+        if ( ! $ok ) {
+          continue;
+        }
+        $slug = isset( $v['attrs'][ $key ] ) ? (string) $v['attrs'][ $key ] : '';
+        if ( $slug !== '' && ! empty( $wanted_size[ $slug ] ) ) {
+          $found = $slug;
+          break;
+        }
+      }
+      // Fallback: size exists on any in-stock variation even if color mismatch (size dropdown can still prefill).
+      if ( $found === '' ) {
+        foreach ( $variations as $v ) {
+          $slug = isset( $v['attrs'][ $key ] ) ? (string) $v['attrs'][ $key ] : '';
+          if ( $slug !== '' && ! empty( $wanted_size[ $slug ] ) ) {
+            $found = $slug;
+            break;
+          }
+        }
+      }
+      if ( $found !== '' ) {
+        $preselect[ $key ] = $found;
+        break;
+      }
+    }
+  }
+
+  return [
+    'product_id'   => $parent_id,
+    'attributes'   => $attributes,
+    'variations'   => $variations,
+    'preselect'    => $preselect,
+    'buy_label'    => __( 'Buy Now', 'searchus' ),
+    'choose_label' => __( 'Select options', 'searchus' ),
+  ];
 }
 
 /**
@@ -109,6 +441,7 @@ function fw_si_wc_build_product_cta_meta( $product, int $post_id ): array {
     'product_buy_now_url'     => '',
     'product_cta'             => 'out_of_stock',
     'product_cta_url'         => '',
+    'product_variations'      => null,
   ];
 
   if ( ! is_object( $product ) || ! method_exists( $product, 'get_type' ) ) {
@@ -135,6 +468,7 @@ function fw_si_wc_build_product_cta_meta( $product, int $post_id ): array {
     'product_buy_now_url'     => '',
     'product_cta'             => 'out_of_stock',
     'product_cta_url'         => '',
+    'product_variations'      => null,
   ];
 
   if ( ! $in_stock || ! $purchasable ) {
@@ -152,7 +486,54 @@ function fw_si_wc_build_product_cta_meta( $product, int $post_id ): array {
     return $meta;
   }
 
-  if ( in_array( $product_type, [ 'variable', 'variation', 'grouped' ], true ) ) {
+  if ( $product_type === 'grouped' ) {
+    $meta['product_cta'] = 'view_product';
+    return $meta;
+  }
+
+  if ( $product_type === 'variable' ) {
+    $query   = fw_si_wc_get_serp_search_query();
+    $matrix  = fw_si_wc_build_serp_variation_matrix( $product, $post_id, $query );
+    if ( is_array( $matrix ) && ! empty( $matrix['variations'] ) ) {
+      $meta['product_variations'] = $matrix;
+      $meta['product_cta']        = 'choose_variation';
+      // Prefer a matching variation image from query (red, etc.).
+      if ( ! empty( $matrix['preselect'] ) && is_array( $matrix['preselect'] ) ) {
+        foreach ( $matrix['variations'] as $vrow ) {
+          if ( ! is_array( $vrow ) || empty( $vrow['attrs'] ) || empty( $vrow['image'] ) ) {
+            continue;
+          }
+          $ok = true;
+          foreach ( $matrix['preselect'] as $ak => $av ) {
+            if ( (string) ( $vrow['attrs'][ $ak ] ?? '' ) !== (string) $av ) {
+              $ok = false;
+              break;
+            }
+          }
+          if ( $ok ) {
+            // Informational only; JS may still update after full selection.
+            $meta['product_price_text'] = (string) ( $vrow['price_text'] ?? $price_text );
+            break;
+          }
+        }
+      }
+      return $meta;
+    }
+    // Variable but no in-stock combinations → view product only.
+    $meta['product_cta'] = 'view_product';
+    return $meta;
+  }
+
+  if ( $product_type === 'variation' ) {
+    // Variation rows in index are uncommon; treat like simple with own ID.
+    $buy_url = fw_si_wc_get_buy_now_url( $post_id, $product );
+    if ( $buy_url !== '' ) {
+      $meta['product_cta']             = 'buy_now';
+      $meta['product_cta_url']         = $buy_url;
+      $meta['product_buy_now_enabled'] = true;
+      $meta['product_buy_now_url']     = $buy_url;
+      return $meta;
+    }
     $meta['product_cta'] = 'view_product';
     return $meta;
   }
@@ -205,3 +586,52 @@ function fw_si_serp_collect_live_product_cta_overrides( array $serp_display ): a
 
   return $overrides;
 }
+
+/**
+ * Prefer a product variation thumbnail that matches a color word in the search query.
+ * Example: "red running shoes" → red color variation image when that variation has a thumb.
+ * Falls back to 0 so callers use the parent featured image.
+ *
+ * @param int    $product_id Product post ID.
+ * @param string $query      Current search query string.
+ * @return int Attachment ID, or 0.
+ */
+function fw_si_serp_product_color_matched_thumb_id( int $product_id, string $query ): int {
+  if ( $product_id <= 0 || $query === '' || ! function_exists( 'wc_get_product' ) ) {
+    return 0;
+  }
+  $product = wc_get_product( $product_id );
+  if ( ! $product ) {
+    return 0;
+  }
+
+  $wanted = fw_si_wc_query_color_slugs( $query );
+  if ( ! $wanted ) {
+    return 0;
+  }
+
+  $children = $product->is_type( 'variable' ) && method_exists( $product, 'get_children' )
+    ? $product->get_children()
+    : array();
+  if ( ! is_array( $children ) || ! $children ) {
+    return 0;
+  }
+
+  foreach ( $children as $vid ) {
+    $vid = (int) $vid;
+    if ( $vid <= 0 ) {
+      continue;
+    }
+    $color_slug = sanitize_title( (string) get_post_meta( $vid, 'attribute_pa_color', true ) );
+    if ( $color_slug === '' || empty( $wanted[ $color_slug ] ) ) {
+      continue;
+    }
+    $img = (int) get_post_thumbnail_id( $vid );
+    if ( $img > 0 ) {
+      return $img;
+    }
+  }
+
+  return 0;
+}
+

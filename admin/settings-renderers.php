@@ -769,7 +769,7 @@ function fw_si_render_search_content_locale( $args = [] ) {
 }
 
 /**
- * SERP > Layout > Ecommerce Config — WooCommerce Buy Now on product cards.
+ * Ecommerce → WooCommerce — Buy Now on product cards.
  */
 function fw_si_render_serp_wc_buy_now_destination() {
   $config = get_option( 'fw_si_config', [] );
@@ -784,7 +784,7 @@ function fw_si_render_serp_wc_buy_now_destination() {
   if ( ! function_exists( 'wc_get_product' ) ) {
     ?>
     <p class="description">
-      <?php esc_html_e( 'WooCommerce is not active. Install and activate WooCommerce to show a Buy Now button on simple in-stock product results.', 'searchus' ); ?>
+      <?php esc_html_e( 'WooCommerce is not active. Install and activate WooCommerce to show Buy Now and variation pickers on product search results.', 'searchus' ); ?>
     </p>
     <input type="hidden" name="fw_si_config[serp_wc_buy_now_destination]" value="<?php echo esc_attr( $dest ); ?>" />
     <?php
@@ -811,7 +811,7 @@ function fw_si_render_serp_wc_buy_now_destination() {
   </div>
   <p class="description">
     <?php
-    esc_html_e( 'For simple in-stock products on the SearchUs results page. Variable, grouped, and external products use the product title link or an external buy link as appropriate.', 'searchus' );
+    esc_html_e( 'Applies to simple and variable products on the SearchUs results page. Variable products include option pickers so shoppers can choose a variation and Buy Now. Grouped products use the product title link; external products can use a vendor buy link.', 'searchus' );
     echo ' ';
     esc_html_e( 'Stock and price on the button are checked when results load.', 'searchus' );
     ?>

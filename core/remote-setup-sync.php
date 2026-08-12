@@ -101,6 +101,7 @@ function fw_si_remote_setup_allowlisted_option_names() {
 		'fw_si_config',
 		'fw_si_multi_user_mode',
 		'fw_si_intent_synonyms_raw',
+		'fw_si_wc_variant_aliases_raw',
 		'fw_si_enable_media',
 		'fw_si_include_logo_icon_placeholder_named_media',
 		'fw_si_exclude_logo_icon_placeholder_named_media',
@@ -129,6 +130,7 @@ function fw_si_remote_setup_allowlisted_option_names() {
 		'fw_si_fast_crawl_mode',
 		'fw_si_result_control_pins',
 		'fw_si_result_control_inserts',
+		'fw_si_search_embeds',
 	);
 	// Literal key: must always ship (do not depend on FW_SI_OPTION_ANALYTICS_ENABLED being defined at allowlist build time).
 	$keys[] = 'fw_si_analytics_enabled';
@@ -408,6 +410,14 @@ function fw_si_remote_setup_apply_options( array $options, $from_other_domain = 
 				$b = fw_si_remote_setup_coerce_bool( $value );
 				if ( $b !== null ) {
 					$value = $b;
+				}
+			}
+			// Never replace a non-empty local embeds list with empty from a stale/peer snapshot.
+			if ( $name === 'fw_si_search_embeds' && function_exists( 'fw_si_search_embeds_count_raw' ) ) {
+				$incoming_n = fw_si_search_embeds_count_raw( $value );
+				$local_n    = fw_si_search_embeds_count_raw( get_option( 'fw_si_search_embeds', [] ) );
+				if ( $incoming_n === 0 && $local_n > 0 ) {
+					continue;
 				}
 			}
 			update_option( $name, $value, false );

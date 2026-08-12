@@ -1,40 +1,70 @@
-=== SearchUs – Site Search + Smart 404 Recovery ===
+=== SearchUs – Site Search for WordPress & WooCommerce ===
 Contributors: funnelwon
-Tags: search, site search, search plugin, advanced search, 404
+Tags: site search, wordpress search, woocommerce search, internal search, product search
 Requires at least: 5.9
-Tested up to: 7.0
-Stable tag: 1.0.4
+Tested up to: 7.0.3
+Stable tag: 2.0.0
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 Author: FunnelWon
 Author URI: https://searchus.funnelwon.com
 
-Site search with indexing, ranked SERP, Smart 404 recovery, and WooCommerce-ready product and media results.
+Site search for WordPress and WooCommerce — ranked results, product filters, Buy Now from search, and Smart 404 recovery.
 
 == Description ==
 
-Stop losing visitors to poor search results. SearchUs replaces WordPress’s basic search with fast, relevance-ranked search that helps visitors quickly find the right pages, products, documents, images, videos, and more. Instead of simple keyword matching, SearchUs delivers more relevant results, understands search intent, recovers visitors from dead-end searches and 404 pages, and gives you complete control over your site’s search experience.
+Replace WordPress’s default search with a powerful site search plugin for WordPress and WooCommerce. SearchUs helps visitors quickly find pages, posts, WooCommerce products, images, videos, PDFs, documents, audio, and other media with fast, relevance-ranked results.
+
+SearchUs delivers a better search experience with customizable results, search intent, synonyms, Smart 404 recovery, and flexible search pages. WooCommerce shoppers can filter products, select variations, and buy from search results—helping them find what they need faster with fewer clicks.
 
 **Key Features**
 
-* **Help visitors find exactly what they need** – Replace WordPress’s basic search with fast, relevance-ranked results displayed on a dedicated search page. Organize results into tabs like All, Images, Videos, Documents, Audio, and Products, choose list or grid layouts, and seamlessly match your site’s existing header and footer.
-* **Recover visitors before they leave** – Instead of showing a dead-end 404 page, automatically suggest the most relevant pages, posts, products, or media based on the requested URL, helping keep visitors engaged and reduce bounce rates.
-* **Understand what people actually mean** – Built-in synonym and intent matching connects searches to the right content, even when visitors use different terminology. For example, searches for “lead gen” can return content about “lead generation.”
-* **Reduce “No Results” frustration** – When a search doesn’t find anything, SearchUs can suggest a better query with a helpful “Did you mean?” recommendation, keeping visitors searching instead of leaving your site.
-* **Deliver more relevant search results** – Fine-tune how results are ranked by giving more importance to titles, headings, content, media, URLs, products, pages, posts, and more. Promote your most important content where it matters most, so visitors find your best resources first.
-* **Keep your search index automatically up to date** – Crawl your site using your sitemap or a full site scan, automatically detect content changes, and refresh your search index. Exclude pages, URLs, or specific page sections you don’t want indexed for greater control.
-* **Search more than just pages** – Index and search images, PDFs, documents, videos, audio files, WooCommerce products, and other media. Display rich product results with optional Buy Now buttons for eligible WooCommerce products directly from search results.
-* **Promote important content** – Highlight featured pages, announcements, products, or campaigns by inserting promoted results into search results, helping drive visitors toward your highest-value content.
-* **Protect your search experience** – Prevent accidental configuration changes with settings lock, reduce abusive search traffic using optional local rate limiting, and block junk or automated scanner searches before they consume API requests.
-* **Designed for growing websites** – Whether your site contains dozens or thousands of pages, SearchUs scales with your content while keeping search fast, organized, and easy for visitors to use.
+**Better WordPress Search**
+Replace WordPress’s built-in search with fast, relevance-ranked site search across pages, posts, WooCommerce products, images, videos, PDFs, documents, audio, and other indexed content. Show results on a dedicated search page with tabs such as All, Products, Images, Videos, Documents, and Audio; choose list or grid layouts while keeping your site’s header and footer.
+
+**WooCommerce Search Built for Shopping**
+Turn product search into a shopping experience. Index your catalog, let customers filter by category, price, brand, color, size, and other attributes, and understand natural-language searches like “under $100.” Shoppers can select color, size, and other options on variable products and use Buy Now to cart or checkout without opening the product page first. Map shopper language (for example “XXL” or “sneakers”) to real variation options and intent synonyms so the right products rank and preselect. Optional AI Assist can draft those synonym and variation-alias maps for you.
+
+**Scoped Search Embeds**
+Place search boxes anywhere with a shortcode and choose exactly what visitors can search—products, pages, posts, images, videos, documents, audio, selected categories, or your entire site. Ideal for shop pages, landing pages, and page builders.
+
+**Search Analytics & Content Gaps**
+See what visitors are searching for—including queries that return zero results—so you can improve your site instead of guessing. Spot missing products or pages to create, decide which synonym maps to add, and focus ranking and content work where shoppers actually look. Analytics stay on your WordPress site when enabled.
+
+**Search Intent & Synonyms**
+Understand what visitors mean—not just what they type. Built-in intent and synonym matching help connect searches like “lead gen” with content about “lead generation.”
+
+**“Did You Mean?” Suggestions**
+Reduce failed searches by suggesting better terms when no matching results are found.
+
+**Fully Customizable Search Ranking**
+Control how results are ranked by adjusting the importance of titles, headings, content, URLs, media, products, pages, posts, and more. Promote your most important content to the top of search results.
+
+**Automatic Search Indexing**
+Keep your search index up to date by automatically detecting content changes, crawling your sitemap, or performing a full site scan.
+
+**Promote Important Content**
+Feature announcements, products, promotions, or key pages by inserting promoted results into search results.
+
+**Secure & Reliable**
+Protect your search experience with settings locking, plan-tier rate protection, and automated bot filtering to reduce abusive or junk search traffic before it consumes your usage.
+
+**Built to Scale**
+Whether your site has dozens of pages or hundreds of thousands of products, SearchUs scales with your content while keeping WordPress search fast, organized, and easy to use.
+
+**Smart 404 Recovery**
+Recover visitors before they leave by replacing dead-end 404 pages with relevant pages, posts, products, or media based on the requested URL.
 
 **Options**
 
-* Use the SearchUs search results page (default) or "default WordPress results" so your theme's search template shows our results.
-* Choose which post types and media types to index, exclude URLs or DOM areas, and tune SERP layout (list/grid, excerpt length, results per page, WooCommerce Buy Now destination) and ranking from the same settings screens on all plans.
+Use the SearchUs search results page, or keep your theme’s default WordPress search template while benefiting from SearchUs indexing and relevance ranking.
 
-Requires PHP 7.4+. **Free** plans include “Search powered by FunnelWon” attribution on results where the API returns it; **paid** plans may remove attribution per license. No remote code execution. **After license activation**, the plugin communicates with FunnelWon's API for indexing, visitor search results, and license handling; usage counters support plan limits on the service. No third-party advertising or behavioral-tracking scripts for FunnelWon’s benefit.
+Choose which post types, products, and media types to index. Configure layouts, ranking, excerpts, results per page, Buy Now destination, excluded URLs, excluded page sections, and more from one settings area.
+
+Requires PHP 7.4 or later.
+
+After license activation, SearchUs securely communicates with the FunnelWon service for indexing, search queries, licensing, and plan usage. Free plans include “Search powered by FunnelWon” attribution where applicable. Paid plans can remove attribution based on license level. SearchUs does not include third-party advertising or behavioral tracking.
 
 == External services ==
 
@@ -111,7 +141,7 @@ The plugin bundles **Driver.js** (https://github.com/kamranahmedse/driver.js) un
 
 1. Upload the plugin folder to `/wp-content/plugins/` (for example `searchus/`) or install via Plugins → Add New.
 2. Activate the plugin. Complete **free or paid license activation** in SearchUs settings (register or paste an API key). The plugin creates a Search page; **after activation**, search and indexing use the SearchUs API as described in Privacy and External services. Until activation, visitor `?s=` search stays on WordPress’s built-in search.
-3. In the WordPress admin sidebar, open **SearchUs – Site Search + Smart 404 Recovery** to lock settings, run a full reindex, and configure SERP, ranking, and Smart 404.
+3. In the WordPress admin sidebar, open **SearchUs – Site Search for WordPress & WooCommerce** to lock settings, run a full reindex, and configure SERP, ranking, and Smart 404.
 4. Run "Full site reindex" at least once so the index is built. After that, optional auto-crawl can keep it updated.
 
 **Before the first successful reindex:** With license activation complete and SearchUs handling visitor search (the default), searches are sent to the SearchUs API. If nothing has been indexed yet, visitors often see **no results**—the plugin does **not** switch back to WordPress’s built-in search in that mode. Run a full reindex as soon as setup allows. If you need core WordPress search until indexing finishes, choose **Use default WordPress results page** under SERP → Layout in settings.
@@ -148,7 +178,7 @@ When a visitor hits a 404, the plugin can show "similar" results derived from th
 
 = Does it work with WooCommerce? =
 
-Yes. Enable the product post type for indexing under Crawl → Inclusion. Product caps and ranking multipliers are under Ranking. On the SearchUs SERP template, **SERP → Layout → Ecommerce Config** controls the **Buy Now** button for simple in-stock products (checkout, cart, or off). Variable and grouped products link via the product title; external/affiliate products can show an external buy link. Buy Now requires published WooCommerce Cart and/or Checkout pages. Stock and price on the button are refreshed when search results load.
+Yes. Enable the product post type for indexing under Crawl → Inclusion. Product caps and ranking multipliers are under Ranking. On the SearchUs SERP template, **Ecommerce → WooCommerce** controls Buy Now destination (checkout, cart, or off). Simple in-stock products show Buy Now. Variable products show option pickers (color, size, and other attributes) and Buy Now for the selected in-stock variation. Grouped products link via the product title. External/affiliate products can show a vendor buy link. Buy Now requires published WooCommerce Cart and/or Checkout pages. Stock and price refresh when results load. The same screen holds **Variant Option Aliases** (YAML map like Intent synonyms) so query language such as “extra extra large” maps to your attribute term slugs for variation preselect.
 
 = What data is sent to SearchUs by FunnelWon? =
 
@@ -203,6 +233,17 @@ When reporting issues, include WordPress version, PHP version, active theme, and
 
 == Changelog ==
 
+= 2.0.0 =
+* Search Embeds (SERP → Search Embeds): create named shortcodes that limit search to pages, posts, products (optional WooCommerce categories), and/or media types that match your crawl settings (Images, PDFs, Documents, videos, audio, embeds). Custom name, shortcode ID, placeholder, and button label; paste into pages, posts, or builders via [searchus_search scope="your-id"].
+* Scoped results page: embeds send visitors to SearchUs results with clear “search is limited to…” context and matching tabs/filters for that scope (products-only, media-only, etc.).
+* Product filter drawer (WooCommerce): on Shopping tab or products-only embeds, open Filters for categories, min/max price ($0 allowed; high ceiling for expensive catalogs), brands (store brands + brand attributes when both exist), color, and size systems (clothing, footwear, hats) so shoe sizes aren’t mixed with apparel.
+* Shareable filter URLs: applied filters stay in the address bar and survive pagination; reopening the drawer keeps your current selections.
+* Natural-language price in the query: phrases like “under $100” or “between 200 and 500” are recognized, cleaned from the keyword query, and applied as product price filters (with chips on the results for active constraints).
+* Variable products on SERP: color/size (and related) pickers with in-stock awareness and two-way filtering, plus Buy Now for the selected variation.
+* Ecommerce variant option aliases (separate from intent synonyms): map shopper language (e.g. sizes/colors people type) to real WooCommerce variation options; starter pack included and editable under Ecommerce.
+* Intent synonyms vs. catalog aliases cleanly split: Suggest Assist helps with either store intent synonyms or variation aliases—not a single mixed map—so language expansion and variation matching stay distinct.
+* AI Assist for Intent synonyms and Ecommerce variant aliases: with one click, Suggest can draft shopper-language mappings for you—so searches like “sneakers” or “XXL” connect to the right content and variation options without hand-building every alias. Free licensed sites include a monthly assist budget; paid plans are unlimited.
+
 = 1.0.4 =
 * SERP Background default is solid white; optional “Transparent / match theme background” shows the theme behind the results.
 
@@ -221,6 +262,9 @@ When reporting issues, include WordPress version, PHP version, active theme, and
 * WordPress.org compliance: all plugin settings available on every plan; plan limits (indexed URLs, monthly queries, reindex allowance, attribution) enforced by the SearchUs API only. Readme and External services documentation updated accordingly.
 
 == Upgrade Notice ==
+
+= 2.0.0 =
+Major ecommerce and embed release: Search Embeds shortcodes, product filter drawer, natural-language price filters, variation pickers & option aliases.
 
 = 1.0.4 =
 SERP Background paints solid white by default; use Transparent / match theme if you want the theme background to show through.

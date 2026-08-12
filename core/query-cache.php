@@ -12,9 +12,9 @@ if ( ! defined( 'ABSPATH' ) ) exit;
 
 /**
  * TTL in seconds so the transient expires at 3:00 server time on the day that is 30 days from now.
- * Used when setting cache entries so expiry is always at 3am (avoids mid-day churn); daily cron at 3am runs pre-cache.
+ * Used when setting cache entries so expiry is always at 3am (avoids mid-day churn).
  *
- * @return int Seconds until 3am on (today + 30 days) in WP timezone; minimum 0.
+ * @return int Seconds until 3am on (today + 30 days) in WP timezone; minimum 60.
  */
 function fw_si_query_cache_ttl_seconds_until_3am() {
 	if ( ! function_exists( 'wp_timezone' ) ) {
@@ -25,7 +25,8 @@ function fw_si_query_cache_ttl_seconds_until_3am() {
 	$expiry_date = (clone $now)->modify( '+30 days' );
 	$expiry_3am = (clone $expiry_date)->setTime( 3, 0, 0 );
 	$ttl = $expiry_3am->getTimestamp() - $now->getTimestamp();
-	return $ttl > 0 ? $ttl : 0;
+	// Never 0 — 0 would skip set_transient and leave the Query Cache table empty after Pre-Cache.
+	return $ttl > 60 ? $ttl : 60;
 }
 
 if ( ! defined( 'FW_SI_OPTION_QUERY_CACHE_MAP' ) ) {
@@ -179,7 +180,10 @@ function fw_si_get_query_cache_key( $query ) {
 		return '';
 	}
 	$tier = fw_si_tier();
-	return 'fw_si_query_' . md5( $site_id . "\0" . $query . "\0" . $tier );
+	$search_loc = function_exists( 'fw_si_get_effective_search_content_locale' )
+		? fw_si_get_effective_search_content_locale()
+		: 'en';
+	return 'fw_si_query_' . md5( $site_id . "\0" . $query . "\0" . $tier . "\0" . $search_loc );
 }
 
 /**

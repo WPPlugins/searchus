@@ -24,7 +24,8 @@ function fw_si_normalize_plural( string $word ): string {
     return $word;
   }
 
-  // policies → policy
+  // policies → policy, cities → city (classic -y plurals).
+  // Product-type singulars like hoodie ↔ hoodies belong in Intent → Synonyms, not dual stems.
   if ( str_ends_with( $word, 'ies' ) ) {
     return substr( $word, 0, -3 ) . 'y';
   }

@@ -328,6 +328,13 @@ function fw_si_index_single_post( $post_id, array &$index, $post = null, $synony
         if ( function_exists( 'fw_si_wc_build_product_cta_meta' ) ) {
           $meta = array_merge( $meta, fw_si_wc_build_product_cta_meta( $product, (int) $post_id ) );
         }
+        // Variant + category tokens for product-only multi-token intent (scoring ignores content/media).
+        if ( function_exists( 'fw_si_build_product_commerce_meta' ) ) {
+          $commerce = fw_si_build_product_commerce_meta( (int) $post_id );
+          if ( ! empty( $commerce ) ) {
+            $meta['commerce'] = $commerce;
+          }
+        }
       }
     }
     $index[ $vertical ][ (int) $post_id ] = [
@@ -712,13 +719,18 @@ function fw_si_execute_full_reindex() {
   $reindex_intent_mode = function_exists( 'fw_si_config' ) ? fw_si_config( 'intent_expansion_mode' ) : null;
 
   do {
+    // ORDER BY post_date alone is non-unique (demo catalogs share timestamps). Paginated
+    // OFFSET queries then skip/duplicate rows and permanent full reindexes miss random products.
+    // Secondary post ID makes page windows disjoint while keeping newest-first for send order.
     $posts = get_posts( [
       'post_type'              => $post_types,
       'post_status'            => 'publish',
       'posts_per_page'         => $per_page,
       'paged'                  => $paged,
-      'orderby'                => 'date',
-      'order'                  => 'DESC',
+      'orderby'                => [
+        'date' => 'DESC',
+        'ID'   => 'DESC',
+      ],
       'fields'                 => 'ids',
       'no_found_rows'          => true,
       'update_post_meta_cache' => false,

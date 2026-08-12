@@ -181,6 +181,7 @@ add_action( 'update_option_fw_si_enabled_media_types', 'fw_si_maybe_push_config_
 add_action( 'update_option_fw_si_include_logo_icon_placeholder_named_media', 'fw_si_sync_exclude_option_with_logo_include_save', 5, 2 );
 add_action( 'update_option_fw_si_include_logo_icon_placeholder_named_media', 'fw_si_maybe_push_config_to_api_on_other_save', 10, 2 );
 add_action( 'update_option_fw_si_intent_synonyms_raw', 'fw_si_maybe_push_config_to_api_on_other_save', 10, 2 );
+add_action( 'update_option_fw_si_wc_variant_aliases_raw', 'fw_si_maybe_push_config_to_api_on_other_save', 10, 2 );
 add_action( 'update_option_fw_si_smart_404_enabled', 'fw_si_maybe_push_config_to_api_on_smart404_save', 10, 2 );
 
 /**
@@ -562,5 +563,8 @@ function fw_si_clear_api_query_cache() {
   }
   if ( function_exists( 'fw_si_query_cache_clear_key_to_docs' ) ) {
     fw_si_query_cache_clear_key_to_docs();
+  }
+  if ( function_exists( 'fw_si_invalidate_top_tokens_cache' ) ) {
+    fw_si_invalidate_top_tokens_cache();
   }
 }

@@ -65,12 +65,17 @@ function fw_si_compute_eligible_content_url_count(): int {
   $max_pages = 5000;
   $search_pid = function_exists( 'fw_si_get_search_page_id' ) ? fw_si_get_search_page_id() : 0;
   for ( $page = 1; $page <= $max_pages; $page++ ) {
+    // Match full reindex: date + ID so OFFSET pages never skip/duplicate tied publish dates.
     $posts = get_posts(
       [
         'post_type'              => $post_types,
         'post_status'            => 'publish',
         'posts_per_page'         => $per,
         'paged'                  => $page,
+        'orderby'                => [
+          'date' => 'DESC',
+          'ID'   => 'DESC',
+        ],
         'fields'                 => 'ids',
         'no_found_rows'          => true,
         'update_post_meta_cache' => false,
@@ -215,12 +220,17 @@ function fw_si_collect_eligible_index_candidates() {
   $max_pages = 5000;
   $search_pid = function_exists( 'fw_si_get_search_page_id' ) ? fw_si_get_search_page_id() : 0;
   for ( $page = 1; $page <= $max_pages; $page++ ) {
+    // Match full reindex: date + ID so OFFSET pages never skip/duplicate tied publish dates.
     $posts = get_posts(
       [
         'post_type'              => $post_types,
         'post_status'            => 'publish',
         'posts_per_page'         => $per,
         'paged'                  => $page,
+        'orderby'                => [
+          'date' => 'DESC',
+          'ID'   => 'DESC',
+        ],
         'fields'                 => 'ids',
         'no_found_rows'          => true,
         'update_post_meta_cache' => false,

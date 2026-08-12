@@ -1397,21 +1397,25 @@ function fw_si_fetch_config_from_api() {
 
 /**
  * Fetch top tokens by usage/count from the API (for pre-cache). Index lives on API; token
- * frequency is computed there. Cached 1 hour per site_id + limit.
+ * frequency is computed there. Non-empty results cached 1 hour per site_id + limit.
  *
- * @param int $limit Max number of tokens (default 20).
+ * @param int  $limit          Max number of tokens (default 20).
+ * @param bool $force_refresh  Skip local cache and re-fetch from API.
  * @return string[] List of token strings, highest usage first. Empty if API does not support the endpoint or on failure.
  */
-function fw_si_fetch_top_tokens_from_api( $limit = 20 ) {
+function fw_si_fetch_top_tokens_from_api( $limit = 20, $force_refresh = false ) {
 	$limit = max( 1, min( 100, (int) $limit ) );
 	$site_id = function_exists( 'fw_si_get_site_id' ) ? fw_si_get_site_id() : '';
 	if ( $site_id === '' ) {
 		return [];
 	}
 	$cache_key = 'fw_si_top_tokens_' . md5( $site_id . "\0" . $limit );
-	$cached = get_transient( $cache_key );
-	if ( is_array( $cached ) ) {
-		return array_slice( $cached, 0, $limit );
+	if ( ! $force_refresh ) {
+		$cached = get_transient( $cache_key );
+		// Ignore cached empty lists (often stale from a pre-reindex or failed fetch).
+		if ( is_array( $cached ) && $cached !== [] ) {
+			return array_slice( $cached, 0, $limit );
+		}
 	}
 	$base = function_exists( 'fw_si_get_api_base_url' ) ? fw_si_get_api_base_url() : '';
 	if ( $base === '' ) {
@@ -1453,8 +1457,29 @@ function fw_si_fetch_top_tokens_from_api( $limit = 20 ) {
 			$out[] = trim( $t );
 		}
 	}
-	set_transient( $cache_key, $out, HOUR_IN_SECONDS );
+	// Only long-cache non-empty lists so a failed/empty fetch does not block pre-cache for an hour.
+	if ( $out !== [] ) {
+		set_transient( $cache_key, $out, HOUR_IN_SECONDS );
+	} else {
+		delete_transient( $cache_key );
+	}
 	return array_slice( $out, 0, $limit );
+}
+
+/**
+ * Drop cached top-token lists so the next pre-cache reads a fresh index.
+ */
+function fw_si_invalidate_top_tokens_cache() {
+	global $wpdb;
+	if ( ! $wpdb || ! isset( $wpdb->options ) ) {
+		return;
+	}
+	$like = $wpdb->esc_like( '_transient_fw_si_top_tokens_' ) . '%';
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+	$wpdb->query( $wpdb->prepare( 'DELETE FROM ' . $wpdb->options . ' WHERE option_name LIKE %s', $like ) );
+	$like_timeout = $wpdb->esc_like( '_transient_timeout_fw_si_top_tokens_' ) . '%';
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+	$wpdb->query( $wpdb->prepare( 'DELETE FROM ' . $wpdb->options . ' WHERE option_name LIKE %s', $like_timeout ) );
 }
 
 /**

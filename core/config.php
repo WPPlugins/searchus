@@ -54,6 +54,12 @@ function fw_si_config_defaults() {
     'url_segment_query_boost'    => 1.5,   // When query token matches last URL path segment
     'multi_token_match_boost'    => 1.2,   // When multiple query tokens match the page
 
+    // Product-only (variant attrs: color/size/etc.). Content/media searches ignore these.
+    'commerce_variant_ranking'   => true,
+    'commerce_coverage_exponent' => 1.75,
+    'commerce_type_miss_mode'    => 'penalize', // penalize | hide | off
+    'commerce_type_miss_penalty' => 0.05,
+
     // Media type score multipliers (query-time; demotes images vs content; PDFs rank with content)
     'media_type_multipliers' => [
       'image'    => 0.2,
@@ -93,7 +99,7 @@ function fw_si_config_defaults() {
     'serp_per_page_tile'   => 6,
     // SERP bg: solid paint by default; true = transparent so theme background shows through.
     'serp_theme_bg_transparent' => false,
-    // WooCommerce Buy Now on product result cards (SERP > Layout > Ecommerce Config).
+    // WooCommerce Buy Now on product result cards (Ecommerce → WooCommerce).
     'serp_wc_buy_now_destination' => 'checkout',
 
     // Body tags (comma-separated in UI; stored as array)
@@ -133,6 +139,7 @@ function fw_si_standalone_option_defaults() {
     // Ship-config dense sync: same defaults as register_setting / runtime (see remote-setup-sync.php)
     'fw_si_multi_user_mode'       => false,
     'fw_si_intent_synonyms_raw'   => '',
+    'fw_si_wc_variant_aliases_raw' => '',
     'fw_si_include_logo_icon_placeholder_named_media' => false,
     'fw_si_include_video_closed_captions' => false,
     'fw_si_include_pdf_body'      => true,
@@ -143,6 +150,7 @@ function fw_si_standalone_option_defaults() {
     'fw_si_fast_crawl_mode'       => false,
     'fw_si_result_control_pins'    => [ 'rules' => [] ],
     'fw_si_result_control_inserts' => [ 'rows' => [] ],
+    'fw_si_search_embeds'          => [],
     // Analytics option names (match analytics-schema.php constants)
     'fw_si_analytics_enabled'         => false,
     'fw_si_analytics_retention_days'  => 90,

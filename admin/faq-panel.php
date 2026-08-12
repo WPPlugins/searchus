@@ -1,6 +1,6 @@
 <?php
 /**
- * In-admin FAQs for SearchUs – Site Search + Smart 404 Recovery (Plugin Settings → FAQs).
+ * In-admin FAQs for SearchUs – Site Search for WordPress & WooCommerce (Plugin Settings → FAQs).
  *
  * @package SearchUs_by_FunnelWon
  */
@@ -21,7 +21,7 @@ function fw_si_render_faq_tab_panel(): void {
 				<a href="#" id="fw-si-restart-settings-tour"><?php esc_html_e( 'Explanatory walkthrough', 'searchus' ); ?></a>
 			</p>
 			<p class="description">
-				<?php esc_html_e( 'Quick answers about SearchUs – Site Search + Smart 404 Recovery (SearchUs). Use the links below to jump to a topic. The walkthrough above restarts the in-admin settings tour (unlock settings first if prompted).', 'searchus' ); ?>
+				<?php esc_html_e( 'Quick answers about SearchUs – Site Search for WordPress & WooCommerce (SearchUs). Use the links below to jump to a topic. The walkthrough above restarts the in-admin settings tour (unlock settings first if prompted).', 'searchus' ); ?>
 			</p>
 
 			<nav class="fw-si-faq-toc" aria-label="<?php esc_attr_e( 'FAQ topics', 'searchus' ); ?>">
@@ -51,7 +51,8 @@ function fw_si_render_faq_tab_panel(): void {
 				<p><?php esc_html_e( 'Under Search Experience (SERP), you choose whether visitors use WordPress’s default search or SearchUs. If you use SearchUs, you can choose how results are presented — for example your theme’s search template or SearchUs’s results experience.', 'searchus' ); ?></p>
 				<p><?php esc_html_e( 'After your license is activated, SearchUs visitor search uses the API. Until your first full reindex has finished successfully, search may show no matches—this is expected. Run a full reindex from the plugin settings. If you need WordPress’s normal search behavior until indexing completes, select “Use default WordPress results page” under SERP → Layout.', 'searchus' ); ?></p>
 				<p><?php esc_html_e( 'When the SearchUs SERP template is active, you can configure layout options such as list vs. tile view, pagination, excerpts, vertical tabs (for example All vs. media-focused views where enabled), grouping, and how many results appear per type.', 'searchus' ); ?></p>
-				<p><?php esc_html_e( 'With WooCommerce active and products indexed, SERP → Layout → Ecommerce Config controls an optional Buy Now button on simple in-stock product cards (checkout, cart, or off). Variable and grouped products use the product title link; external products can show a vendor buy link. Buy Now requires published WooCommerce Cart and/or Checkout pages. Stock and price on the button are refreshed when a results page includes those products.', 'searchus' ); ?></p>
+				<p><?php esc_html_e( 'With WooCommerce active and products indexed, Ecommerce → WooCommerce controls Buy Now destination (checkout, cart, or off). Simple in-stock products show Buy Now. Variable products show option pickers (color, size, and other attributes) so shoppers can select an in-stock variation and buy from the results. Grouped products use the product title link; external products can show a vendor buy link. Buy Now requires published WooCommerce Cart and/or Checkout pages. Stock and price refresh when a results page includes those products.', 'searchus' ); ?></p>
+				<p><?php esc_html_e( 'Under Ecommerce → WooCommerce you can also define Variant Option Aliases (same format as Intent synonyms) so search phrases like “extra extra large” or “5 bedroom” preselect the matching variation option slug on product result cards. That map does not replace Intent synonyms used for ranking.', 'searchus' ); ?></p>
 				<p><?php esc_html_e( 'If WordPress default search is selected, SearchUs still uses your index for matching in many setups, but SERP-only features (layout, pagination, grouping, and main search analytics) stay inactive until you switch to the SearchUs SERP template where those options apply.', 'searchus' ); ?></p>
 			</div>
 

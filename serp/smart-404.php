@@ -349,7 +349,10 @@ add_action( 'wp_enqueue_scripts', function (): void {
 	if ( function_exists( 'fw_si_enqueue_serp_layout_script' ) ) {
 		fw_si_enqueue_serp_layout_script();
 	}
-}, 10 );
+	if ( function_exists( 'fw_si_enqueue_serp_variable_product_script' ) ) {
+		fw_si_enqueue_serp_variable_product_script();
+	}
+}, 50 );
 
 /**
  * wp (priority 1): Same pattern as searchus — make request NOT a 404 before any plugin runs.

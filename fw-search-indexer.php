@@ -2,16 +2,16 @@
 /**
  * Copyright © 2026 SearchUs by FunnelWon.com
  *
- * Plugin Name: SearchUs – Site Search + Smart 404 Recovery
+ * Plugin Name: SearchUs – Site Search for WordPress & WooCommerce
  * Description: Intelligent indexing, intent scoring, and SERP control for WordPress.
- * Version: 1.0.4
+ * Version: 2.0.0
  * Author: FunnelWon
  * Author URI: https://searchus.funnelwon.com
  * License: GPL v2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
  * Requires at least: 5.9
  * Requires PHP: 7.4
- * Tested up to: 7.0
+ * Tested up to: 7.0.3
  * Text Domain: searchus
  * Domain Path: /languages
  */
@@ -23,7 +23,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 require_once __DIR__ . '/core/php-compat.php';
 
 /**
- * Load translations from /languages (text domain must match plugin slug: searchus).
+ * Text domain: searchus (Domain Path: /languages).
+ * Translations are loaded automatically by WordPress 4.6+ when hosted on WordPress.org
+ * (and from WP_LANG_DIR/plugins/). Do not call load_plugin_textdomain() — Plugin Check discourages it.
  */
 add_filter( 'safe_style_css', function ( $styles ) {
 	return array_merge( $styles, [ 'display', 'visibility', 'clip-path', 'transform', 'pointer-events' ] );
@@ -34,7 +36,7 @@ if ( version_compare( PHP_VERSION, '7.4', '<' ) ) {
 		/* translators: %s: Current PHP version as reported by the server. */
 		$requires_php = __( 'requires PHP 7.4 or higher. Your server is running PHP %s.', 'searchus' );
 		$php_version_notice = sprintf( $requires_php, PHP_VERSION );
-		echo '<div class="notice notice-error"><p><strong>' . esc_html__( 'SearchUs – Site Search + Smart 404 Recovery', 'searchus' ) . '</strong> ' . esc_html( $php_version_notice ) . '</p></div>';
+		echo '<div class="notice notice-error"><p><strong>' . esc_html__( 'SearchUs – Site Search for WordPress & WooCommerce', 'searchus' ) . '</strong> ' . esc_html( $php_version_notice ) . '</p></div>';
 	} );
 	return;
 }
@@ -126,8 +128,8 @@ add_action( 'init', function () {
    CONSTANTS
 ========================================================= */
 
-define( 'FW_SI_VERSION', '1.0.4' );
-define( 'FW_SI_PATCH', 5 );
+define( 'FW_SI_VERSION', '2.0.0' );
+define( 'FW_SI_PATCH', 6 );
 define( 'FW_SI_PLUGIN_DIR', __DIR__ );
 /** Send cap + this many extra candidates to API; server keeps first cap with tokens (matches FunnelWon API FW_SI_INDEX_OVERSEND default 1000). */
 if ( ! defined( 'FW_SI_INDEX_OVERSEND' ) ) {
@@ -206,6 +208,7 @@ require_once FW_SI_PLUGIN_DIR . '/admin/settings-sanitize.php';
 require_once FW_SI_PLUGIN_DIR . '/admin/settings-register.php';
 require_once FW_SI_PLUGIN_DIR . '/admin/faq-panel.php';
 require_once FW_SI_PLUGIN_DIR . '/admin/settings-page.php';
+require_once FW_SI_PLUGIN_DIR . '/admin/ai-assist.php';
 require_once FW_SI_PLUGIN_DIR . '/admin/setup-wizard.php';
 
 /* =========================================================
@@ -422,7 +425,11 @@ add_action( 'admin_enqueue_scripts', function ( $hook ) {
       'i18nConfirmResetFinal'        => __( 'Final confirmation: this will overwrite your current settings. Continue?', 'searchus' ),
       'i18nFailedResetSettings'      => __( 'Failed to reset settings.', 'searchus' ),
       'i18nConfirmReplaceSynonyms'   => __( 'Replace all existing synonyms?', 'searchus' ),
+      'i18nConfirmReplaceVariantAliases' => __( 'Replace all existing variant option aliases?', 'searchus' ),
       'i18nConfirmReplaceExclusions' => __( 'Replace all existing crawl exclusion rules?', 'searchus' ),
+      'i18nSuggestWorking'           => __( 'Suggesting…', 'searchus' ),
+      'i18nSuggestFailed'            => __( 'Suggest failed. Try again.', 'searchus' ),
+      'i18nSuggestLocked'            => __( 'Unlock settings to use Suggest.', 'searchus' ),
       'i18nConfirmReindexPaid'       => __( "Rebuild the search index now?\n\n• During reindex, the site search will use the current index.", 'searchus' ),
       'i18nLockedCrawling'           => __( 'Settings are locked. Unlock settings to change crawling.', 'searchus' ),
       'i18nEnabling'                 => __( 'Enabling...', 'searchus' ),
@@ -796,6 +803,9 @@ require_once FW_SI_PLUGIN_DIR . '/indexing/hero-extractor.php';
    MAINTENANCE
 ========================================================= */
 
+require_once FW_SI_PLUGIN_DIR . '/serp/wc-variant-aliases.php';
+require_once FW_SI_PLUGIN_DIR . '/serp/query-price-constraints.php';
+require_once FW_SI_PLUGIN_DIR . '/serp/product-facets.php';
 require_once FW_SI_PLUGIN_DIR . '/serp/wc-product-cta.php';
 require_once FW_SI_PLUGIN_DIR . '/maintenance/reindex.php';
 require_once FW_SI_PLUGIN_DIR . '/maintenance/scheduled-reindex.php';
@@ -829,6 +839,7 @@ require_once FW_SI_PLUGIN_DIR . '/serp/result-grouping.php';
 require_once FW_SI_PLUGIN_DIR . '/serp/query-engine.php';
 require_once FW_SI_PLUGIN_DIR . '/serp/spell-suggestion.php';
 require_once FW_SI_PLUGIN_DIR . '/serp/search-results.php';
+require_once FW_SI_PLUGIN_DIR . '/serp/search-embeds.php';
 require_once FW_SI_PLUGIN_DIR . '/serp/result-control-merge.php';
 require_once FW_SI_PLUGIN_DIR . '/serp/serp-content-block.php';
 // Load Search page (redirect ?s= to /search/, template) only if file exists — avoids fatal if file is missing.
@@ -838,6 +849,7 @@ if ( file_exists( FW_SI_PLUGIN_DIR . '/serp/search-page.php' ) ) {
 require_once FW_SI_PLUGIN_DIR . '/serp/search-integration.php';
 require_once FW_SI_PLUGIN_DIR . '/serp/smart-404.php';
 require_once FW_SI_PLUGIN_DIR . '/admin/result-control-admin.php';
+require_once FW_SI_PLUGIN_DIR . '/admin/search-embeds-admin.php';
 
 /* =========================================================
    API INDEX PUSH (always load so reindex/crawl can push to the search service)

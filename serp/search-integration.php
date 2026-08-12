@@ -198,6 +198,23 @@ function fw_si_enqueue_serp_layout_script(): void {
 }
 
 /**
+ * Variable product color/size pickers + variation Buy Now on SERP cards.
+ */
+function fw_si_enqueue_serp_variable_product_script(): void {
+  $path = FW_SI_PLUGIN_DIR . '/serp/js/fw-si-serp-variable-product.js';
+  if ( ! file_exists( $path ) ) {
+    return;
+  }
+  wp_enqueue_script(
+    'fw-si-serp-variable-product',
+    plugin_dir_url( __FILE__ ) . 'js/fw-si-serp-variable-product.js',
+    [],
+    filemtime( $path ),
+    true
+  );
+}
+
+/**
  * SERP front-end stylesheet when FunnelWon results are active.
  */
 add_action( 'wp_enqueue_scripts', function () {
@@ -253,7 +270,20 @@ add_action( 'wp_enqueue_scripts', function () {
   }
 
   fw_si_enqueue_serp_layout_script();
-}, 10 );
+  if ( function_exists( 'fw_si_enqueue_serp_variable_product_script' ) ) {
+    fw_si_enqueue_serp_variable_product_script();
+  }
+  $facets_js = FW_SI_PLUGIN_DIR . '/serp/js/fw-si-product-facets.js';
+  if ( file_exists( $facets_js ) ) {
+    wp_enqueue_script(
+      'fw-si-product-facets',
+      plugin_dir_url( __FILE__ ) . 'js/fw-si-product-facets.js',
+      [],
+      filemtime( $facets_js ),
+      true
+    );
+  }
+}, 50 );
 
 /**
  * Analytics result-click tracking: enqueue wherever the FunnelWon SERP block runs (not only core is_search()).

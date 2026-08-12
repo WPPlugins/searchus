@@ -643,6 +643,19 @@ add_action( 'wp_enqueue_scripts', function (): void {
 	if ( function_exists( 'fw_si_enqueue_serp_layout_script' ) ) {
 		fw_si_enqueue_serp_layout_script();
 	}
+	if ( function_exists( 'fw_si_enqueue_serp_variable_product_script' ) ) {
+		fw_si_enqueue_serp_variable_product_script();
+	}
+	$facets_js = FW_SI_PLUGIN_DIR . '/serp/js/fw-si-product-facets.js';
+	if ( file_exists( $facets_js ) ) {
+		wp_enqueue_script(
+			'fw-si-product-facets',
+			plugin_dir_url( __FILE__ ) . 'js/fw-si-product-facets.js',
+			array(),
+			filemtime( $facets_js ),
+			true
+		);
+	}
 	// Override document title when theme/plugins (e.g. Rank Math) set "Page Not Found" on SERP.
 	// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Public search query ?s=; read-only for inline script title.
 	$s = isset( $_GET['s'] ) ? sanitize_text_field( wp_unslash( $_GET['s'] ) ) : '';
@@ -662,7 +675,7 @@ add_action( 'wp_enqueue_scripts', function (): void {
 			'after'
 		);
 	}
-}, 10 );
+}, 50 );
 
 /* =========================================================
    ADMIN: Warn about FW-Search page (no hard block — WP.org compliant)
