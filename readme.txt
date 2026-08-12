@@ -3,7 +3,7 @@ Contributors: funnelwon
 Tags: site search, wordpress search, woocommerce search, internal search, product search
 Requires at least: 5.9
 Tested up to: 7.0.3
-Stable tag: 2.0.0
+Stable tag: 2.0.1
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -233,6 +233,9 @@ When reporting issues, include WordPress version, PHP version, active theme, and
 
 == Changelog ==
 
+= 2.0.1 =
+* Admin sidebar menu label shortened to “SearchUs” (full plugin name unchanged on the Plugins screen and WordPress.org).
+
 = 2.0.0 =
 * Search Embeds (SERP → Search Embeds): create named shortcodes that limit search to pages, posts, products (optional WooCommerce categories), and/or media types that match your crawl settings (Images, PDFs, Documents, videos, audio, embeds). Custom name, shortcode ID, placeholder, and button label; paste into pages, posts, or builders via [searchus_search scope="your-id"].
 * Scoped results page: embeds send visitors to SearchUs results with clear “search is limited to…” context and matching tabs/filters for that scope (products-only, media-only, etc.).
@@ -262,6 +265,9 @@ When reporting issues, include WordPress version, PHP version, active theme, and
 * WordPress.org compliance: all plugin settings available on every plan; plan limits (indexed URLs, monthly queries, reindex allowance, attribution) enforced by the SearchUs API only. Readme and External services documentation updated accordingly.
 
 == Upgrade Notice ==
+
+= 2.0.1 =
+Shortens the WordPress admin sidebar menu to “SearchUs.”
 
 = 2.0.0 =
 Major ecommerce and embed release: Search Embeds shortcodes, product filter drawer, natural-language price filters, variation pickers & option aliases.
