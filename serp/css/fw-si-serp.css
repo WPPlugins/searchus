@@ -14,14 +14,17 @@
   --fw-si-serp-control-bg: var(--fw-si-serp-surface, #ffffff);
   --fw-si-serp-control-fg: var(--fw-si-serp-primary, #202124);
   --fw-si-serp-control-font: 12px;
+  /* Tile min track: fluid below 225px so 2-col grids never force horizontal scroll. */
+  --fw-si-serp-tile-min: min(100%, 225px);
   /* Chevron for native selects (neutral ink that works on light surfaces). */
   --fw-si-serp-select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M2.5 4.25L6 7.75L9.5 4.25' stroke='%235f6368' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 
   width: 100%;
-  max-width: none;
+  max-width: 100%;
   margin: 0;
   padding: 1em 0 0;
   box-sizing: border-box;
+  overflow-x: clip;
   /* Default solid white; --fw-si-serp-bg may be a hex or transparent (match theme). */
   background-color: var(--fw-si-serp-bg, #ffffff);
   /* Stable metrics across Botiga / FSE / classic themes. */
@@ -40,9 +43,11 @@
 
 .fw-si-serp-inner {
   max-width: 800px;
+  width: 100%;
   margin: 0 auto;
   padding: 1em 1em 40px;
   box-sizing: border-box;
+  min-width: 0;
 }
 
 /* ---------- Form-control isolation (theme leak shield) ---------- */
@@ -1194,13 +1199,16 @@ a.fw-si-serp-result-favicon-link {
 }
 
 
-/* Grid layout (generic) — match images-grid cleaner style */
+/* Grid layout (generic) — match images-grid cleaner style.
+   minmax(min(100%, 225px), 1fr) keeps tracks fluid so narrow theme columns never overflow. */
 .fw-si-serp-results--grid {
   display: grid !important;
-  grid-template-columns: repeat(auto-fill, 225px) !important;
+  grid-template-columns: repeat(auto-fill, minmax(var(--fw-si-serp-tile-min), 1fr)) !important;
   gap: 24px !important;
   justify-content: space-between;
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .fw-si-serp-results--grid .fw-si-serp-result {
@@ -1222,7 +1230,7 @@ a.fw-si-serp-result-favicon-link {
   margin: 0;
   width: 100%;
   aspect-ratio: 1;
-  min-height: 225px;
+  min-height: 0;
   overflow: hidden;
   background: var(--fw-si-serp-btn-muted, #f3f5f8);
   flex-shrink: 0;
@@ -1302,10 +1310,12 @@ a.fw-si-serp-result-favicon-link {
 /* Shopping tab — same card tile language as images/video grids (not a bare 3-col list). */
 .fw-si-serp-results--shopping-grid {
   display: grid !important;
-  grid-template-columns: repeat(auto-fill, 225px) !important;
+  grid-template-columns: repeat(auto-fill, minmax(var(--fw-si-serp-tile-min), 1fr)) !important;
   gap: 24px !important;
   justify-content: space-between;
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .fw-si-serp-results--shopping-grid .fw-si-serp-result {
@@ -1330,7 +1340,7 @@ a.fw-si-serp-result-favicon-link {
   margin: 0;
   width: 100%;
   aspect-ratio: 1;
-  min-height: 225px;
+  min-height: 0;
   overflow: hidden;
   background: var(--fw-si-serp-btn-muted, #f3f5f8);
   flex-shrink: 0;
@@ -1543,38 +1553,46 @@ a.fw-si-serp-result-favicon-link {
 /* Images tab — grid: articles are direct children of .fw-si-serp-results (page template markup). */
 .fw-si-serp-results.fw-si-serp-results--images-grid {
   display: grid !important;
-  grid-template-columns: repeat(auto-fill, 225px) !important;
+  grid-template-columns: repeat(auto-fill, minmax(var(--fw-si-serp-tile-min), 1fr)) !important;
   gap: 24px !important;
   justify-content: space-between;
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .search .fw-si-serp-results.fw-si-serp-results--images-grid {
   display: grid !important;
-  grid-template-columns: repeat(auto-fill, 225px) !important;
+  grid-template-columns: repeat(auto-fill, minmax(var(--fw-si-serp-tile-min), 1fr)) !important;
   gap: 24px !important;
   justify-content: space-between;
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
 }
 
 /* Legacy: if .fw-si-serp-content ever wraps images (e.g. other template), same grid. */
 .fw-si-serp-results--images-grid .fw-si-serp-content {
   display: grid !important;
-  grid-template-columns: repeat(auto-fill, 225px) !important;
+  grid-template-columns: repeat(auto-fill, minmax(var(--fw-si-serp-tile-min), 1fr)) !important;
   gap: 24px !important;
   justify-content: space-between;
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .search .fw-si-serp-results--images-grid .fw-si-serp-content {
   display: grid !important;
-  grid-template-columns: repeat(auto-fill, 225px) !important;
+  grid-template-columns: repeat(auto-fill, minmax(var(--fw-si-serp-tile-min), 1fr)) !important;
   gap: 24px !important;
   justify-content: space-between;
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
 }
 
-/* Narrow/tablet: when cards drop to 2 columns, keep gap capped and centered. */
+/* Narrow/tablet: keep 2 fluid columns that always fit the theme content width. */
 @media (max-width: 760px) {
   .fw-si-serp-results--grid,
   .fw-si-serp-results--shopping-grid,
@@ -1582,9 +1600,38 @@ a.fw-si-serp-result-favicon-link {
   .search .fw-si-serp-results.fw-si-serp-results--images-grid,
   .fw-si-serp-results--images-grid .fw-si-serp-content,
   .search .fw-si-serp-results--images-grid .fw-si-serp-content {
-    grid-template-columns: repeat(2, 225px) !important;
-    justify-content: center !important;
-    gap: 20px !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    justify-content: stretch !important;
+    gap: 12px !important;
+  }
+
+  .fw-si-serp-results--grid .fw-si-serp-result-thumb,
+  .fw-si-serp-results--shopping-grid .fw-si-serp-result-thumb,
+  .fw-si-serp-results--images-grid .fw-si-serp-result-thumb {
+    width: 100%;
+    height: auto;
+    min-height: 0;
+    aspect-ratio: 1;
+  }
+
+  .fw-si-serp-results--grid .fw-si-serp-result-body,
+  .fw-si-serp-results--shopping-grid .fw-si-serp-result-body,
+  .fw-si-serp-results--images-grid .fw-si-serp-result-body {
+    padding: 0.55em;
+  }
+
+  .fw-si-serp-results--grid .fw-si-serp-result-title,
+  .fw-si-serp-results--shopping-grid .fw-si-serp-result-title,
+  .fw-si-serp-results--images-grid .fw-si-serp-result-title {
+    font-size: 0.85em;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  .fw-si-serp-results--shopping-grid .fw-si-serp-product-actions,
+  .fw-si-serp-results--shopping-grid .fw-si-serp-var-select,
+  .fw-si-serp-results--shopping-grid .fw-si-serp-product-btn {
+    max-width: 100%;
   }
 }
 
@@ -1605,14 +1652,15 @@ a.fw-si-serp-result-favicon-link {
   max-width: 100%;
 }
 
-/* Fixed 225×225 cell; full image visible (contain), letterboxing when not square */
+/* Fluid square thumb — fills the grid track (not a fixed 225px box that overflows phones). */
 .fw-si-serp-results--images-grid .fw-si-serp-result-thumb {
   display: flex;
   align-items: center;
   justify-content: center;
   margin: 0;
-  width: 225px;
-  height: 225px;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
   overflow: hidden;
   background: var(--fw-si-serp-btn-muted, #f3f5f8);
   flex-shrink: 0;
