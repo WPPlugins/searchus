@@ -1,6 +1,6 @@
 <?php
 /**
- * In-admin FAQs for SearchUs – Site Search and WooCommerce (Plugin Settings → FAQs).
+ * In-admin FAQs for SearchUs – Site Search for WordPress and WooCommerce (Plugin Settings → FAQs).
  *
  * @package SearchUs_by_FunnelWon
  */
@@ -21,7 +21,7 @@ function fw_si_render_faq_tab_panel(): void {
 				<a href="#" id="fw-si-restart-settings-tour"><?php esc_html_e( 'Explanatory walkthrough', 'searchus' ); ?></a>
 			</p>
 			<p class="description">
-				<?php esc_html_e( 'Quick answers about SearchUs – Site Search and WooCommerce (SearchUs). Use the links below to jump to a topic. The walkthrough above restarts the in-admin settings tour (unlock settings first if prompted).', 'searchus' ); ?>
+				<?php esc_html_e( 'Quick answers about SearchUs – Site Search for WordPress and WooCommerce (SearchUs). Use the links below to jump to a topic. The walkthrough above restarts the in-admin settings tour (unlock settings first if prompted).', 'searchus' ); ?>
 			</p>
 
 			<nav class="fw-si-faq-toc" aria-label="<?php esc_attr_e( 'FAQ topics', 'searchus' ); ?>">

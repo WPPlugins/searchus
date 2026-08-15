@@ -2,14 +2,14 @@
 # This file is distributed under the GPL v2 or later.
 msgid ""
 msgstr ""
-"Project-Id-Version: SearchUs – Site Search and WooCommerce 2.0.5\n"
+"Project-Id-Version: SearchUs – Site Search for WordPress and WooCommerce 2.0.6\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/searchus\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-08-15T04:56:05+00:00\n"
+"POT-Creation-Date: 2026-08-15T05:00:39+00:00\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "X-Generator: WP-CLI 2.10.0\n"
 "X-Domain: searchus\n"
@@ -19,7 +19,7 @@ msgstr ""
 #: admin/admin-menu.php:12
 #: admin/settings-page.php:36
 #: fw-search-indexer.php:39
-msgid "SearchUs – Site Search and WooCommerce"
+msgid "SearchUs – Site Search for WordPress and WooCommerce"
 msgstr ""
 
 #. Description of the plugin
@@ -118,7 +118,7 @@ msgid "Explanatory walkthrough"
 msgstr ""
 
 #: admin/faq-panel.php:24
-msgid "Quick answers about SearchUs – Site Search and WooCommerce (SearchUs). Use the links below to jump to a topic. The walkthrough above restarts the in-admin settings tour (unlock settings first if prompted)."
+msgid "Quick answers about SearchUs – Site Search for WordPress and WooCommerce (SearchUs). Use the links below to jump to a topic. The walkthrough above restarts the in-admin settings tour (unlock settings first if prompted)."
 msgstr ""
 
 #: admin/faq-panel.php:27
@@ -920,7 +920,7 @@ msgstr ""
 
 #. translators: %s: Display name of the user who holds the edit lock.
 #: admin/settings-page.php:246
-msgid "%s is currently editing SearchUs – Site Search and WooCommerce settings. You can view configuration, but editing is temporarily disabled."
+msgid "%s is currently editing SearchUs – Site Search for WordPress and WooCommerce settings. You can view configuration, but editing is temporarily disabled."
 msgstr ""
 
 #: admin/settings-page.php:253
@@ -2268,7 +2268,7 @@ msgid "What this does:"
 msgstr ""
 
 #: admin/settings-page.php:4600
-msgid "Restores all SearchUs – Site Search and WooCommerce settings to their factory defaults."
+msgid "Restores all SearchUs – Site Search for WordPress and WooCommerce settings to their factory defaults."
 msgstr ""
 
 #: admin/settings-page.php:4601
