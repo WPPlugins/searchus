@@ -1996,7 +1996,14 @@ add_action( 'wp_ajax_fw_si_discover_sitemap', function () {
 /**
  * Build the completion message from API-authoritative index classifications.
  *
- * @return array{message:string,api_url_count:int,index_capped_count:int}
+ * @return array{
+ *   message:string,
+ *   message_html:string,
+ *   capped:bool,
+ *   api_url_count:int,
+ *   index_capped_count:int,
+ *   upgrade_url:string
+ * }
  */
 function fw_si_reindex_completion_summary(): array {
   $stored = function_exists( 'fw_si_get_indexed_url_count' )
@@ -2005,24 +2012,48 @@ function fw_si_reindex_completion_summary(): array {
   $capped = function_exists( 'fw_si_get_last_api_index_capped_count' )
     ? fw_si_get_last_api_index_capped_count()
     : 0;
+  $sub_url = function_exists( 'fw_si_get_manage_subscription_url' )
+    ? fw_si_get_manage_subscription_url()
+    : 'https://searchus.funnelwon.com/account';
 
   if ( $capped <= 0 ) {
     return array(
       'message'            => __( 'Reindex completed', 'searchus' ),
+      'message_html'       => '',
+      'capped'             => false,
       'api_url_count'      => max( 0, $stored ),
       'index_capped_count' => 0,
+      'upgrade_url'        => $sub_url,
     );
   }
 
+  $message = sprintf(
+    /* translators: 1: URLs stored by SearchUs, 2: eligible URLs not stored because the API plan cap was reached. */
+    __( 'Reindex completed. SearchUs stored %1$s URLs. %2$s additional eligible URLs were not stored because your plan’s index limit was reached. To prioritize what is indexed, review Crawl > Inclusion, or manage your plan.', 'searchus' ),
+    number_format_i18n( $stored ),
+    number_format_i18n( $capped )
+  );
+
+  $message_html  = '<p>' . esc_html( $message ) . '</p>';
+  $message_html .= '<p class="fw-si-index-limit-upgrade-row">';
+  $message_html .= sprintf(
+    '<a href="#crawl-settings" class="button fw-si-open-crawl-settings">%s</a> ',
+    esc_html__( 'Review Crawl Inclusion', 'searchus' )
+  );
+  $message_html .= sprintf(
+    '<a href="%s" target="_blank" rel="noopener noreferrer" class="button button-primary">%s</a>',
+    esc_url( $sub_url ),
+    esc_html__( 'Upgrade Subscription', 'searchus' )
+  );
+  $message_html .= '</p>';
+
   return array(
-    'message' => sprintf(
-      /* translators: 1: URLs stored by SearchUs, 2: eligible URLs not stored because the API plan cap was reached. */
-      __( 'Reindex completed. SearchUs stored %1$s URLs. %2$s additional eligible URLs were not stored because your plan’s index limit was reached. To prioritize what is indexed, review Crawl > Inclusion, or manage your plan.', 'searchus' ),
-      number_format_i18n( $stored ),
-      number_format_i18n( $capped )
-    ),
+    'message'            => $message,
+    'message_html'       => $message_html,
+    'capped'             => true,
     'api_url_count'      => max( 0, $stored ),
     'index_capped_count' => max( 0, $capped ),
+    'upgrade_url'        => $sub_url,
   );
 }
 

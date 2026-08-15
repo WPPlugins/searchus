@@ -489,14 +489,7 @@ function fwSiPollReindexJob(jobId, btn) {
       var status = (res.data && res.data.status) ? res.data.status : '';
 
       if (status === 'completed') {
-        // Warm query cache silently, then reload (no alert popup).
-        if (typeof fwSiRunPrecacheRequest === 'function') {
-          fwSiRunPrecacheRequest({ reload: false, showMessage: false })
-            .catch(function () { return null; })
-            .then(function () { window.location.reload(); });
-        } else {
-          window.location.reload();
-        }
+        fwSiFinishReindexSuccess(res.data || {});
         return;
       }
 
@@ -604,11 +597,14 @@ function fwSiHidePlanLimitDialog() {
   }
 }
 
-function fwSiShowPlanLimitDialog(messageHtml, plainFallback) {
+function fwSiShowPlanLimitDialog(messageHtml, plainFallback, onClose) {
   fwSiHidePlanLimitDialog();
   var adminWrap = document.querySelector('.fw-si-admin');
   if (!adminWrap) {
     alert(plainFallback || '');
+    if (typeof onClose === 'function') {
+      onClose();
+    }
     return;
   }
 
@@ -631,6 +627,9 @@ function fwSiShowPlanLimitDialog(messageHtml, plainFallback) {
   okBtn.textContent = (fwSiData && fwSiData.i18nOk) ? fwSiData.i18nOk : 'OK';
   okBtn.addEventListener('click', function () {
     fwSiHidePlanLimitDialog();
+    if (typeof onClose === 'function') {
+      onClose();
+    }
   });
 
   modal.appendChild(text);
@@ -638,6 +637,37 @@ function fwSiShowPlanLimitDialog(messageHtml, plainFallback) {
   overlay.appendChild(modal);
   adminWrap.appendChild(overlay);
   okBtn.focus();
+}
+
+function fwSiFinishReindexSuccess(resData) {
+  var finish = function () {
+    if (typeof fwSiRunPrecacheRequest === 'function') {
+      fwSiRunPrecacheRequest({ reload: false, showMessage: false })
+        .catch(function () { return null; })
+        .then(function () { window.location.reload(); });
+    } else {
+      window.location.reload();
+    }
+  };
+
+  var capped = !!(resData && (resData.capped || (resData.index_capped_count > 0)));
+  var html = (resData && resData.message_html) ? resData.message_html : '';
+  if (capped && html) {
+    fwSiHideReindexBanner();
+    fwSiHideReindexOverlay();
+    fwSiSetReindexFaviconSpinning(false);
+    fwSiShowPlanLimitDialog(html, (resData && resData.message) || '', finish);
+    return;
+  }
+  if (capped && resData && resData.message) {
+    fwSiHideReindexBanner();
+    fwSiHideReindexOverlay();
+    fwSiSetReindexFaviconSpinning(false);
+    alert(resData.message);
+    finish();
+    return;
+  }
+  finish();
 }
 
 // =========================================================
@@ -2525,14 +2555,7 @@ document.addEventListener('click', function (e) {
     return;
   }
 
-  // Warm cache silently after sync reindex; no popup (manual Pre-Cache still alerts).
-  if (typeof fwSiRunPrecacheRequest === 'function') {
-    fwSiRunPrecacheRequest({ reload: false, showMessage: false })
-      .catch(function () { return null; })
-      .then(function () { window.location.reload(); });
-  } else {
-    window.location.reload();
-  }
+  fwSiFinishReindexSuccess(res.data || {});
     })
       .catch(function () {
     clearTimeout(overlayTimer);
