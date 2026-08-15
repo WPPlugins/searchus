@@ -1,9 +1,9 @@
-=== SearchUs – Site Search for WordPress & WooCommerce ===
+=== SearchUs – Site Search and WooCommerce ===
 Contributors: funnelwon
 Tags: site search, wordpress search, woocommerce search, internal search, product search
 Requires at least: 5.9
 Tested up to: 7.0
-Stable tag: 2.0.4
+Stable tag: 2.0.5
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -141,7 +141,7 @@ The plugin bundles **Driver.js** (https://github.com/kamranahmedse/driver.js) un
 
 1. Upload the plugin folder to `/wp-content/plugins/` (for example `searchus/`) or install via Plugins → Add New.
 2. Activate the plugin. Complete **free or paid license activation** in SearchUs settings (register or paste an API key). The plugin creates a Search page; **after activation**, search and indexing use the SearchUs API as described in Privacy and External services. Until activation, visitor `?s=` search stays on WordPress’s built-in search.
-3. In the WordPress admin sidebar, open **SearchUs – Site Search for WordPress & WooCommerce** to lock settings, run a full reindex, and configure SERP, ranking, and Smart 404.
+3. In the WordPress admin sidebar, open **SearchUs – Site Search and WooCommerce** to lock settings, run a full reindex, and configure SERP, ranking, and Smart 404.
 4. Run "Full site reindex" at least once so the index is built. After that, optional auto-crawl can keep it updated.
 
 **Before the first successful reindex:** With license activation complete and SearchUs handling visitor search (the default), searches are sent to the SearchUs API. If nothing has been indexed yet, visitors often see **no results**—the plugin does **not** switch back to WordPress’s built-in search in that mode. Run a full reindex as soon as setup allows. If you need core WordPress search until indexing finishes, choose **Use default WordPress results page** under SERP → Layout in settings.
@@ -233,6 +233,10 @@ When reporting issues, include WordPress version, PHP version, active theme, and
 
 == Changelog ==
 
+= 2.0.5 =
+* Use a WordPress.org trademark-compliant plugin name: “SearchUs – Site Search and WooCommerce” (no “WordPress” in the name; “and WooCommerce” is the allowed commerce qualifier without sounding WooCommerce-only).
+* Verify the Settings API nonce and sanitize the Search Embeds empty-list flag before processing form data.
+
 = 2.0.4 =
 * Show the API plan-cap reindex summary dialog before reload, with Crawl Inclusion and upgrade actions.
 
@@ -275,6 +279,9 @@ When reporting issues, include WordPress version, PHP version, active theme, and
 * WordPress.org compliance: all plugin settings available on every plan; plan limits (indexed URLs, monthly queries, reindex allowance, attribution) enforced by the SearchUs API only. Readme and External services documentation updated accordingly.
 
 == Upgrade Notice ==
+
+= 2.0.5 =
+Resolves WordPress.org Plugin Check warnings: trademark-compliant open name, Settings API nonce check, and sanitized Search Embeds input.
 
 = 2.0.4 =
 Shows the plan-cap reindex summary with Crawl Inclusion guidance before the admin page reloads.

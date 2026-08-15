@@ -2,9 +2,9 @@
 /**
  * Copyright © 2026 SearchUs by FunnelWon.com
  *
- * Plugin Name: SearchUs – Site Search for WordPress & WooCommerce
+ * Plugin Name: SearchUs – Site Search and WooCommerce
  * Description: Intelligent indexing, intent scoring, and SERP control for WordPress.
- * Version: 2.0.4
+ * Version: 2.0.5
  * Author: FunnelWon
  * Author URI: https://searchus.funnelwon.com
  * License: GPL v2 or later
@@ -36,7 +36,7 @@ if ( version_compare( PHP_VERSION, '7.4', '<' ) ) {
 		/* translators: %s: Current PHP version as reported by the server. */
 		$requires_php = __( 'requires PHP 7.4 or higher. Your server is running PHP %s.', 'searchus' );
 		$php_version_notice = sprintf( $requires_php, PHP_VERSION );
-		echo '<div class="notice notice-error"><p><strong>' . esc_html__( 'SearchUs – Site Search for WordPress & WooCommerce', 'searchus' ) . '</strong> ' . esc_html( $php_version_notice ) . '</p></div>';
+		echo '<div class="notice notice-error"><p><strong>' . esc_html__( 'SearchUs – Site Search and WooCommerce', 'searchus' ) . '</strong> ' . esc_html( $php_version_notice ) . '</p></div>';
 	} );
 	return;
 }
@@ -128,8 +128,8 @@ add_action( 'init', function () {
    CONSTANTS
 ========================================================= */
 
-define( 'FW_SI_VERSION', '2.0.4' );
-define( 'FW_SI_PATCH', 10 );
+define( 'FW_SI_VERSION', '2.0.5' );
+define( 'FW_SI_PATCH', 11 );
 define( 'FW_SI_PLUGIN_DIR', __DIR__ );
 /** Send cap + this many extra candidates to API; server keeps first cap with tokens (matches FunnelWon API FW_SI_INDEX_OVERSEND default 1000). */
 if ( ! defined( 'FW_SI_INDEX_OVERSEND' ) ) {

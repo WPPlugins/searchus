@@ -9,7 +9,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 add_action( 'admin_menu', function () {
   add_menu_page(
-    __( 'SearchUs – Site Search for WordPress & WooCommerce', 'searchus' ),
+    __( 'SearchUs – Site Search and WooCommerce', 'searchus' ),
     __( 'SearchUs', 'searchus' ),
     'manage_options',
     'searchus',

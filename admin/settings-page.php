@@ -33,7 +33,7 @@ function fw_si_render_admin_title_brand() {
 		printf(
 			'<img src="%1$s" alt="%2$s" class="fw-si-plugin-title-logo" />',
 			esc_url( $url ),
-			esc_attr__( 'SearchUs – Site Search for WordPress & WooCommerce', 'searchus' )
+			esc_attr__( 'SearchUs – Site Search and WooCommerce', 'searchus' )
 		);
 	} else {
 		echo '<span class="fw-si-plugin-title-fallback">' . esc_html__( 'SearchUs', 'searchus' ) . '</span>';
@@ -243,7 +243,7 @@ if ( $multi_user_mode && $edit_session && ! $is_active_editor ) {
       <?php
       echo esc_html( sprintf(
         /* translators: %s: Display name of the user who holds the edit lock. */
-        __( '%s is currently editing SearchUs – Site Search for WordPress & WooCommerce settings. You can view configuration, but editing is temporarily disabled.', 'searchus' ),
+        __( '%s is currently editing SearchUs – Site Search and WooCommerce settings. You can view configuration, but editing is temporarily disabled.', 'searchus' ),
         $name
       ) );
       ?>
@@ -4597,7 +4597,7 @@ function fw_si_settings_page() {
 							
 							<p class="description">
 							  <strong><?php esc_html_e( 'What this does:', 'searchus' ); ?></strong><br>
-							  <?php esc_html_e( 'Restores all SearchUs – Site Search for WordPress & WooCommerce settings to their factory defaults.', 'searchus' ); ?><br>
+							  <?php esc_html_e( 'Restores all SearchUs – Site Search and WooCommerce settings to their factory defaults.', 'searchus' ); ?><br>
 							  <?php esc_html_e( 'This includes ranking weights, multipliers, crawl settings, SERP options, and all other configuration.', 'searchus' ); ?><br>
 							  <br>
 							  <strong><?php esc_html_e( 'What it does NOT affect:', 'searchus' ); ?></strong><br>

@@ -2,14 +2,14 @@
 # This file is distributed under the GPL v2 or later.
 msgid ""
 msgstr ""
-"Project-Id-Version: SearchUs – Site Search for WordPress & WooCommerce 2.0.4\n"
+"Project-Id-Version: SearchUs – Site Search and WooCommerce 2.0.5\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/searchus\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-08-15T04:02:24+00:00\n"
+"POT-Creation-Date: 2026-08-15T04:56:05+00:00\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "X-Generator: WP-CLI 2.10.0\n"
 "X-Domain: searchus\n"
@@ -19,7 +19,7 @@ msgstr ""
 #: admin/admin-menu.php:12
 #: admin/settings-page.php:36
 #: fw-search-indexer.php:39
-msgid "SearchUs – Site Search for WordPress & WooCommerce"
+msgid "SearchUs – Site Search and WooCommerce"
 msgstr ""
 
 #. Description of the plugin
@@ -118,7 +118,7 @@ msgid "Explanatory walkthrough"
 msgstr ""
 
 #: admin/faq-panel.php:24
-msgid "Quick answers about SearchUs – Site Search for WordPress & WooCommerce (SearchUs). Use the links below to jump to a topic. The walkthrough above restarts the in-admin settings tour (unlock settings first if prompted)."
+msgid "Quick answers about SearchUs – Site Search and WooCommerce (SearchUs). Use the links below to jump to a topic. The walkthrough above restarts the in-admin settings tour (unlock settings first if prompted)."
 msgstr ""
 
 #: admin/faq-panel.php:27
@@ -359,8 +359,8 @@ msgstr ""
 
 #: admin/result-control-admin.php:282
 #: admin/search-embeds-admin.php:224
-#: serp/search-embeds.php:657
-#: serp/search-embeds.php:846
+#: serp/search-embeds.php:662
+#: serp/search-embeds.php:851
 msgid "Search…"
 msgstr ""
 
@@ -415,7 +415,7 @@ msgstr ""
 #: admin/search-embeds-admin.php:142
 #: admin/settings-renderers.php:192
 #: admin/settings-renderers.php:1091
-#: serp/search-embeds.php:767
+#: serp/search-embeds.php:772
 msgid "Posts"
 msgstr ""
 
@@ -423,7 +423,7 @@ msgstr ""
 #: admin/search-embeds-admin.php:138
 #: admin/settings-renderers.php:191
 #: admin/settings-renderers.php:1090
-#: serp/search-embeds.php:764
+#: serp/search-embeds.php:769
 msgid "Pages"
 msgstr ""
 
@@ -431,7 +431,7 @@ msgstr ""
 #: admin/search-embeds-admin.php:147
 #: admin/settings-renderers.php:193
 #: admin/settings-renderers.php:1092
-#: serp/search-embeds.php:618
+#: serp/search-embeds.php:623
 msgid "Products"
 msgstr ""
 
@@ -772,8 +772,8 @@ msgid "Content to include"
 msgstr ""
 
 #: admin/search-embeds-admin.php:134
-#: serp/search-embeds.php:760
-#: serp/search-embeds.php:792
+#: serp/search-embeds.php:765
+#: serp/search-embeds.php:797
 msgid "All indexed content"
 msgstr ""
 
@@ -831,7 +831,7 @@ msgid "Button label"
 msgstr ""
 
 #: admin/search-embeds-admin.php:228
-#: serp/search-embeds.php:854
+#: serp/search-embeds.php:859
 #: serp/serp-content-block.php:1525
 #: serp/serp-content-block.php:1539
 msgid "Search"
@@ -920,7 +920,7 @@ msgstr ""
 
 #. translators: %s: Display name of the user who holds the edit lock.
 #: admin/settings-page.php:246
-msgid "%s is currently editing SearchUs – Site Search for WordPress & WooCommerce settings. You can view configuration, but editing is temporarily disabled."
+msgid "%s is currently editing SearchUs – Site Search and WooCommerce settings. You can view configuration, but editing is temporarily disabled."
 msgstr ""
 
 #: admin/settings-page.php:253
@@ -2268,7 +2268,7 @@ msgid "What this does:"
 msgstr ""
 
 #: admin/settings-page.php:4600
-msgid "Restores all SearchUs – Site Search for WordPress & WooCommerce settings to their factory defaults."
+msgid "Restores all SearchUs – Site Search and WooCommerce settings to their factory defaults."
 msgstr ""
 
 #: admin/settings-page.php:4601
@@ -4043,58 +4043,58 @@ msgstr ""
 msgid "Video embeds"
 msgstr ""
 
-#: serp/search-embeds.php:602
-#: serp/search-embeds.php:820
+#: serp/search-embeds.php:607
+#: serp/search-embeds.php:825
 msgid "Products Search"
 msgstr ""
 
-#: serp/search-embeds.php:604
+#: serp/search-embeds.php:609
 msgid "Scoped search"
 msgstr ""
 
-#: serp/search-embeds.php:615
+#: serp/search-embeds.php:620
 msgid "All content"
 msgstr ""
 
-#: serp/search-embeds.php:626
+#: serp/search-embeds.php:631
 #: serp/serp-content-block.php:1431
 msgid "Limited results"
 msgstr ""
 
-#: serp/search-embeds.php:637
+#: serp/search-embeds.php:642
 #: serp/serp-content-block.php:1434
 msgid "Search is limited to products"
 msgstr ""
 
 #. translators: %s: scope phrase e.g. Pages · Posts
-#: serp/search-embeds.php:641
+#: serp/search-embeds.php:646
 msgid "Search is limited to %s"
 msgstr ""
 
-#: serp/search-embeds.php:655
+#: serp/search-embeds.php:660
 msgid "Search products…"
 msgstr ""
 
-#: serp/search-embeds.php:772
+#: serp/search-embeds.php:777
 msgid "Products (all)"
 msgstr ""
 
 #. translators: %d: number of product categories.
-#: serp/search-embeds.php:775
+#: serp/search-embeds.php:780
 msgid "Products (%d category)"
 msgid_plural "Products (%d categories)"
 msgstr[0] ""
 msgstr[1] ""
 
-#: serp/search-embeds.php:783
+#: serp/search-embeds.php:788
 msgid "All media"
 msgstr ""
 
-#: serp/search-embeds.php:828
+#: serp/search-embeds.php:833
 msgid "Try \"red shoes size 7\", \"red hoodie 2xl\"…"
 msgstr ""
 
-#: serp/search-embeds.php:829
+#: serp/search-embeds.php:834
 msgid "Search Products"
 msgstr ""
 

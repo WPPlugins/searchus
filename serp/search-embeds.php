@@ -337,9 +337,14 @@ function fw_si_sanitize_search_embeds( $value ): string {
 	// Default: refuse accidental empty overwrite of a non-empty store.
 	if ( $out === [] && fw_si_search_embeds_count_raw( get_option( FW_SI_OPTION_SEARCH_EMBEDS, [] ) ) > 0 ) {
 		// Allow wipe only with explicit admin flag (Search Embeds → remove every row + Save posts []).
-		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Settings API already verified options.php nonce.
+		$settings_nonce = isset( $_POST['_wpnonce'] )
+			? sanitize_text_field( wp_unslash( $_POST['_wpnonce'] ) )
+			: '';
+		if ( ! wp_verify_nonce( $settings_nonce, 'fw_si_settings-options' ) ) {
+			return fw_si_search_embeds_previous_json();
+		}
 		$allow_empty = isset( $_POST['fw_si_search_embeds_allow_empty'] )
-			&& (string) wp_unslash( $_POST['fw_si_search_embeds_allow_empty'] ) === '1';
+			&& sanitize_text_field( wp_unslash( $_POST['fw_si_search_embeds_allow_empty'] ) ) === '1';
 		if ( ! $allow_empty ) {
 			return fw_si_search_embeds_previous_json();
 		}
