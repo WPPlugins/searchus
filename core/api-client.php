@@ -866,16 +866,12 @@ function fw_si_persist_last_api_index_doc_map_from_vertical_map( array $id_to_ve
 
 /**
  * After async index/reindex job completes: persist doc map + classification like synchronous POST /v1/reindex.
- * No-op unless SearchUs Dev Tools is active (same gate as admin query test).
  *
  * @param array<string, mixed> $job_result The `result` object from GET /v1/jobs/{id} when status is completed,
  *                                          or the JSON body from GET /v1/index/snapshot.
  * @param string|null          $diag_endpoint Optional label for Tools diagnostics (default: async job).
  */
 function fw_si_apply_async_index_job_result_to_plugin( array $job_result, $diag_endpoint = null ) {
-  if ( ! function_exists( 'fw_si_dev_tools_plugin_loaded' ) || ! fw_si_dev_tools_plugin_loaded() ) {
-    return;
-  }
   $snap = isset( $job_result['snapshot_document_id_vertical'] ) ? $job_result['snapshot_document_id_vertical'] : null;
   if ( is_array( $snap ) && $snap !== array() ) {
     fw_si_persist_last_api_index_doc_map_from_vertical_map( $snap );

@@ -2,14 +2,14 @@
 # This file is distributed under the GPL v2 or later.
 msgid ""
 msgstr ""
-"Project-Id-Version: SearchUs – Site Search for WordPress & WooCommerce 2.0.2\n"
+"Project-Id-Version: SearchUs – Site Search for WordPress & WooCommerce 2.0.3\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/searchus\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-08-12T03:46:59+00:00\n"
+"POT-Creation-Date: 2026-08-15T02:10:26+00:00\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "X-Generator: WP-CLI 2.10.0\n"
 "X-Domain: searchus\n"
@@ -87,16 +87,16 @@ msgid "Added %1$d phrase(s). %2$d assist(s) left this month. Review the list and
 msgstr ""
 
 #: admin/ai-assist.php:912
-#: admin/settings-page.php:1520
-#: admin/settings-page.php:1550
-#: admin/settings-page.php:1818
-#: admin/settings-page.php:2685
-#: admin/settings-page.php:2700
-#: admin/settings-page.php:2726
-#: admin/settings-page.php:2743
-#: admin/settings-page.php:2806
-#: admin/settings-page.php:2833
+#: admin/settings-page.php:1535
+#: admin/settings-page.php:1565
+#: admin/settings-page.php:1833
+#: admin/settings-page.php:2734
+#: admin/settings-page.php:2749
+#: admin/settings-page.php:2775
+#: admin/settings-page.php:2792
+#: admin/settings-page.php:2855
 #: admin/settings-page.php:2882
+#: admin/settings-page.php:2931
 msgid "Permission denied."
 msgstr ""
 
@@ -109,7 +109,7 @@ msgid "Suggest failed."
 msgstr ""
 
 #: admin/faq-panel.php:19
-#: admin/settings-page.php:4188
+#: admin/settings-page.php:4237
 msgid "FAQs"
 msgstr ""
 
@@ -157,7 +157,7 @@ msgstr ""
 
 #: admin/faq-panel.php:35
 #: admin/faq-panel.php:85
-#: admin/settings-page.php:3828
+#: admin/settings-page.php:3877
 #: analytics/analytics-ui.php:713
 msgid "Analytics"
 msgstr ""
@@ -339,7 +339,7 @@ msgid "Search is not available."
 msgstr ""
 
 #: admin/result-control-admin.php:267
-#: admin/settings-page.php:3842
+#: admin/settings-page.php:3891
 msgid "Reordering"
 msgstr ""
 
@@ -407,7 +407,7 @@ msgid "Remove"
 msgstr ""
 
 #: admin/result-control-admin.php:342
-#: admin/settings-page.php:3843
+#: admin/settings-page.php:3892
 msgid "Injections"
 msgstr ""
 
@@ -716,7 +716,7 @@ msgid "Not available"
 msgstr ""
 
 #: admin/search-embeds-admin.php:90
-#: admin/settings-page.php:3844
+#: admin/settings-page.php:3893
 msgid "Search Embeds"
 msgstr ""
 
@@ -855,7 +855,7 @@ msgid "Add embeds to the list, then click “Save Changes” (floating button) t
 msgstr ""
 
 #: admin/search-embeds-admin.php:256
-#: admin/settings-page.php:4488
+#: admin/settings-page.php:4537
 #: fw-search-indexer.php:396
 msgid "Delete"
 msgstr ""
@@ -1024,183 +1024,196 @@ msgstr ""
 msgid "Index limit reached (%s URLs stored)."
 msgstr ""
 
-#: admin/settings-page.php:1159
+#. translators: %s: eligible URLs not stored because the API plan cap was reached.
+#: admin/settings-page.php:1160
+msgid "%s additional eligible URLs were not stored. Use Crawl > Inclusion to prioritize content and media within your plan limit."
+msgstr ""
+
+#: admin/settings-page.php:1169
+msgid "Review Crawl Inclusion"
+msgstr ""
+
+#: admin/settings-page.php:1174
 msgid "Upgrade Subscription"
 msgstr ""
 
 #. translators: %s: Number of URLs excluded by content rules.
-#: admin/settings-page.php:1170
+#: admin/settings-page.php:1185
 msgid "%s URLs excluded by content rules (e.g. logo/icon/favicon naming policy). These were sent to the indexer but did not qualify for search results."
 msgstr ""
 
 #. translators: 1: Count of published URLs not indexed (plan cap), 2: Count of URLs excluded by content rules.
-#: admin/settings-page.php:1178
+#: admin/settings-page.php:1193
 msgid "%1$s published URLs are not indexed, likely due to your plan’s index cap. Additionally, %2$s URLs were excluded by content rules (e.g. logo/icon/favicon naming policy)."
 msgstr ""
 
-#: admin/settings-page.php:1188
-#: admin/settings-page.php:1213
-#: admin/settings-page.php:3689
+#: admin/settings-page.php:1203
+#: admin/settings-page.php:1228
+#: admin/settings-page.php:3738
 #: serp/serp-content-block.php:2263
 #: serp/serp-content-block.php:2688
 msgid "Read more"
 msgstr ""
 
 #. translators: 1: Count of published URLs not indexed, 2: Count of URLs excluded by content rules.
-#: admin/settings-page.php:1195
+#: admin/settings-page.php:1210
 msgid "%1$s published URLs are not indexed (may include items excluded by indexer rules). %2$s URLs were excluded by content rules (e.g. logo/icon/favicon naming policy)."
 msgstr ""
 
 #. translators: %s: Count of published URLs not indexed.
-#: admin/settings-page.php:1204
+#: admin/settings-page.php:1219
 msgid "%s published URLs are not indexed, likely due to your plan’s index cap."
 msgstr ""
 
 #. translators: %s: Count of published URLs not indexed.
-#: admin/settings-page.php:1220
+#: admin/settings-page.php:1235
 msgid "%s published URLs are not indexed (may include items excluded by indexer rules or with no searchable content)."
 msgstr ""
 
-#: admin/settings-page.php:1304
+#: admin/settings-page.php:1319
 msgid "Recent Index Updates"
 msgstr ""
 
 #. translators: %s: Refresh interval in seconds (numeric string).
-#: admin/settings-page.php:1307
+#: admin/settings-page.php:1322
 msgid "refreshes every %ss"
 msgstr ""
 
-#: admin/settings-page.php:1314
+#: admin/settings-page.php:1329
 msgid "No recent index activity."
 msgstr ""
 
 #. translators: %s: Total number of log entries.
-#: admin/settings-page.php:1322
+#: admin/settings-page.php:1337
 msgid "Showing %s entries, 10 per page."
 msgstr ""
 
-#: admin/settings-page.php:1352
-#: admin/settings-page.php:1484
-#: admin/settings-page.php:1766
+#: admin/settings-page.php:1367
+#: admin/settings-page.php:1499
+#: admin/settings-page.php:1781
 msgid "(Deleted post)"
 msgstr ""
 
-#: admin/settings-page.php:1354
-#: admin/settings-page.php:1485
-#: admin/settings-page.php:1767
+#: admin/settings-page.php:1369
+#: admin/settings-page.php:1500
+#: admin/settings-page.php:1782
 msgid "System Event"
 msgstr ""
 
 #. translators: %s: Reason the item was removed (e.g. unpublished).
-#: admin/settings-page.php:1369
+#: admin/settings-page.php:1384
 msgid "Removed from index (%s)"
 msgstr ""
 
-#: admin/settings-page.php:1370
+#: admin/settings-page.php:1385
 msgid "unpublished"
 msgstr ""
 
-#: admin/settings-page.php:1377
+#: admin/settings-page.php:1392
 msgid "First indexed"
 msgstr ""
 
-#: admin/settings-page.php:1382
+#: admin/settings-page.php:1397
 msgid "Full Reindex"
 msgstr ""
 
-#: admin/settings-page.php:1387
+#: admin/settings-page.php:1402
 msgid "Reindexed"
 msgstr ""
 
-#: admin/settings-page.php:1395
+#: admin/settings-page.php:1410
 msgid "Edited — run full reindex for search"
 msgstr ""
 
-#: admin/settings-page.php:1396
+#: admin/settings-page.php:1411
 msgid "Run full reindex for search"
 msgstr ""
 
-#: admin/settings-page.php:1404
+#: admin/settings-page.php:1419
 msgid "Indexed"
 msgstr ""
 
 #. translators: 1: Current page number, 2: Total number of pages.
-#: admin/settings-page.php:1416
+#: admin/settings-page.php:1431
 msgid "Page %1$s of %2$s"
 msgstr ""
 
-#: admin/settings-page.php:1425
+#: admin/settings-page.php:1440
 #: analytics/analytics-ui.php:712
 #: serp/serp-content-block.php:1838
 #: serp/serp-content-block.php:2718
 msgid "Previous"
 msgstr ""
 
-#: admin/settings-page.php:1439
+#: admin/settings-page.php:1454
 #: analytics/analytics-ui.php:712
 #: serp/serp-content-block.php:1853
 #: serp/serp-content-block.php:2733
 msgid "Next"
 msgstr ""
 
-#: admin/settings-page.php:1517
-#: admin/settings-page.php:1547
+#: admin/settings-page.php:1532
+#: admin/settings-page.php:1562
 msgid "Invalid nonce."
 msgstr ""
 
-#: admin/settings-page.php:1529
+#: admin/settings-page.php:1544
 msgid "Per-URL export is disabled. The All Index Logs area shows the count only."
 msgstr ""
 
-#: admin/settings-page.php:1559
+#: admin/settings-page.php:1574
 msgid "This diagnostic export requires the SearchUs Dev Tools companion plugin to be installed and activated."
 msgstr ""
 
-#: admin/settings-page.php:1696
-#: admin/settings-page.php:1730
+#: admin/settings-page.php:1711
+#: admin/settings-page.php:1745
 msgid "Invalid or expired request. Please refresh the page."
 msgstr ""
 
-#: admin/settings-page.php:1702
-#: admin/settings-page.php:1736
+#: admin/settings-page.php:1717
+#: admin/settings-page.php:1751
 msgid "Settings are locked or system is busy."
 msgstr ""
 
-#: admin/settings-page.php:1815
+#: admin/settings-page.php:1830
 msgid "Invalid or expired request."
 msgstr ""
 
-#: admin/settings-page.php:1978
+#: admin/settings-page.php:1993
 msgid "No valid sitemap found. You can enter the URL manually."
 msgstr ""
 
-#: admin/settings-page.php:2012
+#: admin/settings-page.php:2011
+msgid "Reindex completed"
+msgstr ""
+
+#. translators: 1: URLs stored by SearchUs, 2: eligible URLs not stored because the API plan cap was reached.
+#: admin/settings-page.php:2020
+msgid "Reindex completed. SearchUs stored %1$s URLs. %2$s additional eligible URLs were not stored because your plan’s index limit was reached. To prioritize what is indexed, review Crawl > Inclusion, or manage your plan."
+msgstr ""
+
+#: admin/settings-page.php:2060
 msgid "Reindex already running. Wait for it to finish or refresh the page and try again."
 msgstr ""
 
-#: admin/settings-page.php:2024
+#: admin/settings-page.php:2072
 msgid "Reindex is not available right now."
 msgstr ""
 
-#: admin/settings-page.php:2054
+#: admin/settings-page.php:2102
 msgid "Reindex submitted — indexing in progress on server."
 msgstr ""
 
-#: admin/settings-page.php:2066
+#: admin/settings-page.php:2114
 #: core/api-client.php:554
 msgid "SearchUs could not update your cloud index. Try again later or manage your plan on the SearchUs account site."
 msgstr ""
 
-#: admin/settings-page.php:2081
-#: admin/settings-page.php:2190
-msgid "Reindex completed"
-msgstr ""
-
-#: admin/settings-page.php:2092
-#: admin/settings-page.php:2218
-#: admin/settings-page.php:2276
-#: admin/settings-page.php:2449
-#: admin/settings-page.php:2541
+#: admin/settings-page.php:2142
+#: admin/settings-page.php:2267
+#: admin/settings-page.php:2325
+#: admin/settings-page.php:2498
+#: admin/settings-page.php:2590
 #: admin/settings-register.php:1009
 #: core/hmac-auth.php:211
 #: fw-search-indexer.php:693
@@ -1209,1225 +1222,1225 @@ msgstr ""
 msgid "Unauthorized"
 msgstr ""
 
-#: admin/settings-page.php:2119
+#: admin/settings-page.php:2169
 msgid "Reindex timed out. Your index may still be processing on the server — try refreshing the page in a moment."
 msgstr ""
 
-#: admin/settings-page.php:2124
+#: admin/settings-page.php:2174
 msgid "Poll function not available."
 msgstr ""
 
-#: admin/settings-page.php:2149
+#: admin/settings-page.php:2199
 msgid "Could not reach the indexing server. Your index may still be processing — try refreshing the page in a moment."
 msgstr ""
 
-#: admin/settings-page.php:2198
+#: admin/settings-page.php:2247
 msgid "Unknown error"
 msgstr ""
 
-#: admin/settings-page.php:2202
+#: admin/settings-page.php:2251
 msgid "Reindex failed on server: "
 msgstr ""
 
-#: admin/settings-page.php:2225
+#: admin/settings-page.php:2274
 msgid "Email and password are required."
 msgstr ""
 
-#: admin/settings-page.php:2246
-#: admin/settings-page.php:3269
+#: admin/settings-page.php:2295
+#: admin/settings-page.php:3318
 msgid "Check your email to verify your account. After verifying, copy your API key from the dashboard and paste it in the box below."
 msgstr ""
 
-#: admin/settings-page.php:2248
+#: admin/settings-page.php:2297
 msgid "Registration failed."
 msgstr ""
 
-#: admin/settings-page.php:2282
+#: admin/settings-page.php:2331
 msgid "API key is required."
 msgstr ""
 
-#: admin/settings-page.php:2310
+#: admin/settings-page.php:2359
 msgid "Activation preparation failed."
 msgstr ""
 
-#: admin/settings-page.php:2423
+#: admin/settings-page.php:2472
 msgid "Activated."
 msgstr ""
 
-#: admin/settings-page.php:2425
-#: admin/settings-page.php:2433
-#: admin/settings-page.php:2438
+#: admin/settings-page.php:2474
+#: admin/settings-page.php:2482
+#: admin/settings-page.php:2487
 msgid "Activation failed."
 msgstr ""
 
 #. translators: %d: HTTP status code from the activation request.
-#: admin/settings-page.php:2436
+#: admin/settings-page.php:2485
 msgid "Activation failed (HTTP %d)."
 msgstr ""
 
-#: admin/settings-page.php:2454
+#: admin/settings-page.php:2503
 msgid "Invalid environment type."
 msgstr ""
 
-#: admin/settings-page.php:2459
+#: admin/settings-page.php:2508
 msgid "No API key found."
 msgstr ""
 
-#: admin/settings-page.php:2480
+#: admin/settings-page.php:2529
 #: core/hmac-auth.php:236
 msgid "Could not prepare domain verification."
 msgstr ""
 
-#: admin/settings-page.php:2532
+#: admin/settings-page.php:2581
 msgid "Environment type updated."
 msgstr ""
 
-#: admin/settings-page.php:2548
+#: admin/settings-page.php:2597
 msgid "Site ID is not configured."
 msgstr ""
 
-#: admin/settings-page.php:2580
+#: admin/settings-page.php:2629
 msgid "Domain lock updated."
 msgstr ""
 
-#: admin/settings-page.php:2625
-#: admin/settings-page.php:4835
-#: admin/settings-page.php:4848
+#: admin/settings-page.php:2674
+#: admin/settings-page.php:4884
+#: admin/settings-page.php:4897
 msgid "Auto-Crawl Logs"
 msgstr ""
 
-#: admin/settings-page.php:2630
-#: admin/settings-page.php:4853
+#: admin/settings-page.php:2679
+#: admin/settings-page.php:4902
 msgid "Shows individual posts indexed, reindexed, or removed from the search index (last 10 entries)."
 msgstr ""
 
-#: admin/settings-page.php:2665
+#: admin/settings-page.php:2714
 msgid "Reindex required."
 msgstr ""
 
-#: admin/settings-page.php:2665
+#: admin/settings-page.php:2714
 msgid "Your synonym list has changed. Run Reindex to update the precomputed synonym map."
 msgstr ""
 
-#: admin/settings-page.php:2665
+#: admin/settings-page.php:2714
 msgid "Search will continue to work using live synonym resolution, but reindexing improves query performance."
 msgstr ""
 
-#: admin/settings-page.php:2668
+#: admin/settings-page.php:2717
 msgid "Reindex recommended."
 msgstr ""
 
-#: admin/settings-page.php:2668
+#: admin/settings-page.php:2717
 msgid "A recent plugin update may have changed how search data is structured."
 msgstr ""
 
-#: admin/settings-page.php:2690
+#: admin/settings-page.php:2739
 msgid "Search result cache cleared."
 msgstr ""
 
-#: admin/settings-page.php:2703
+#: admin/settings-page.php:2752
 msgid "Upload is not available in this version."
 msgstr ""
 
-#: admin/settings-page.php:2707
-#: admin/settings-page.php:4696
+#: admin/settings-page.php:2756
+#: admin/settings-page.php:4745
 msgid "Upload failed."
 msgstr ""
 
 #. translators: %d: number of option keys uploaded
-#: admin/settings-page.php:2715
+#: admin/settings-page.php:2764
 msgid "Settings configuration uploaded (%d options)."
 msgstr ""
 
-#: admin/settings-page.php:2729
+#: admin/settings-page.php:2778
 msgid "This feature is not available in this version."
 msgstr ""
 
-#: admin/settings-page.php:2733
+#: admin/settings-page.php:2782
 msgid "Could not load sources."
 msgstr ""
 
-#: admin/settings-page.php:2747
+#: admin/settings-page.php:2796
 msgid "Select an environment to download from."
 msgstr ""
 
-#: admin/settings-page.php:2750
+#: admin/settings-page.php:2799
 msgid "Invalid source."
 msgstr ""
 
-#: admin/settings-page.php:2753
+#: admin/settings-page.php:2802
 msgid "Download is not available in this version."
 msgstr ""
 
-#: admin/settings-page.php:2762
-#: admin/settings-page.php:4741
+#: admin/settings-page.php:2811
+#: admin/settings-page.php:4790
 msgid "Download failed."
 msgstr ""
 
 #. translators: 1: number of options applied, 2: site-specific keys skipped from peer snapshot
-#: admin/settings-page.php:2770
+#: admin/settings-page.php:2819
 msgid "Downloaded and applied %1$d settings (%2$d site-specific values from the source were left unchanged on this site). Reloading…"
 msgstr ""
 
 #. translators: %d: number of options applied
-#: admin/settings-page.php:2777
+#: admin/settings-page.php:2826
 msgid "Downloaded and applied %d settings. Reloading…"
 msgstr ""
 
 #. translators: %d: number of site-specific keys in snapshot that were not applied
-#: admin/settings-page.php:2783
+#: admin/settings-page.php:2832
 msgid "Download completed. No settings were merged; the snapshot contained %d site-specific values from the source only (unchanged on this site)."
 msgstr ""
 
-#: admin/settings-page.php:2787
+#: admin/settings-page.php:2836
 msgid "Download completed; nothing new was applied (snapshot may be empty or already matched this site)."
 msgstr ""
 
-#: admin/settings-page.php:2811
+#: admin/settings-page.php:2860
 msgid "No cache key provided."
 msgstr ""
 
-#: admin/settings-page.php:2823
+#: admin/settings-page.php:2872
 msgid "Cache entry deleted."
 msgstr ""
 
 #. translators: 1: Count of top tokens from API, 2: Count of queries in the local log.
-#: admin/settings-page.php:2853
+#: admin/settings-page.php:2902
 msgid "Pre-cache: no queries to warm. Top tokens from API: %1$s; queries in log: %2$s. Run some front-end searches first, or ensure GET /v1/top-tokens returns tokens for this site. Refresh the page to see the Query Cache table."
 msgstr ""
 
 #. translators: 1: number of queries run 2: how many returned non-empty results
-#: admin/settings-page.php:2860
+#: admin/settings-page.php:2909
 msgid "Pre-cache ran %1$d queries; %2$d returned results that could be cached. Empty results are not stored. Check the index is built for this site ID, then refresh this page."
 msgstr ""
 
 #. translators: 1: number of queries run, 2: cache size after, 3: cache size before
-#: admin/settings-page.php:2867
+#: admin/settings-page.php:2916
 msgid "Pre-cache completed. Ran %1$d queries; cache has %2$d entries (was %3$d)."
 msgstr ""
 
-#: admin/settings-page.php:2987
+#: admin/settings-page.php:3036
 msgid "All settings have been reset to defaults."
 msgstr ""
 
-#: admin/settings-page.php:3047
+#: admin/settings-page.php:3096
 #: fw-search-indexer.php:405
 msgid "Disable Crawling"
 msgstr ""
 
-#: admin/settings-page.php:3047
+#: admin/settings-page.php:3096
 #: fw-search-indexer.php:406
 msgid "Enable Crawling"
 msgstr ""
 
-#: admin/settings-page.php:3052
+#: admin/settings-page.php:3101
 msgid "Controls whether automatic crawling and index updates are active."
 msgstr ""
 
 #. translators: %d: auto-crawl batch interval in minutes
-#: admin/settings-page.php:3062
+#: admin/settings-page.php:3111
 msgctxt "crawl batch interval"
 msgid "%d minute"
 msgstr ""
 
 #. translators: %d: auto-crawl batch interval in minutes
-#: admin/settings-page.php:3067
+#: admin/settings-page.php:3116
 msgctxt "crawl batch interval"
 msgid "%d minutes"
 msgstr ""
 
 #. translators: %d: crawl tick interval in seconds
-#: admin/settings-page.php:3073
+#: admin/settings-page.php:3122
 msgid "%d seconds"
 msgstr ""
 
 #. translators: %s: Batch interval phrase (e.g. "1 minute").
-#: admin/settings-page.php:3079
+#: admin/settings-page.php:3128
 msgid "Content updates are processed in batches every %s."
 msgstr ""
 
-#: admin/settings-page.php:3109
+#: admin/settings-page.php:3158
 msgid "Activate your plugin with a SearchUs by FunnelWon account. Register below or use your existing API key."
 msgstr ""
 
-#: admin/settings-page.php:3120
+#: admin/settings-page.php:3169
 msgid "The setup wizard is hidden because it was skipped or finished earlier."
 msgstr ""
 
-#: admin/settings-page.php:3121
+#: admin/settings-page.php:3170
 msgid "Show the setup wizard again"
 msgstr ""
 
-#: admin/settings-page.php:3130
+#: admin/settings-page.php:3179
 msgid "Create an account"
 msgstr ""
 
-#: admin/settings-page.php:3134
+#: admin/settings-page.php:3183
 msgid "Email"
 msgstr ""
 
-#: admin/settings-page.php:3138
+#: admin/settings-page.php:3187
 msgid "Password"
 msgstr ""
 
-#: admin/settings-page.php:3140
+#: admin/settings-page.php:3189
 msgid "Min 10 characters, at least 1 uppercase letter and 1 number."
 msgstr ""
 
-#: admin/settings-page.php:3143
+#: admin/settings-page.php:3192
 msgid "Register"
 msgstr ""
 
 #. translators: %s: URL to dashboard
-#: admin/settings-page.php:3151
+#: admin/settings-page.php:3200
 msgid "Or register at %s"
 msgstr ""
 
-#: admin/settings-page.php:3157
+#: admin/settings-page.php:3206
 msgid "After registering, check your email to verify your account. Once verified, you will get an API key to paste below."
 msgstr ""
 
-#: admin/settings-page.php:3163
+#: admin/settings-page.php:3212
 msgid "I already have an API key"
 msgstr ""
 
-#: admin/settings-page.php:3167
+#: admin/settings-page.php:3216
 msgid "API key"
 msgstr ""
 
-#: admin/settings-page.php:3168
+#: admin/settings-page.php:3217
 msgid "Paste your API key here"
 msgstr ""
 
-#: admin/settings-page.php:3171
+#: admin/settings-page.php:3220
 msgid "What type of environment is this site?"
 msgstr ""
 
-#: admin/settings-page.php:3174
-#: admin/settings-page.php:3529
-#: admin/settings-page.php:4235
-#: admin/settings-page.php:4251
+#: admin/settings-page.php:3223
+#: admin/settings-page.php:3578
+#: admin/settings-page.php:4284
+#: admin/settings-page.php:4300
 msgid "Production"
 msgstr ""
 
-#: admin/settings-page.php:3178
-#: admin/settings-page.php:3532
-#: admin/settings-page.php:4236
-#: admin/settings-page.php:4251
+#: admin/settings-page.php:3227
+#: admin/settings-page.php:3581
+#: admin/settings-page.php:4285
+#: admin/settings-page.php:4300
 msgid "Staging"
 msgstr ""
 
-#: admin/settings-page.php:3182
-#: admin/settings-page.php:4237
+#: admin/settings-page.php:3231
+#: admin/settings-page.php:4286
 msgid "Dev / Local"
 msgstr ""
 
-#: admin/settings-page.php:3184
+#: admin/settings-page.php:3233
 msgid "Production uses your plan’s full query allowance. Staging and Dev/Local limits are enforced by the SearchUs service for that environment (see usage in Plugin Settings)."
 msgstr ""
 
-#: admin/settings-page.php:3187
+#: admin/settings-page.php:3236
 msgid "Activate"
 msgstr ""
 
 #. translators: %s: Full X-Site-ID string including install suffix.
-#: admin/settings-page.php:3198
+#: admin/settings-page.php:3247
 msgid "Full API Site ID: %s"
 msgstr ""
 
 #. translators: %s: Hostname or Site ID label shown in the UI.
-#: admin/settings-page.php:3205
+#: admin/settings-page.php:3254
 msgid "Site ID sent to API: %s"
 msgstr ""
 
-#: admin/settings-page.php:3210
+#: admin/settings-page.php:3259
 msgid "A unique per-install suffix is added on local/private hosts; hover this line for the full id."
 msgstr ""
 
 #. translators: %s: link to dashboard login with add-license redirect
-#: admin/settings-page.php:3220
+#: admin/settings-page.php:3269
 msgid "Already have an account? %s"
 msgstr ""
 
-#: admin/settings-page.php:3221
+#: admin/settings-page.php:3270
 msgid "Add another license"
 msgstr ""
 
-#: admin/settings-page.php:3272
+#: admin/settings-page.php:3321
 msgid "Registration failed. Try again or register at searchus.funnelwon.com"
 msgstr ""
 
-#: admin/settings-page.php:3277
-#: admin/settings-page.php:3358
+#: admin/settings-page.php:3326
+#: admin/settings-page.php:3407
 msgid "Request failed. Check your connection and try again."
 msgstr ""
 
-#: admin/settings-page.php:3297
+#: admin/settings-page.php:3346
 msgid "Activating…"
 msgstr ""
 
-#: admin/settings-page.php:3314
+#: admin/settings-page.php:3363
 msgid "Activated. Reloading…"
 msgstr ""
 
-#: admin/settings-page.php:3349
+#: admin/settings-page.php:3398
 msgid "Activation failed. Check the key and try again."
 msgstr ""
 
-#: admin/settings-page.php:3491
+#: admin/settings-page.php:3540
 msgid "Reindexing search index…"
 msgstr ""
 
-#: admin/settings-page.php:3493
+#: admin/settings-page.php:3542
 msgid "This may take several minutes. Exact time depends on the size of your site."
 msgstr ""
 
-#: admin/settings-page.php:3508
+#: admin/settings-page.php:3557
 msgid "Saving settings…"
 msgstr ""
 
-#: admin/settings-page.php:3510
+#: admin/settings-page.php:3559
 msgid "Please wait."
 msgstr ""
 
-#: admin/settings-page.php:3519
+#: admin/settings-page.php:3568
 #: fw-search-indexer.php:403
 msgid "Reindex in progress."
 msgstr ""
 
-#: admin/settings-page.php:3520
+#: admin/settings-page.php:3569
 msgid "Content updates are being queued and will be processed automatically once reindex completes."
 msgstr ""
 
-#: admin/settings-page.php:3535
+#: admin/settings-page.php:3584
 msgid "Dev"
 msgstr ""
 
-#: admin/settings-page.php:3545
-#: admin/settings-page.php:4187
+#: admin/settings-page.php:3594
+#: admin/settings-page.php:4236
 msgid "Settings"
 msgstr ""
 
-#: admin/settings-page.php:3581
+#: admin/settings-page.php:3630
 msgid "Your plan"
 msgstr ""
 
-#: admin/settings-page.php:3591
+#: admin/settings-page.php:3640
 msgid "Dismiss"
 msgstr ""
 
-#: admin/settings-page.php:3594
+#: admin/settings-page.php:3643
 msgid "Usage"
 msgstr ""
 
 #. translators: %s: When usage counters reset (localized date/time or phrase).
-#: admin/settings-page.php:3597
+#: admin/settings-page.php:3646
 msgid "Resets: %s"
 msgstr ""
 
 #. translators: 1: Queries used (formatted number), 2: Query pool cap — included plus any purchased overage blocks (formatted number).
-#: admin/settings-page.php:3610
+#: admin/settings-page.php:3659
 msgid "%1$s / %2$s queries used"
 msgstr ""
 
 #. translators: 1: Included monthly queries (formatted). 2: Number of overage blocks purchased this month (formatted). 3: Queries per block (formatted).
-#: admin/settings-page.php:3623
+#: admin/settings-page.php:3672
 msgid "%1$s included + %2$s block of %3$s queries (billed this month)"
 msgid_plural "%1$s included + %2$s blocks of %3$s queries each (billed this month)"
 msgstr[0] ""
 msgstr[1] ""
 
 #. translators: %s: Number of URLs indexed.
-#: admin/settings-page.php:3646
+#: admin/settings-page.php:3695
 msgid "%s URLs indexed (unlimited)"
 msgstr ""
 
 #. translators: 1: URLs used, 2: URL cap, 3: Slots remaining, 4: URLs not indexed (plan cap).
-#: admin/settings-page.php:3656
+#: admin/settings-page.php:3705
 msgid "%1$s / %2$s URLs used (%3$s slots left - %4$s URLs not indexed, likely due to your plan’s index cap.)"
 msgstr ""
 
 #. translators: 1: URLs used, 2: URL cap, 3: Slots remaining.
-#: admin/settings-page.php:3665
-#: admin/settings-page.php:3673
+#: admin/settings-page.php:3714
+#: admin/settings-page.php:3722
 msgid "%1$s / %2$s URLs used (%3$s slots left)"
 msgstr ""
 
-#: admin/settings-page.php:3696
-#: admin/settings-page.php:3712
-#: admin/settings-page.php:4184
-#: admin/settings-page.php:4196
-#: admin/settings-page.php:4200
+#: admin/settings-page.php:3745
+#: admin/settings-page.php:3761
+#: admin/settings-page.php:4233
+#: admin/settings-page.php:4245
+#: admin/settings-page.php:4249
 msgid "Manage Subscription"
 msgstr ""
 
-#: admin/settings-page.php:3705
+#: admin/settings-page.php:3754
 msgid "Could not verify license with server (connection or API issue). Your key is still saved; you can continue using the plugin. If the problem persists, check your connection or try Deactivate then Activate again."
 msgstr ""
 
-#: admin/settings-page.php:3709
+#: admin/settings-page.php:3758
 msgid "Usage data could not be loaded."
 msgstr ""
 
-#: admin/settings-page.php:3710
+#: admin/settings-page.php:3759
 msgid "The server did not return usage for this site (empty response, timeout, or server error). Your license is still saved. Check your API base URL in Plugin Settings, your connection, and that the FunnelWon API is running; then reload this page."
 msgstr ""
 
-#: admin/settings-page.php:3720
+#: admin/settings-page.php:3769
 msgid "FunnelWon Search is Disabled."
 msgstr ""
 
-#: admin/settings-page.php:3721
+#: admin/settings-page.php:3770
 msgid "All plugin features are inactive. Select \"FunnelWon (Advanced Search)\" in the SERP > Layout tab to enable."
 msgstr ""
 
-#: admin/settings-page.php:3767
+#: admin/settings-page.php:3816
 #: fw-search-indexer.php:449
 msgid "Unlock Settings"
 msgstr ""
 
-#: admin/settings-page.php:3767
+#: admin/settings-page.php:3816
 #: fw-search-indexer.php:450
 msgid "Lock Settings"
 msgstr ""
 
-#: admin/settings-page.php:3772
+#: admin/settings-page.php:3821
 msgid "Settings are read-only to prevent accidental changes."
 msgstr ""
 
-#: admin/settings-page.php:3774
+#: admin/settings-page.php:3823
 msgid "Changes are enabled. Remember to lock settings when finished."
 msgstr ""
 
-#: admin/settings-page.php:3787
+#: admin/settings-page.php:3836
 msgid "Editing enabled - session expires in"
 msgstr ""
 
-#: admin/settings-page.php:3788
+#: admin/settings-page.php:3837
 msgid "Settings will lock automatically without activity. Remember to lock settings when finished."
 msgstr ""
 
-#: admin/settings-page.php:3801
-#: admin/settings-page.php:4814
-#: admin/settings-page.php:4933
+#: admin/settings-page.php:3850
+#: admin/settings-page.php:4863
+#: admin/settings-page.php:4982
 msgid "Expand details"
 msgstr ""
 
-#: admin/settings-page.php:3803
-#: admin/settings-page.php:4494
-#: admin/settings-page.php:4816
-#: admin/settings-page.php:4935
+#: admin/settings-page.php:3852
+#: admin/settings-page.php:4543
+#: admin/settings-page.php:4865
+#: admin/settings-page.php:4984
 #: fw-search-indexer.php:395
 msgid "Expand"
 msgstr ""
 
-#: admin/settings-page.php:3823
-#: admin/settings-page.php:3915
+#: admin/settings-page.php:3872
+#: admin/settings-page.php:3964
 msgid "Crawl"
 msgstr ""
 
-#: admin/settings-page.php:3824
+#: admin/settings-page.php:3873
 msgid "Ranking"
 msgstr ""
 
-#: admin/settings-page.php:3825
+#: admin/settings-page.php:3874
 msgid "Intent"
 msgstr ""
 
-#: admin/settings-page.php:3826
+#: admin/settings-page.php:3875
 msgid "SERP"
 msgstr ""
 
-#: admin/settings-page.php:3827
-#: admin/settings-page.php:4058
+#: admin/settings-page.php:3876
+#: admin/settings-page.php:4107
 #: admin/settings-register.php:954
 msgid "Smart 404s"
 msgstr ""
 
-#: admin/settings-page.php:3829
+#: admin/settings-page.php:3878
 msgid "Ecommerce"
 msgstr ""
 
-#: admin/settings-page.php:3830
-#: admin/settings-page.php:4176
+#: admin/settings-page.php:3879
+#: admin/settings-page.php:4225
 msgid "Plugin Settings"
 msgstr ""
 
-#: admin/settings-page.php:3835
+#: admin/settings-page.php:3884
 msgid "Search Experience"
 msgstr ""
 
-#: admin/settings-page.php:3837
+#: admin/settings-page.php:3886
 msgid "Control which index is used and then how those search results page are presented."
 msgstr ""
 
-#: admin/settings-page.php:3841
+#: admin/settings-page.php:3890
 msgid "Layout"
 msgstr ""
 
-#: admin/settings-page.php:3849
+#: admin/settings-page.php:3898
 msgid "Search Results & Presentation"
 msgstr ""
 
-#: admin/settings-page.php:3851
+#: admin/settings-page.php:3900
 msgid "First choose which search results to use (WordPress default or FunnelWon). If you choose FunnelWon, then choose how to present them (theme template or FunnelWon SERP page)."
 msgstr ""
 
-#: admin/settings-page.php:3859
+#: admin/settings-page.php:3908
 msgid "SERP Layout & Configuration"
 msgstr ""
 
-#: admin/settings-page.php:3861
+#: admin/settings-page.php:3910
 msgid "Layout, pagination, excerpts, and on-page grouping below apply only when you use the SearchUs SERP template. Max results per type syncs to SearchUs and still limits how many matches are returned when you use your theme’s search template with FunnelWon search."
 msgstr ""
 
-#: admin/settings-page.php:3865
+#: admin/settings-page.php:3914
 msgid "Using WordPress / your theme’s search template"
 msgstr ""
 
-#: admin/settings-page.php:3866
+#: admin/settings-page.php:3915
 msgid "Search still uses your SearchUs index, but the live results page is whatever your theme renders for search. You will not get the SearchUs SERP features below on the front end."
 msgstr ""
 
-#: admin/settings-page.php:3868
+#: admin/settings-page.php:3917
 msgid "Analytics does not function while the SearchUs SERP template is not selected."
 msgstr ""
 
-#: admin/settings-page.php:3869
+#: admin/settings-page.php:3918
 msgid "No SearchUs pagination or “load more” behavior — your theme controls paging (often none)."
 msgstr ""
 
-#: admin/settings-page.php:3870
+#: admin/settings-page.php:3919
 msgid "No media / vertical tabs (All, Images, Videos, etc.)."
 msgstr ""
 
-#: admin/settings-page.php:3871
+#: admin/settings-page.php:3920
 msgid "No list vs tile display mode, SearchUs excerpt length, or fallback excerpt text in the theme loop (unless the theme implements them)."
 msgstr ""
 
-#: admin/settings-page.php:3872
+#: admin/settings-page.php:3921
 msgid "Result grouping is not functional."
 msgstr ""
 
-#: admin/settings-page.php:3873
+#: admin/settings-page.php:3922
 msgid "List/Tile Per Page will not function. Your theme/template may control this (often no)."
 msgstr ""
 
-#: admin/settings-page.php:3874
+#: admin/settings-page.php:3923
 msgid "Reordering and injections do not run on your theme’s search template or on Smart 404 recovery while the SearchUS SERP template is not selected."
 msgstr ""
 
-#: admin/settings-page.php:3876
+#: admin/settings-page.php:3925
 msgid "Choose the SearchUs SERP template if you want to enable these features."
 msgstr ""
 
-#: admin/settings-page.php:3916
+#: admin/settings-page.php:3965
 msgid "Control what content is crawled, indexed, and excluded from search."
 msgstr ""
 
-#: admin/settings-page.php:3918
+#: admin/settings-page.php:3967
 msgid "Inclusion"
 msgstr ""
 
-#: admin/settings-page.php:3919
+#: admin/settings-page.php:3968
 msgid "Exclusion"
 msgstr ""
 
-#: admin/settings-page.php:3922
+#: admin/settings-page.php:3971
 msgid "Included Content"
 msgstr ""
 
-#: admin/settings-page.php:3923
+#: admin/settings-page.php:3972
 msgid "Define which content types and media assets are eligible to be indexed."
 msgstr ""
 
-#: admin/settings-page.php:3934
+#: admin/settings-page.php:3983
 msgid "Excluded Content"
 msgstr ""
 
-#: admin/settings-page.php:3935
+#: admin/settings-page.php:3984
 msgid "Define rules to prevent specific pages, paths, or content from being indexed."
 msgstr ""
 
-#: admin/settings-page.php:3946
+#: admin/settings-page.php:3995
 msgid "Ranking Weights & Multipliers"
 msgstr ""
 
-#: admin/settings-page.php:3947
+#: admin/settings-page.php:3996
 msgid "Control how relevance is calculated when matching queries to indexed content."
 msgstr ""
 
-#: admin/settings-page.php:3948
-#: admin/settings-page.php:3981
+#: admin/settings-page.php:3997
+#: admin/settings-page.php:4030
 msgid "Plan limits on indexed URLs, monthly queries, and reindexes are enforced by your SearchUs service—not by locking these controls."
 msgstr ""
 
-#: admin/settings-page.php:3950
+#: admin/settings-page.php:3999
 msgid "Weights"
 msgstr ""
 
-#: admin/settings-page.php:3951
+#: admin/settings-page.php:4000
 msgid "Multipliers"
 msgstr ""
 
-#: admin/settings-page.php:3954
+#: admin/settings-page.php:4003
 msgid "Core Ranking Signals"
 msgstr ""
 
-#: admin/settings-page.php:3955
+#: admin/settings-page.php:4004
 msgid "Adjust how strongly different content elements influence ranking."
 msgstr ""
 
-#: admin/settings-page.php:3961
+#: admin/settings-page.php:4010
 msgid "Ranking Multipliers"
 msgstr ""
 
-#: admin/settings-page.php:3963
+#: admin/settings-page.php:4012
 msgid "Adjust score multipliers of homepage, blogs, content types and URL structure."
 msgstr ""
 
-#: admin/settings-page.php:3964
+#: admin/settings-page.php:4013
 msgid "Key:"
 msgstr ""
 
-#: admin/settings-page.php:3965
+#: admin/settings-page.php:4014
 msgid "Suppress"
 msgstr ""
 
-#: admin/settings-page.php:3966
+#: admin/settings-page.php:4015
 msgid "Neutral"
 msgstr ""
 
-#: admin/settings-page.php:3967
+#: admin/settings-page.php:4016
 msgid "Boost"
 msgstr ""
 
-#: admin/settings-page.php:3979
+#: admin/settings-page.php:4028
 msgid "Intent Matching"
 msgstr ""
 
-#: admin/settings-page.php:3980
+#: admin/settings-page.php:4029
 msgid "Control how strictly search queries must match content meaning rather than keywords."
 msgstr ""
 
-#: admin/settings-page.php:3983
+#: admin/settings-page.php:4032
 msgid "Synonyms"
 msgstr ""
 
-#: admin/settings-page.php:3986
+#: admin/settings-page.php:4035
 msgid "Synonyms & Intent Detection"
 msgstr ""
 
-#: admin/settings-page.php:3988
+#: admin/settings-page.php:4037
 msgid "Define alternate phrases that map to canonical intent concepts. Synonyms are used to find results and in scoring: a page that matches via a synonym gets full scoring weight and can receive the primary-intent boost."
 msgstr ""
 
-#: admin/settings-page.php:3993
+#: admin/settings-page.php:4042
 msgid "Synonym Definitions"
 msgstr ""
 
-#: admin/settings-page.php:3996
-#: admin/settings-page.php:4128
+#: admin/settings-page.php:4045
+#: admin/settings-page.php:4177
 #: admin/settings-renderers.php:104
 msgid "Bulk Upload"
 msgstr ""
 
-#: admin/settings-page.php:4000
+#: admin/settings-page.php:4049
 msgid "Upload a TXT/YML/YAML synonym map (canonical term with list items). Upload replaces the current list."
 msgstr ""
 
-#: admin/settings-page.php:4004
-#: admin/settings-page.php:4136
+#: admin/settings-page.php:4053
+#: admin/settings-page.php:4185
 msgid "Suggest more"
 msgstr ""
 
-#: admin/settings-page.php:4011
+#: admin/settings-page.php:4060
 msgid "Language synonyms: stemmer gaps and related shopper words (e.g. sneakers ↔ shoes, hoody ↔ hoodie). Not product titles or size/color. Review and Save. Your plan has no monthly assist limit."
 msgstr ""
 
-#: admin/settings-page.php:4013
+#: admin/settings-page.php:4062
 msgid "Language synonyms: stemmer gaps and related shopper words (e.g. sneakers ↔ shoes, hoody ↔ hoodie). Not product titles or size/color. Review and Save. Free plans: up to 5 assists per month; over budget you still get a language draft."
 msgstr ""
 
-#: admin/settings-page.php:4025
-#: admin/settings-page.php:4157
+#: admin/settings-page.php:4074
+#: admin/settings-page.php:4206
 msgid "Use YAML map format:"
 msgstr ""
 
-#: admin/settings-page.php:4025
-#: admin/settings-page.php:4157
+#: admin/settings-page.php:4074
+#: admin/settings-page.php:4206
 msgid "then"
 msgstr ""
 
-#: admin/settings-page.php:4025
+#: admin/settings-page.php:4074
 msgid "lines beneath each term. For example:"
 msgstr ""
 
-#: admin/settings-page.php:4033
+#: admin/settings-page.php:4082
 msgid "Tip: Keep one canonical term per group and include common variants, abbreviations, and plural/singular forms."
 msgstr ""
 
-#: admin/settings-page.php:4038
+#: admin/settings-page.php:4087
 msgid "Intent Detection"
 msgstr ""
 
-#: admin/settings-page.php:4039
+#: admin/settings-page.php:4088
 msgid "Define intent strictness, expansion, and fallback behavior."
 msgstr ""
 
-#: admin/settings-page.php:4051
+#: admin/settings-page.php:4100
 msgid "Smart 404 Recovery"
 msgstr ""
 
-#: admin/settings-page.php:4053
+#: admin/settings-page.php:4102
 msgid "Smart 404s intercept invalid URLs and attempt to recover intent by showing relevant search results. This feature works independently of the active search template."
 msgstr ""
 
-#: admin/settings-page.php:4060
+#: admin/settings-page.php:4109
 #: analytics/analytics-ui.php:713
 msgid "Smart 404s Analytics"
 msgstr ""
 
-#: admin/settings-page.php:4074
-#: admin/settings-page.php:4087
+#: admin/settings-page.php:4123
+#: admin/settings-page.php:4136
 msgid "Analytics module loading…"
 msgstr ""
 
-#: admin/settings-page.php:4096
+#: admin/settings-page.php:4145
 msgid "Ecommerce Config"
 msgstr ""
 
-#: admin/settings-page.php:4098
+#: admin/settings-page.php:4147
 msgid "Configure how product results appear on the SearchUs results page — buy actions, variants, and store integrations."
 msgstr ""
 
-#: admin/settings-page.php:4102
-#: admin/settings-page.php:4106
+#: admin/settings-page.php:4151
+#: admin/settings-page.php:4155
 msgid "WooCommerce"
 msgstr ""
 
-#: admin/settings-page.php:4108
+#: admin/settings-page.php:4157
 msgid "WooCommerce product cards on the SearchUs results page (Products tab and product rows on All). Requires WooCommerce and indexed products."
 msgstr ""
 
-#: admin/settings-page.php:4114
+#: admin/settings-page.php:4163
 msgid "Variant Option Aliases"
 msgstr ""
 
-#: admin/settings-page.php:4116
+#: admin/settings-page.php:4165
 msgid "Map how shoppers type colors, sizes, and other options to your WooCommerce attribute term slugs. Used to preselect variation dropdowns on product results (for example “extra extra large” → 2xl, “5 bedroom” → 5). Same format as Intent synonyms. Does not change search ranking — that uses Intent → Synonyms."
 msgstr ""
 
-#: admin/settings-page.php:4125
+#: admin/settings-page.php:4174
 msgid "Alias Definitions"
 msgstr ""
 
-#: admin/settings-page.php:4132
+#: admin/settings-page.php:4181
 msgid "Upload a TXT/YML/YAML map (canonical option slug with list items). Upload replaces the current list."
 msgstr ""
 
-#: admin/settings-page.php:4143
+#: admin/settings-page.php:4192
 msgid "Catalog-driven spoken forms for WooCommerce option slugs (size 7, extra extra large → 2xl). Not Intent synonyms. Review and Save. No monthly assist limit on your plan."
 msgstr ""
 
-#: admin/settings-page.php:4145
+#: admin/settings-page.php:4194
 msgid "Catalog-driven spoken forms for WooCommerce option slugs (size 7, extra extra large → 2xl). Not Intent synonyms. Review and Save. Shares free-plan assist budget with language synonym suggestions."
 msgstr ""
 
-#: admin/settings-page.php:4157
+#: admin/settings-page.php:4206
 msgid "lines under each slug. For example:"
 msgstr ""
 
-#: admin/settings-page.php:4165
+#: admin/settings-page.php:4214
 msgid "Tip: Canonical (left) should match your product attribute term slug. Single-token phrases that are also slugs (xxl under 2xl) work for either product taxonomy. A starter pack of common apparel sizes and colors loads until you save your own list."
 msgstr ""
 
-#: admin/settings-page.php:4177
+#: admin/settings-page.php:4226
 msgid "Manage your subscription, multi-user mode, server cache and configuration settings."
 msgstr ""
 
-#: admin/settings-page.php:4185
-#: admin/settings-page.php:4392
+#: admin/settings-page.php:4234
+#: admin/settings-page.php:4441
 msgid "Multi-User Mode"
 msgstr ""
 
-#: admin/settings-page.php:4186
+#: admin/settings-page.php:4235
 msgid "Search Cache"
 msgstr ""
 
-#: admin/settings-page.php:4203
+#: admin/settings-page.php:4252
 msgid "Opens your SearchUs account. Sign in there to manage your plan, billing, etc."
 msgstr ""
 
 #. translators: %s: Current license plan name.
-#: admin/settings-page.php:4210
+#: admin/settings-page.php:4259
 msgid "Current plan: %s"
 msgstr ""
 
-#: admin/settings-page.php:4233
+#: admin/settings-page.php:4282
 msgid "Environment type"
 msgstr ""
 
-#: admin/settings-page.php:4239
+#: admin/settings-page.php:4288
 msgid "Save"
 msgstr ""
 
-#: admin/settings-page.php:4241
+#: admin/settings-page.php:4290
 msgid "Changing to Production triggers demotion of the current production domain. Staging and Dev query limits are set on the SearchUs service for that environment."
 msgstr ""
 
 #. translators: 1: Environment label (e.g. Production), 2: Same label for the phrase about switching.
-#: admin/settings-page.php:4254
+#: admin/settings-page.php:4303
 msgid "The %1$s environment is locked to another domain on this license. Unlock it in the FunnelWon dashboard before switching to %2$s."
 msgstr ""
 
-#: admin/settings-page.php:4265
-#: admin/settings-page.php:4341
+#: admin/settings-page.php:4314
+#: admin/settings-page.php:4390
 msgid "Saving..."
 msgstr ""
 
-#: admin/settings-page.php:4277
-#: admin/settings-page.php:4353
+#: admin/settings-page.php:4326
+#: admin/settings-page.php:4402
 msgid "Saved. Reloading..."
 msgstr ""
 
-#: admin/settings-page.php:4281
-#: admin/settings-page.php:4357
+#: admin/settings-page.php:4330
+#: admin/settings-page.php:4406
 msgid "Failed to update."
 msgstr ""
 
-#: admin/settings-page.php:4287
-#: admin/settings-page.php:4363
-#: admin/settings-page.php:4702
-#: admin/settings-page.php:4747
+#: admin/settings-page.php:4336
+#: admin/settings-page.php:4412
+#: admin/settings-page.php:4751
+#: admin/settings-page.php:4796
 msgid "Network error."
 msgstr ""
 
-#: admin/settings-page.php:4309
+#: admin/settings-page.php:4358
 msgid "Domain Lock"
 msgstr ""
 
-#: admin/settings-page.php:4311
+#: admin/settings-page.php:4360
 msgid "Locked"
 msgstr ""
 
-#: admin/settings-page.php:4317
+#: admin/settings-page.php:4366
 msgid "This domain is locked but its environment type (Dev/Local) does not support locking. Unlock it to resolve this."
 msgstr ""
 
-#: admin/settings-page.php:4319
+#: admin/settings-page.php:4368
 msgid "This domain is locked. Cloning the database to a different domain will not be able to activate or use this license slot."
 msgstr ""
 
-#: admin/settings-page.php:4321
+#: admin/settings-page.php:4370
 msgid "Lock this domain to prevent clones from silently consuming your license slots. Recommended for production and staging environments."
 msgstr ""
 
-#: admin/settings-page.php:4325
+#: admin/settings-page.php:4374
 msgid "Unlock Domain"
 msgstr ""
 
-#: admin/settings-page.php:4325
+#: admin/settings-page.php:4374
 msgid "Lock Domain"
 msgstr ""
 
-#: admin/settings-page.php:4337
+#: admin/settings-page.php:4386
 msgid "Unlock this domain? New domains will be allowed to activate on this license."
 msgstr ""
 
-#: admin/settings-page.php:4338
+#: admin/settings-page.php:4387
 msgid "Lock this domain? This prevents clones from using your license slots."
 msgstr ""
 
-#: admin/settings-page.php:4376
+#: admin/settings-page.php:4425
 msgid "Domain locking is available for Production and Staging environments only. Dev/Local domains cannot be locked because their hostnames are not stable."
 msgstr ""
 
-#: admin/settings-page.php:4380
+#: admin/settings-page.php:4429
 msgid "Deactivate this license? You will need to enter an API key again to use search."
 msgstr ""
 
-#: admin/settings-page.php:4380
+#: admin/settings-page.php:4429
 msgid "Deactivate License"
 msgstr ""
 
-#: admin/settings-page.php:4381
+#: admin/settings-page.php:4430
 msgid "Click to remove license from this domain and/or click to use a different key, then paste and activate your new key on the screen that appears."
 msgstr ""
 
-#: admin/settings-page.php:4402
+#: admin/settings-page.php:4451
 msgid "Enable multi-user collaboration features"
 msgstr ""
 
-#: admin/settings-page.php:4405
+#: admin/settings-page.php:4454
 msgid "What this enables:"
 msgstr ""
 
-#: admin/settings-page.php:4408
+#: admin/settings-page.php:4457
 msgid "Detects when another admin takes over editing"
 msgstr ""
 
-#: admin/settings-page.php:4409
+#: admin/settings-page.php:4458
 msgid "Syncs lock status across your browser tabs"
 msgstr ""
 
-#: admin/settings-page.php:4410
+#: admin/settings-page.php:4459
 msgid "Shows who's currently editing and when their session expires"
 msgstr ""
 
-#: admin/settings-page.php:4414
+#: admin/settings-page.php:4463
 msgid "When to enable:"
 msgstr ""
 
-#: admin/settings-page.php:4415
+#: admin/settings-page.php:4464
 msgid "Turn this ON if multiple team members edit settings simultaneously."
 msgstr ""
 
-#: admin/settings-page.php:4416
+#: admin/settings-page.php:4465
 msgid "Leave OFF for solo admin use to reduce server load (~80% fewer requests)."
 msgstr ""
 
-#: admin/settings-page.php:4428
-#: admin/settings-page.php:4432
+#: admin/settings-page.php:4477
+#: admin/settings-page.php:4481
 msgid "Clear Cache"
 msgstr ""
 
-#: admin/settings-page.php:4435
+#: admin/settings-page.php:4484
 msgid "Clears cached search results so the next search fetches fresh results. Use after bulk content changes if results seem stale. Your host's \"Clear cache\" may also clear this."
 msgstr ""
 
-#: admin/settings-page.php:4441
-#: admin/settings-page.php:4445
+#: admin/settings-page.php:4490
+#: admin/settings-page.php:4494
 msgid "Pre-Cache"
 msgstr ""
 
-#: admin/settings-page.php:4448
+#: admin/settings-page.php:4497
 msgid "Warms the query cache with the top 20 tokens (from the API index) and top 20 queries by count from the log (excluding duplicates). Runs automatically after reindex (server + admin), even if settings are locked."
 msgstr ""
 
-#: admin/settings-page.php:4460
+#: admin/settings-page.php:4509
 msgid "Query Cache"
 msgstr ""
 
-#: admin/settings-page.php:4461
+#: admin/settings-page.php:4510
 msgid "Shows which queries are cached and which document IDs each result contains. If a draft still appears, find its post ID here and confirm it was invalidated."
 msgstr ""
 
-#: admin/settings-page.php:4465
+#: admin/settings-page.php:4514
 #: analytics/analytics-ui.php:905
 #: analytics/analytics-ui.php:917
 #: analytics/analytics-ui.php:938
 msgid "Query"
 msgstr ""
 
-#: admin/settings-page.php:4466
+#: admin/settings-page.php:4515
 msgid "Doc IDs in result"
 msgstr ""
 
-#: admin/settings-page.php:4467
+#: admin/settings-page.php:4516
 msgid "Transient exists"
 msgstr ""
 
-#: admin/settings-page.php:4474
+#: admin/settings-page.php:4523
 msgid "No cached queries."
 msgstr ""
 
-#: admin/settings-page.php:4497
+#: admin/settings-page.php:4546
 msgid "Yes"
 msgstr ""
 
-#: admin/settings-page.php:4497
+#: admin/settings-page.php:4546
 msgid "No"
 msgstr ""
 
-#: admin/settings-page.php:4511
+#: admin/settings-page.php:4560
 msgid "Reset All Settings"
 msgstr ""
 
-#: admin/settings-page.php:4515
+#: admin/settings-page.php:4564
 msgid "Reset to Defaults"
 msgstr ""
 
-#: admin/settings-page.php:4519
+#: admin/settings-page.php:4568
 msgid "What this does:"
 msgstr ""
 
-#: admin/settings-page.php:4520
+#: admin/settings-page.php:4569
 msgid "Restores all SearchUs – Site Search for WordPress & WooCommerce settings to their factory defaults."
 msgstr ""
 
-#: admin/settings-page.php:4521
+#: admin/settings-page.php:4570
 msgid "This includes ranking weights, multipliers, crawl settings, SERP options, and all other configuration."
 msgstr ""
 
-#: admin/settings-page.php:4523
+#: admin/settings-page.php:4572
 msgid "What it does NOT affect:"
 msgstr ""
 
-#: admin/settings-page.php:4526
+#: admin/settings-page.php:4575
 msgid "Your search index (content remains indexed)"
 msgstr ""
 
-#: admin/settings-page.php:4527
+#: admin/settings-page.php:4576
 msgid "The Search page created by the plugin"
 msgstr ""
 
-#: admin/settings-page.php:4528
+#: admin/settings-page.php:4577
 msgid "Any crawl queue items"
 msgstr ""
 
-#: admin/settings-page.php:4529
+#: admin/settings-page.php:4578
 msgid "Synonyms (Intent tab)"
 msgstr ""
 
-#: admin/settings-page.php:4530
+#: admin/settings-page.php:4579
 msgid "Inclusions and Exclusions (Crawl tab)"
 msgstr ""
 
-#: admin/settings-page.php:4531
+#: admin/settings-page.php:4580
 msgid "Reordering & injections (SERP > Reordering / Injections)"
 msgstr ""
 
-#: admin/settings-page.php:4534
+#: admin/settings-page.php:4583
 msgid "This action cannot be undone. You will be asked to confirm before proceeding."
 msgstr ""
 
-#: admin/settings-page.php:4540
-#: admin/settings-page.php:4548
+#: admin/settings-page.php:4589
+#: admin/settings-page.php:4597
 msgid "Upload Settings Configuration"
 msgstr ""
 
-#: admin/settings-page.php:4545
+#: admin/settings-page.php:4594
 msgid "Sends a snapshot of allowlisted settings from this WordPress site to the SearchUs API (backup and cross-environment restore). After you change options elsewhere in this admin and use Save, click Upload again if you want that backup to match the site — Download does not upload your current settings."
 msgstr ""
 
-#: admin/settings-page.php:4552
+#: admin/settings-page.php:4601
 msgid "Activate your license and ensure API signing is active to enable upload and download."
 msgstr ""
 
-#: admin/settings-page.php:4558
-#: admin/settings-page.php:4575
+#: admin/settings-page.php:4607
+#: admin/settings-page.php:4624
 msgid "Download Settings Configuration"
 msgstr ""
 
-#: admin/settings-page.php:4562
+#: admin/settings-page.php:4611
 msgid "Fetches a saved snapshot from the API and merges it into this site (restore). It does not read your screen and push to the server — use Upload above to refresh the API backup after local saves. This site’s own backup appears first when available (e.g. after reinstall on the same domain). Other slots show as Production, Staging, or Dev 1, Dev 2, etc. When the source is another domain, site-specific values (this site’s ID, API URL, environment type, domain lock, sitemap URL, and a few other install-specific options) are not overwritten here."
 msgstr ""
 
-#: admin/settings-page.php:4565
+#: admin/settings-page.php:4614
 msgid "The count after upload on the source is the size of the snapshot. The count after download here is how many options were actually merged; it is usually lower because site-specific keys in the snapshot are skipped."
 msgstr ""
 
-#: admin/settings-page.php:4568
+#: admin/settings-page.php:4617
 msgid "Source environment"
 msgstr ""
 
-#: admin/settings-page.php:4570
 #: admin/settings-page.php:4619
+#: admin/settings-page.php:4668
 msgid "— Select environment —"
 msgstr ""
 
-#: admin/settings-page.php:4583
+#: admin/settings-page.php:4632
 msgid "Replace allowlisted settings on this site with the configuration from the selected environment? When the source is another domain, this site keeps its own site ID, API URL, environment type, domain lock, sitemap URL, and other install-specific options."
 msgstr ""
 
-#: admin/settings-page.php:4584
+#: admin/settings-page.php:4633
 msgid "Restore all allowlisted settings from this site’s saved backup on the server? Values in the snapshot (including site ID, API URL, and sitemap URL) will overwrite the matching options here."
 msgstr ""
 
-#: admin/settings-page.php:4598
+#: admin/settings-page.php:4647
 msgid "Loading environments…"
 msgstr ""
 
-#: admin/settings-page.php:4611
+#: admin/settings-page.php:4660
 msgid "Could not load environments."
 msgstr ""
 
-#: admin/settings-page.php:4635
+#: admin/settings-page.php:4684
 msgid "No saved snapshots on the API for this license yet, or another environment uses a different API URL. Upload above (or from another site on the same license), then leave this tab and open Settings again to reload the list."
 msgstr ""
 
-#: admin/settings-page.php:4656
+#: admin/settings-page.php:4705
 msgid "Network error while loading environments."
 msgstr ""
 
-#: admin/settings-page.php:4679
+#: admin/settings-page.php:4728
 msgid "Uploading…"
 msgstr ""
 
-#: admin/settings-page.php:4690
+#: admin/settings-page.php:4739
 msgid "Uploaded."
 msgstr ""
 
-#: admin/settings-page.php:4714
+#: admin/settings-page.php:4763
 msgid "Select an environment first."
 msgstr ""
 
-#: admin/settings-page.php:4723
+#: admin/settings-page.php:4772
 msgid "Downloading…"
 msgstr ""
 
-#: admin/settings-page.php:4735
+#: admin/settings-page.php:4784
 msgid "Done."
 msgstr ""
 
-#: admin/settings-page.php:4776
-#: admin/settings-page.php:4886
-#: admin/settings-page.php:5007
+#: admin/settings-page.php:4825
+#: admin/settings-page.php:4935
+#: admin/settings-page.php:5056
 msgid "Close details"
 msgstr ""
 
-#: admin/settings-page.php:4836
-#: admin/settings-page.php:4871
-#: admin/settings-page.php:4957
-#: admin/settings-page.php:4992
+#: admin/settings-page.php:4885
+#: admin/settings-page.php:4920
+#: admin/settings-page.php:5006
+#: admin/settings-page.php:5041
 msgid "All Index Logs"
 msgstr ""
 
-#: admin/settings-page.php:4843
+#: admin/settings-page.php:4892
 msgid "Auto-Crawl"
 msgstr ""
 
-#: admin/settings-page.php:4865
-#: admin/settings-page.php:4986
+#: admin/settings-page.php:4914
+#: admin/settings-page.php:5035
 msgid "All Logs"
 msgstr ""
 
-#: admin/settings-page.php:4867
-#: admin/settings-page.php:4988
+#: admin/settings-page.php:4916
+#: admin/settings-page.php:5037
 msgid "Complete log history including both auto-crawl and reindex operations (last 100 entries)."
 msgstr ""
 
-#: admin/settings-page.php:4917
-#: admin/settings-page.php:4923
+#: admin/settings-page.php:4966
+#: admin/settings-page.php:4972
 msgid "Rebuilds the search index; results will use the current index until reindex completes."
 msgstr ""
 
-#: admin/settings-page.php:4956
-#: admin/settings-page.php:4964
-#: admin/settings-page.php:4972
+#: admin/settings-page.php:5005
+#: admin/settings-page.php:5013
+#: admin/settings-page.php:5021
 msgid "Reindex Logs"
 msgstr ""
 
-#: admin/settings-page.php:4966
+#: admin/settings-page.php:5015
 msgid "Shows full site reindex operations (last 10 entries)."
 msgstr ""
 
-#: admin/settings-page.php:5061
+#: admin/settings-page.php:5110
 msgid "Toggle save button size"
 msgstr ""
 
-#: admin/settings-page.php:5062
+#: admin/settings-page.php:5111
 #: fw-search-indexer.php:402
 msgid "Minimize"
 msgstr ""
 
-#: admin/settings-page.php:5076
-#: admin/settings-page.php:5103
+#: admin/settings-page.php:5125
+#: admin/settings-page.php:5152
 msgid "Save Changes"
 msgstr ""
 
-#: admin/settings-page.php:5101
+#: admin/settings-page.php:5150
 msgid "SAVE"
 msgstr ""
 

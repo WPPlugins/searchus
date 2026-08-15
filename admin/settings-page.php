@@ -1152,7 +1152,22 @@ function fw_si_render_url_usage_block() {
       )
     );
     echo '</p>';
+    if ( $capped_n > 0 ) {
+      echo '<p class="description" style="margin:0 0 8px 0;">';
+      echo esc_html(
+        sprintf(
+          /* translators: %s: eligible URLs not stored because the API plan cap was reached. */
+          __( '%s additional eligible URLs were not stored. Use Crawl > Inclusion to prioritize content and media within your plan limit.', 'searchus' ),
+          number_format_i18n( $capped_n )
+        )
+      );
+      echo '</p>';
+    }
     echo '<p class="fw-si-index-limit-upgrade-row" style="margin:0 0 12px 0;">';
+    printf(
+      '<a href="#crawl-settings" class="button fw-si-open-crawl-settings">%s</a> ',
+      esc_html__( 'Review Crawl Inclusion', 'searchus' )
+    );
     printf(
       '<a href="%s" target="_blank" rel="noopener noreferrer" class="button button-primary">%s</a>',
       esc_url( $sub_url ),
@@ -1978,6 +1993,39 @@ add_action( 'wp_ajax_fw_si_discover_sitemap', function () {
   wp_send_json_error( [ 'message' => __( 'No valid sitemap found. You can enter the URL manually.', 'searchus' ) ] );
 });
 
+/**
+ * Build the completion message from API-authoritative index classifications.
+ *
+ * @return array{message:string,api_url_count:int,index_capped_count:int}
+ */
+function fw_si_reindex_completion_summary(): array {
+  $stored = function_exists( 'fw_si_get_indexed_url_count' )
+    ? fw_si_get_indexed_url_count()
+    : (int) get_option( 'fw_si_api_indexed_url_count', 0 );
+  $capped = function_exists( 'fw_si_get_last_api_index_capped_count' )
+    ? fw_si_get_last_api_index_capped_count()
+    : 0;
+
+  if ( $capped <= 0 ) {
+    return array(
+      'message'            => __( 'Reindex completed', 'searchus' ),
+      'api_url_count'      => max( 0, $stored ),
+      'index_capped_count' => 0,
+    );
+  }
+
+  return array(
+    'message' => sprintf(
+      /* translators: 1: URLs stored by SearchUs, 2: eligible URLs not stored because the API plan cap was reached. */
+      __( 'Reindex completed. SearchUs stored %1$s URLs. %2$s additional eligible URLs were not stored because your plan’s index limit was reached. To prioritize what is indexed, review Crawl > Inclusion, or manage your plan.', 'searchus' ),
+      number_format_i18n( $stored ),
+      number_format_i18n( $capped )
+    ),
+    'api_url_count'      => max( 0, $stored ),
+    'index_capped_count' => max( 0, $capped ),
+  );
+}
+
 /* =========================================================
    AJAX - RUN FULL REINDEX
 ========================================================= */
@@ -2077,10 +2125,12 @@ add_action( 'wp_ajax_fw_si_run_reindex', function () {
     ) );
   }
 
-  wp_send_json_success([
-    'message' => __( 'Reindex completed', 'searchus' ),
-    'api_url_count' => $api_count,
-  ]);
+  $summary = fw_si_reindex_completion_summary();
+  // Preserve the directly observed API count if local usage sync has not caught up yet.
+  if ( $summary['api_url_count'] <= 0 && $api_count > 0 ) {
+    $summary['api_url_count'] = $api_count;
+  }
+  wp_send_json_success( $summary );
 });
 
 /* =========================================================
@@ -2184,11 +2234,10 @@ add_action( 'wp_ajax_fw_si_poll_reindex_job', function () {
     } else {
       do_action( 'fw_si_reindex_completed' );
     }
-    wp_send_json_success( array(
-      'status'  => 'completed',
-      'job_id'  => $job_id,
-      'message' => __( 'Reindex completed', 'searchus' ),
-    ) );
+    $summary = fw_si_reindex_completion_summary();
+    $summary['status'] = 'completed';
+    $summary['job_id'] = $job_id;
+    wp_send_json_success( $summary );
   }
 
   if ( $status === 'failed' ) {

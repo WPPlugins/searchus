@@ -2,8 +2,8 @@
 Contributors: funnelwon
 Tags: site search, wordpress search, woocommerce search, internal search, product search
 Requires at least: 5.9
-Tested up to: 7.0.3
-Stable tag: 2.0.2
+Tested up to: 7.0
+Stable tag: 2.0.3
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -233,6 +233,10 @@ When reporting issues, include WordPress version, PHP version, active theme, and
 
 == Changelog ==
 
+= 2.0.3 =
+* Let the SearchUs API apply plan URL limits to full reindexes, then show how many eligible URLs were stored or excluded by the API plan cap.
+* Add Crawl > Inclusion guidance when an index reaches its API plan limit, so site owners can prioritize content and media without plugin-side plan enforcement.
+
 = 2.0.2 =
 * Fix mobile SERP product/image grids overflowing the viewport (fixed 225px tracks). Tiles now use fluid two-column columns that fit theme content width without horizontal scrolling.
 
@@ -268,6 +272,9 @@ When reporting issues, include WordPress version, PHP version, active theme, and
 * WordPress.org compliance: all plugin settings available on every plan; plan limits (indexed URLs, monthly queries, reindex allowance, attribution) enforced by the SearchUs API only. Readme and External services documentation updated accordingly.
 
 == Upgrade Notice ==
+
+= 2.0.3 =
+Improves large-site reindex handling and clearly reports API plan-cap results with Crawl inclusion guidance.
 
 = 2.0.2 =
 Fixes mobile search result grids so product and media tiles fit the screen without sideways scrolling.

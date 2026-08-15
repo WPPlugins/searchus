@@ -7222,3 +7222,39 @@ document.addEventListener('DOMContentLoaded', function () {
     resetForm();
   })();
 })();
+
+// Open Crawl > Inclusion from API cap guidance rendered in index logs.
+(function () {
+  document.addEventListener('click', function (event) {
+    var link = event.target && event.target.closest
+      ? event.target.closest('.fw-si-open-crawl-settings')
+      : null;
+    if (!link) return;
+    event.preventDefault();
+
+    var drawer = document.getElementById('lock-drawer');
+    if (!drawer) return;
+    drawer.classList.add('is-open');
+
+    var edge = drawer.querySelector('.fw-drawer-edge');
+    if (edge) {
+      edge.setAttribute('aria-expanded', 'true');
+      var label = edge.querySelector('.fw-drawer-label');
+      if (label && window.fwSiData && fwSiData.i18nCollapse) {
+        label.textContent = fwSiData.i18nCollapse;
+      }
+    }
+
+    var crawlTab = drawer.querySelector('#lock-drawer-tabs a[data-subtab="crawl-settings"]');
+    if (crawlTab) {
+      crawlTab.click();
+    }
+    var inclusionTab = drawer.querySelector(
+      '.fw-si-subtab-panel[data-subtab="crawl-settings"] a[data-subtab="index-inclusion"]'
+    );
+    if (inclusionTab) {
+      inclusionTab.click();
+    }
+    window.location.hash = 'crawl-settings';
+  });
+})();
