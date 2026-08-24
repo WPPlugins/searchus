@@ -296,7 +296,7 @@ function fw_si_query_cache_tokens_for_query( $query, $index = null ) {
 	}
 	if ( function_exists( 'fw_si_resolve_query_tokens_for_intent_check' ) ) {
 		$index = is_array( $index ) ? $index : [];
-		$expanded = fw_si_resolve_query_tokens_for_intent_check( $tokens, $index );
+		$expanded = fw_si_resolve_query_tokens_for_intent_check( $tokens, $index, is_string( $query ) ? $query : '' );
 		if ( is_array( $expanded ) ) {
 			$tokens = array_values( array_unique( array_merge( $tokens, $expanded ) ) );
 		}

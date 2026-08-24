@@ -80,7 +80,7 @@ function fw_si_result_control_expanded_token_set( string $text ): array {
 	if ( empty( $tokens ) ) {
 		return [];
 	}
-	$resolved = fw_si_resolve_query_tokens_for_intent_check( $tokens, [] );
+	$resolved = fw_si_resolve_query_tokens_for_intent_check( $tokens, [], $text );
 	$set      = [];
 	foreach ( $resolved as $t ) {
 		if ( is_string( $t ) && $t !== '' ) {

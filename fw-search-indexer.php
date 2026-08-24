@@ -4,7 +4,7 @@
  *
  * Plugin Name: SearchUs – Site Search for WordPress and WooCommerce
  * Description: Intelligent indexing, intent scoring, and SERP control for WordPress.
- * Version: 2.0.6
+ * Version: 2.0.7
  * Author: FunnelWon
  * Author URI: https://searchus.funnelwon.com
  * License: GPL v2 or later

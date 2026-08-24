@@ -78,6 +78,79 @@ function fw_si_get_synonym_map() {
 }
 
 /**
+ * Normalize a query or synonym phrase for phrase-level matching.
+ */
+function fw_si_normalize_synonym_query( string $query ): string {
+  $query = strtolower( trim( $query ) );
+  if ( $query === '' ) {
+    return '';
+  }
+  return preg_replace( '/\s+/u', ' ', $query ) ?? $query;
+}
+
+/**
+ * True when a synonym phrase appears as whole words inside a normalized query.
+ */
+function fw_si_synonym_phrase_in_query( string $phrase_norm, string $query_norm ): bool {
+  if ( $phrase_norm === '' || $query_norm === '' ) {
+    return false;
+  }
+  $pattern = '/(?:^|\s)' . preg_quote( $phrase_norm, '/' ) . '(?:\s|$)/u';
+  return (bool) preg_match( $pattern, ' ' . $query_norm . ' ' );
+}
+
+/**
+ * Longest phrase-level synonym match for a query (e.g. "search ads" → ppc, not seo via "search").
+ *
+ * @param string     $query Raw user query.
+ * @param array|null $map   Optional synonym map; defaults to stored map.
+ * @return array|null ['phrase' => string, 'canonical' => string] or null.
+ */
+function fw_si_find_best_synonym_phrase_match( string $query, ?array $map = null ): ?array {
+  $norm = fw_si_normalize_synonym_query( $query );
+  if ( $norm === '' ) {
+    return null;
+  }
+
+  $map = is_array( $map ) ? $map : fw_si_get_synonym_map();
+  if ( empty( $map ) ) {
+    return null;
+  }
+
+  $best     = null;
+  $best_len = 0;
+
+  foreach ( $map as $canonical => $phrases ) {
+    if ( $norm === $canonical ) {
+      return null;
+    }
+
+    foreach ( $phrases as $phrase ) {
+      $phrase_norm = fw_si_normalize_synonym_query( $phrase );
+      if ( $phrase_norm === '' || $phrase_norm === $canonical ) {
+        continue;
+      }
+
+      $matches = ( $norm === $phrase_norm ) || fw_si_synonym_phrase_in_query( $phrase_norm, $norm );
+      if ( ! $matches ) {
+        continue;
+      }
+
+      $len = strlen( $phrase_norm );
+      if ( $len > $best_len ) {
+        $best     = [
+          'phrase'    => $phrase_norm,
+          'canonical' => $canonical,
+        ];
+        $best_len = $len;
+      }
+    }
+  }
+
+  return $best;
+}
+
+/**
  * Build precomputed synonym expansion map for query-time lookup.
  * Each token in a synonym group (canonical + tokenized phrases) expands to the full group.
  *
@@ -209,10 +282,25 @@ function fw_si_resolve_intent_tokens( array $tokens, array $keywords ): array {
  *
  * @param array      $query_tokens Tokenized search query
  * @param array|null $index        Optional. Full index containing _synonym_expansion. If null, loaded from DB.
+ * @param string     $query_string Optional raw query for phrase-level synonym matching.
  * @return array Unique tokens to check against primary_token
  */
-function fw_si_resolve_query_tokens_for_intent_check( array $query_tokens, ?array $index = null ): array {
+function fw_si_resolve_query_tokens_for_intent_check( array $query_tokens, ?array $index = null, string $query_string = '' ): array {
   $index = is_array( $index ) ? $index : [];
+  $query_string = trim( $query_string );
+  if ( $query_string === '' && ! empty( $query_tokens ) ) {
+    $query_string = implode( ' ', $query_tokens );
+  }
+
+  $phrase_match = function_exists( 'fw_si_find_best_synonym_phrase_match' )
+    ? fw_si_find_best_synonym_phrase_match( $query_string )
+    : null;
+
+  if ( is_array( $phrase_match ) && ! empty( $phrase_match['canonical'] ) ) {
+    $check = $query_tokens;
+    $check[] = $phrase_match['canonical'];
+    return array_values( array_unique( $check ) );
+  }
 
   // Debug: force fallback mode via filter (for testing)
   $force_fallback = apply_filters( 'fw_si_force_synonym_fallback', false );
@@ -269,8 +357,17 @@ function fw_si_get_synonym_match_for_display( string $query ): ?array {
   if ( $query === '' || ! function_exists( 'fw_si_tokenize' ) ) {
     return null;
   }
+
+  $phrase_match = fw_si_find_best_synonym_phrase_match( $query );
+  if ( is_array( $phrase_match ) && ! empty( $phrase_match['phrase'] ) && ! empty( $phrase_match['canonical'] ) ) {
+    return [
+      'query'     => $phrase_match['phrase'],
+      'canonical' => $phrase_match['canonical'],
+    ];
+  }
+
   $tokens = fw_si_tokenize( $query );
-  $map = fw_si_get_synonym_map();
+  $map    = fw_si_get_synonym_map();
   if ( empty( $map ) ) {
     return null;
   }
@@ -280,6 +377,13 @@ function fw_si_get_synonym_match_for_display( string $query ): ?array {
         return null;
       }
       foreach ( $phrases as $phrase ) {
+        $phrase_norm = fw_si_normalize_synonym_query( $phrase );
+        if ( $phrase_norm === '' ) {
+          continue;
+        }
+        if ( str_contains( $phrase_norm, ' ' ) ) {
+          continue;
+        }
         $phrase_tokens = fw_si_tokenize( $phrase );
         if ( in_array( $qt, $phrase_tokens, true ) ) {
           return [ 'query' => $qt, 'canonical' => $canonical ];

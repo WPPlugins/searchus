@@ -3,7 +3,7 @@ Contributors: funnelwon
 Tags: site search, wordpress search, woocommerce search, internal search, product search
 Requires at least: 5.9
 Tested up to: 7.0
-Stable tag: 2.0.6
+Stable tag: 2.0.7
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -233,6 +233,9 @@ When reporting issues, include WordPress version, PHP version, active theme, and
 
 == Changelog ==
 
+= 2.0.7 =
+* Improved phrase synonyms: multi-word queries like "search ads" match the longest synonym phrase (e.g. ppc) instead of a single ambiguous token (e.g. search → seo).
+
 = 2.0.4 =
 * Show the API plan-cap reindex summary dialog before reload, with Crawl Inclusion and upgrade actions.
 
@@ -275,6 +278,9 @@ When reporting issues, include WordPress version, PHP version, active theme, and
 * WordPress.org compliance: all plugin settings available on every plan; plan limits (indexed URLs, monthly queries, reindex allowance, attribution) enforced by the SearchUs API only. Readme and External services documentation updated accordingly.
 
 == Upgrade Notice ==
+
+= 2.0.7 =
+Improved phrase synonyms for clearer intent matching on multi-word searches.
 
 = 2.0.4 =
 Shows the plan-cap reindex summary with Crawl Inclusion guidance before the admin page reloads.
