@@ -1104,7 +1104,7 @@ function fw_si_render_reindex_button() {
  * @return string
  */
 function fw_si_get_manage_subscription_url(): string {
-  return (string) apply_filters( 'fw_si_manage_subscription_url', 'https://searchus.funnelwon.com/account' );
+  return (string) apply_filters( 'fw_si_manage_subscription_url', 'https://searchus.io/account' );
 }
 
 /* =========================================================
@@ -2014,7 +2014,7 @@ function fw_si_reindex_completion_summary(): array {
     : 0;
   $sub_url = function_exists( 'fw_si_get_manage_subscription_url' )
     ? fw_si_get_manage_subscription_url()
-    : 'https://searchus.funnelwon.com/account';
+    : 'https://searchus.io/account';
 
   if ( $capped <= 0 ) {
     return array(
@@ -3181,7 +3181,7 @@ function fw_si_render_unactivated_view() {
 	$restore_nonce  = wp_create_nonce( 'fw_si_restore_license_after_activate' );
 	$ajax_url       = admin_url( 'admin-ajax.php' );
 	$settings_url   = admin_url( 'admin.php?page=searchus' );
-	$dashboard_url  = 'https://searchus.funnelwon.com';
+	$dashboard_url  = 'https://searchus.io';
 	?>
 	<div class="wrap fw-si-admin fw-si-unactivated">
 		<h1 class="fw-si-plugin-title fw-si-plugin-title--unactivated"><?php fw_si_render_admin_title_brand(); ?></h1>
@@ -3229,7 +3229,7 @@ function fw_si_render_unactivated_view() {
 				printf(
 					/* translators: %s: URL to dashboard */
 					esc_html__( 'Or register at %s', 'searchus' ),
-					'<a href="' . esc_url( $dashboard_url ) . '" target="_blank" rel="noopener noreferrer">searchus.funnelwon.com</a>'
+					'<a href="' . esc_url( $dashboard_url ) . '" target="_blank" rel="noopener noreferrer">searchus.io</a>'
 				);
 				?>
 			</p>
@@ -3349,7 +3349,7 @@ function fw_si_render_unactivated_view() {
 								registerMsg.textContent = <?php echo wp_json_encode( __( 'Check your email to verify your account. After verifying, copy your API key from the dashboard and paste it in the box below.', 'searchus' ) ); ?>;
 								registerMsg.className = 'fw-si-register-message notice notice-success';
 							} else {
-								registerMsg.textContent = (res && res.data && res.data.message) ? res.data.message : <?php echo wp_json_encode( __( 'Registration failed. Try again or register at searchus.funnelwon.com', 'searchus' ) ); ?>;
+								registerMsg.textContent = (res && res.data && res.data.message) ? res.data.message : <?php echo wp_json_encode( __( 'Registration failed. Try again or register at searchus.io', 'searchus' ) ); ?>;
 								registerMsg.className = 'fw-si-register-message notice notice-error';
 							}
 						})
@@ -5117,7 +5117,7 @@ function fw_si_settings_page() {
 	<!-- Plugin Footer -->
 	<div class="fw-si-plugin-footer" style="text-align:center;padding:0;color:#888;font-size:13px;">
 	  Copyright &copy; <span id="fw-si-footer-year"></span>
-	  <a href="https://searchus.funnelwon.com/" target="_blank" rel="noopener noreferrer" style="color:#888;text-decoration:underline;">SearchUs</a>
+	  <a href="https://searchus.io/" target="_blank" rel="noopener noreferrer" style="color:#888;text-decoration:underline;">SearchUs</a>
 	  by
 	  <a href="https://funnelwon.com" target="_blank" rel="noopener noreferrer" style="color:#888;text-decoration:underline;">FunnelWon.com</a> LLC
 	</div>

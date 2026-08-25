@@ -563,7 +563,7 @@ add_action( 'wp_footer', function () {
   ?>
   (function(){
     var C='fw-si-serp-api-0',PACK=<?php echo wp_json_encode( $fw_si_pack ); ?>;
-    var HREFS=['https://searchus.funnelwon.com','https://funnelwon.com/'];
+    var HREFS=['https://searchus.io','https://funnelwon.com/'];
     var REL='noopener';
     function slotKey(el){
       var k=el.getAttribute('data-fw-si-a0-slot');

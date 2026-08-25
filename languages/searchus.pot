@@ -34,7 +34,7 @@ msgstr ""
 
 #. Author URI of the plugin
 #: fw-search-indexer.php
-msgid "https://searchus.funnelwon.com"
+msgid "https://searchus.io"
 msgstr ""
 
 #: admin/admin-menu.php:13
@@ -1569,7 +1569,7 @@ msgid "Add another license"
 msgstr ""
 
 #: admin/settings-page.php:3352
-msgid "Registration failed. Try again or register at searchus.funnelwon.com"
+msgid "Registration failed. Try again or register at searchus.io"
 msgstr ""
 
 #: admin/settings-page.php:3357

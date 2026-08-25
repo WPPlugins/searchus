@@ -3,12 +3,12 @@ Contributors: funnelwon
 Tags: site search, wordpress search, woocommerce search, internal search, product search
 Requires at least: 5.9
 Tested up to: 7.0
-Stable tag: 2.0.7
+Stable tag: 2.0.8
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 Author: FunnelWon
-Author URI: https://searchus.funnelwon.com
+Author URI: https://searchus.io
 
 Site search for WordPress and WooCommerce — ranked results, product filters, Buy Now from search, and Smart 404 recovery.
 
@@ -68,7 +68,7 @@ After license activation, SearchUs securely communicates with the FunnelWon serv
 
 == External services ==
 
-This plugin connects to **FunnelWon SearchUs** (hosted API and account dashboard at https://searchus.funnelwon.com). Use of the service is subject to our Terms and Privacy (links below).
+This plugin connects to **FunnelWon SearchUs** (hosted API and account dashboard at https://searchus.io). Use of the service is subject to our Terms and Privacy (links below).
 
 **When data is sent**
 
@@ -92,8 +92,8 @@ This plugin connects to **FunnelWon SearchUs** (hosted API and account dashboard
 
 **Legal**
 
-* Terms of Service: https://searchus.funnelwon.com/tos/
-* Privacy Policy: https://searchus.funnelwon.com/privacy/
+* Terms of Service: https://searchus.io/tos/
+* Privacy Policy: https://searchus.io/privacy/
 
 For more detail, see the **Privacy** section below and the in-plugin FAQ.
 
@@ -128,8 +128,8 @@ SearchUs is **not** designed to collect visitor identities for marketing. Howeve
 
 Use of the hosted SearchUs service is governed by our **Terms of Service** and **Privacy Policy** on the SearchSaaS dashboard site:
 
-* **Terms of Service:** https://searchus.funnelwon.com/tos/
-* **Privacy Policy:** https://searchus.funnelwon.com/privacy/
+* **Terms of Service:** https://searchus.io/tos/
+* **Privacy Policy:** https://searchus.io/privacy/
 
 For retention, security, legal bases, subprocessors, and other details, see the Privacy Policy link above. That policy governs FunnelWon / SearchUs as the service provider; your site still needs its own policy where required. The Privacy Policy is also published at https://funnelwon.com/privacy/ for convenience.
 
@@ -214,7 +214,7 @@ This is **one plugin** with the same settings UI on every plan. Upgrading means 
 * More frequent **full reindexes** when your plan allows (the service returns allowance and retry timing in usage/API responses—not hidden timers in the plugin).
 * **Attribution removal** on results where your paid license and API response allow it.
 
-Ranking weights, intent, media extraction, SERP injections, reordering, and multi-user mode remain available in the plugin; the service applies your saved configuration when processing search and indexing. For plan comparison and pricing, see https://searchus.funnelwon.com/
+Ranking weights, intent, media extraction, SERP injections, reordering, and multi-user mode remain available in the plugin; the service applies your saved configuration when processing search and indexing. For plan comparison and pricing, see https://searchus.io/
 
 = Where can I find documentation? =
 
@@ -227,9 +227,12 @@ In most cases, yes. **After license activation**, the plugin adds a dedicated se
 = Where can I report bugs, request features, or get help? =
 
 * **WordPress.org users:** use the plugin’s **Support** tab / forum on this listing.
-* **License customers:** use the support channel provided with your SearchUs by FunnelWon subscription (see https://searchus.funnelwon.com).
+* **License customers:** use the support channel provided with your SearchUs by FunnelWon subscription (see https://searchus.io).
 
 When reporting issues, include WordPress version, PHP version, active theme, and (if asked) a paste of **Tools → Site Health → Info**—see the Privacy section.
+
+= 2.0.8 =
+* Point dashboard, attribution, and upgrade links to searchus.io.
 
 == Changelog ==
 
@@ -276,6 +279,9 @@ When reporting issues, include WordPress version, PHP version, active theme, and
 = 1.0.0 =
 * Initial release: SERP page template, redirect, Smart 404, intent/synonyms, ranking and media controls in admin, "Did you mean?", crawl/reindex, URL and DOM exclusions, settings lock, optional local rate limits and junk-query guard. PHP 7.4+ supported via polyfills.
 * WordPress.org compliance: all plugin settings available on every plan; plan limits (indexed URLs, monthly queries, reindex allowance, attribution) enforced by the SearchUs API only. Readme and External services documentation updated accordingly.
+
+= 2.0.8 =
+Dashboard and attribution links now use searchus.io.
 
 == Upgrade Notice ==
 

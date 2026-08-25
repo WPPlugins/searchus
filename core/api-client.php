@@ -448,7 +448,7 @@ function fw_si_parse_api_error_body_for_display( $detail ) {
     'message'              => '',
     'code'                 => '',
     'retry_after_seconds'  => 0,
-    'upgrade_url'          => (string) apply_filters( 'fw_si_manage_subscription_url', 'https://searchus.funnelwon.com/account' ),
+    'upgrade_url'          => (string) apply_filters( 'fw_si_manage_subscription_url', 'https://searchus.io/account' ),
   );
   $detail = trim( (string) $detail );
   if ( $detail === '' ) {
@@ -550,7 +550,7 @@ function fw_si_format_retry_after_seconds_for_display( $seconds ) {
  * @return array{message:string,message_html:string,upgrade_url:string,limit_code:string}
  */
 function fw_si_build_index_push_failure_admin_notice( $push_diag ) {
-  $upgrade_url = (string) apply_filters( 'fw_si_manage_subscription_url', 'https://searchus.funnelwon.com/account' );
+  $upgrade_url = (string) apply_filters( 'fw_si_manage_subscription_url', 'https://searchus.io/account' );
   $fallback    = __( 'SearchUs could not update your cloud index. Try again later or manage your plan on the SearchUs account site.', 'searchus' );
 
   if ( ! is_array( $push_diag ) ) {

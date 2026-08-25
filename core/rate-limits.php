@@ -266,7 +266,7 @@ function fw_si_build_reindex_limit_notice_from_eligibility( array $elig ) {
   return array(
     'message'      => $detail,
     'message_html' => '',
-    'upgrade_url'  => (string) apply_filters( 'fw_si_manage_subscription_url', 'https://searchus.funnelwon.com/account' ),
+    'upgrade_url'  => (string) apply_filters( 'fw_si_manage_subscription_url', 'https://searchus.io/account' ),
     'limit_code'   => $code,
   );
 }
