@@ -2,8 +2,8 @@
 Contributors: funnelwon
 Tags: site search, wordpress search, woocommerce search, internal search, product search
 Requires at least: 5.9
-Tested up to: 7.0
-Stable tag: 2.0.8
+Tested up to: 7.1
+Stable tag: 2.0.9
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -234,6 +234,9 @@ When reporting issues, include WordPress version, PHP version, active theme, and
 = 2.0.8 =
 * Point dashboard, attribution, and upgrade links to searchus.io.
 
+= 2.0.9 =
+* Declare compatibility with WordPress 7.1 (Tested up to).
+
 == Changelog ==
 
 = 2.0.7 =
@@ -282,6 +285,9 @@ When reporting issues, include WordPress version, PHP version, active theme, and
 
 = 2.0.8 =
 Dashboard and attribution links now use searchus.io.
+
+= 2.0.9 =
+Declares Tested up to WordPress 7.1 so the Plugins screen no longer shows “not tested with your current version.”
 
 == Upgrade Notice ==
 
