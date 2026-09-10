@@ -278,6 +278,10 @@ add_action( 'admin_init', function () {
 		  $config['blog_multiplier'] = (float) $config['blog_multiplier'];
 		}
 
+		if ( isset( $config['page_multiplier'] ) ) {
+		  $config['page_multiplier'] = (float) $config['page_multiplier'];
+		}
+
 		if ( isset( $config['product_multiplier'] ) ) {
 		  $config['product_multiplier'] = (float) $config['product_multiplier'];
 		}
@@ -649,6 +653,14 @@ add_action( 'admin_init', function () {
     'fw_si_config_blog_multiplier',
     __( 'Blog Post Multiplier', 'searchus' ),
     'fw_si_render_rank_blog_multiplier',
+    'searchus',
+    'fw_si_ranking_multipliers'
+  );
+
+  add_settings_field(
+    'fw_si_config_page_multiplier',
+    __( 'Page Multiplier', 'searchus' ),
+    'fw_si_render_rank_page_multiplier',
     'searchus',
     'fw_si_ranking_multipliers'
   );

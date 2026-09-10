@@ -27,6 +27,10 @@ function fw_si_get_page_type_multiplier( $post_id ) {
     $multiplier *= (float) fw_si_config( 'blog_multiplier' );
   }
 
+  if ( $post->post_type === 'page' ) {
+    $multiplier *= (float) fw_si_config( 'page_multiplier', 1 );
+  }
+
   /**
    * Product multiplier (e.g. WooCommerce products)
    */

@@ -80,6 +80,7 @@ function fw_si_config_defaults() {
 
     // Ranking multipliers
     'blog_multiplier'     => 0.4,
+    'page_multiplier'     => 1,
     'product_multiplier'  => 1,
     'homepage_boost'      => 0.7,
     'url_depth_enabled'   => true,

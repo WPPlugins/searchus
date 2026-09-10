@@ -3003,6 +3003,7 @@ add_action( 'wp_ajax_fw_si_reset_all_settings', function () {
       // Ranking multipliers
       'homepage_boost'         => 0.7,
       'blog_multiplier'        => 0.4,
+      'page_multiplier'       => 1,
       'product_multiplier'     => 1,
       'url_depth_enabled'      => true,
       

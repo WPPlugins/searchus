@@ -1318,7 +1318,18 @@ function fw_si_render_rank_blog_multiplier() {
   fw_si_render_slider_with_default_marker( 0, 2, 0.05, $value, $def, 'fw_si_config[blog_multiplier]' );
   ?>
   <p class="description">
-      <?php echo wp_kses_post( __( 'Multiplies final relevance score for <strong>blog posts</strong> only.', 'searchus' ) ); ?>
+      <?php echo wp_kses_post( __( 'Multiplies the search score for <strong>blog posts</strong> (0.5 = half as relevant as a matching page). 0 hides posts.', 'searchus' ) ); ?>
+    </p>
+<?php }
+
+function fw_si_render_rank_page_multiplier() {
+  $config  = get_option( 'fw_si_config', [] );
+  $def     = (float) fw_si_config_defaults()['page_multiplier'];
+  $value   = isset( $config['page_multiplier'] ) ? (float) $config['page_multiplier'] : $def;
+  fw_si_render_slider_with_default_marker( 0, 2, 0.05, $value, $def, 'fw_si_config[page_multiplier]' );
+  ?>
+  <p class="description">
+      <?php echo wp_kses_post( __( 'Multiplies the search score for <strong>pages</strong> (service/landing pages). 1.0 is neutral; above 1.0 boosts pages over posts with the same matches.', 'searchus' ) ); ?>
     </p>
 <?php }
 
@@ -1329,7 +1340,7 @@ function fw_si_render_rank_product_multiplier() {
   fw_si_render_slider_with_default_marker( 0, 2, 0.05, $value, $def, 'fw_si_config[product_multiplier]' );
   ?>
   <p class="description">
-      <?php echo wp_kses_post( __( 'Multiplies final relevance score for <strong>product</strong> post type only (e.g. WooCommerce products).', 'searchus' ) ); ?>
+      <?php echo wp_kses_post( __( 'Multiplies the search score for <strong>product</strong> post type only (e.g. WooCommerce products).', 'searchus' ) ); ?>
     </p>
 <?php }
 

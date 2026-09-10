@@ -104,6 +104,30 @@ function fw_si_config_keys_layout_only() {
 }
 
 /**
+ * Normalize a config value so Save-with-no-edits does not look like a change
+ * (0.2 vs "0.2", true vs 1, array key order).
+ *
+ * @param mixed $v Raw stored or POSTed value.
+ * @return mixed
+ */
+function fw_si_normalize_config_value_for_compare( $v ) {
+  if ( is_array( $v ) ) {
+    ksort( $v );
+    foreach ( $v as $k => $item ) {
+      $v[ $k ] = fw_si_normalize_config_value_for_compare( $item );
+    }
+    return $v;
+  }
+  if ( is_bool( $v ) ) {
+    return $v ? 1 : 0;
+  }
+  if ( is_numeric( $v ) ) {
+    return (float) $v;
+  }
+  return $v;
+}
+
+/**
  * Whether two option values are different (arrays compared by JSON for simplicity).
  *
  * @param mixed $old
@@ -111,10 +135,8 @@ function fw_si_config_keys_layout_only() {
  * @return bool
  */
 function fw_si_option_value_changed( $old, $new ) {
-  if ( is_array( $old ) && is_array( $new ) ) {
-    return wp_json_encode( $old ) !== wp_json_encode( $new );
-  }
-  return $old !== $new;
+  return wp_json_encode( fw_si_normalize_config_value_for_compare( $old ) )
+    !== wp_json_encode( fw_si_normalize_config_value_for_compare( $new ) );
 }
 
 /**
@@ -474,6 +496,7 @@ function fw_si_build_config_payload_for_api() {
     $index_pt = [ 'page', 'post' ];
   }
   $payload['index_post_types'] = array_values( $index_pt );
+  $payload['page_on_front'] = (int) get_option( 'page_on_front', 0 );
   // Smart 404: so API and plugin can align behavior
   $payload['smart_404_enabled'] = (bool) get_option( 'fw_si_smart_404_enabled', true );
   // Synonyms: so API has current map for query-time expansion without requiring reindex
@@ -546,18 +569,35 @@ function fw_si_push_config_to_api( $clear_cache = true ) {
 /**
  * Clear all cached API query responses so the next search uses fresh API config/index.
  * Called after config push so synonym/config changes take effect immediately.
+ *
+ * Ranking multipliers affect every query, so this drops the whole search cache.
+ * Uses delete_transient() first so object-cache hosts (Redis) actually drop entries;
+ * SQL only catches leftovers still in wp_options.
  */
 function fw_si_clear_api_query_cache() {
-  global $wpdb;
-  if ( ! $wpdb || ! isset( $wpdb->options ) ) {
-    return;
+  $map = [];
+  if ( defined( 'FW_SI_OPTION_QUERY_CACHE_MAP' ) ) {
+    $raw = get_option( FW_SI_OPTION_QUERY_CACHE_MAP, [] );
+    if ( is_array( $raw ) ) {
+      $map = $raw;
+    }
   }
-  $like = $wpdb->esc_like( '_transient_fw_si_query_' ) . '%';
-  // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bulk delete API query transients after config sync.
-  $wpdb->query( $wpdb->prepare( "DELETE FROM " . $wpdb->options . " WHERE option_name LIKE %s", $like ) );
-  $like_timeout = $wpdb->esc_like( '_transient_timeout_fw_si_query_' ) . '%';
-  // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-  $wpdb->query( $wpdb->prepare( "DELETE FROM " . $wpdb->options . " WHERE option_name LIKE %s", $like_timeout ) );
+  foreach ( array_keys( $map ) as $cache_key ) {
+    if ( is_string( $cache_key ) && $cache_key !== '' ) {
+      delete_transient( $cache_key );
+    }
+  }
+
+  global $wpdb;
+  if ( $wpdb && isset( $wpdb->options ) ) {
+    $like = $wpdb->esc_like( '_transient_fw_si_query_' ) . '%';
+    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bulk delete leftover API query transients after object-cache deletes.
+    $wpdb->query( $wpdb->prepare( "DELETE FROM " . $wpdb->options . " WHERE option_name LIKE %s", $like ) );
+    $like_timeout = $wpdb->esc_like( '_transient_timeout_fw_si_query_' ) . '%';
+    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+    $wpdb->query( $wpdb->prepare( "DELETE FROM " . $wpdb->options . " WHERE option_name LIKE %s", $like_timeout ) );
+  }
+
   if ( function_exists( 'fw_si_query_cache_clear_map' ) ) {
     fw_si_query_cache_clear_map();
   }

@@ -3,7 +3,7 @@ Contributors: funnelwon
 Tags: site search, wordpress search, woocommerce search, internal search, product search
 Requires at least: 5.9
 Tested up to: 7.1
-Stable tag: 2.0.9
+Stable tag: 2.0.10
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -237,7 +237,21 @@ When reporting issues, include WordPress version, PHP version, active theme, and
 = 2.0.9 =
 * Declare compatibility with WordPress 7.1 (Tested up to).
 
+= 2.0.10 =
+* Ranking multipliers now scale the search score (e.g. Posts 0.5 = half as relevant). 0 still hides that type.
+* Added a Page multiplier so pages can be suppressed or boosted the same way.
+
 == Changelog ==
+
+= 2.0.10 =
+* Ranking multipliers now scale the search score (e.g. Posts 0.5 = half as relevant). 0 still hides that type.
+* Added a Page multiplier so pages can be suppressed or boosted the same way.
+
+= 2.0.9 =
+* Declare compatibility with WordPress 7.1 (Tested up to).
+
+= 2.0.8 =
+* Point dashboard, attribution, and upgrade links to searchus.io.
 
 = 2.0.7 =
 * Improved phrase synonyms: multi-word queries like "search ads" match the longest synonym phrase (e.g. ppc) instead of a single ambiguous token (e.g. search → seo).
@@ -289,7 +303,19 @@ Dashboard and attribution links now use searchus.io.
 = 2.0.9 =
 Declares Tested up to WordPress 7.1 so the Plugins screen no longer shows “not tested with your current version.”
 
+= 2.0.10 =
+Blog post, page, and product multipliers now change result order. After updating, save Ranking → Multipliers (only if you change a value). No reindex required.
+
 == Upgrade Notice ==
+
+= 2.0.10 =
+Blog post, page, and product multipliers now change result order. After updating, save Ranking → Multipliers (only if you change a value). No reindex required.
+
+= 2.0.9 =
+Declares Tested up to WordPress 7.1 so the Plugins screen no longer shows “not tested with your current version.”
+
+= 2.0.8 =
+Dashboard and attribution links now use searchus.io.
 
 = 2.0.7 =
 Improved phrase synonyms for clearer intent matching on multi-word searches.
