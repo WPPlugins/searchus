@@ -81,6 +81,9 @@ function fw_si_search_embed_defaults(): array {
 		'include_media'   => false,
 		'media_types'     => [],
 		'product_cat_ids' => [],
+		'scenario'        => '',
+		'post_types'      => [],
+		'include_media_parents' => false,
 		'placeholder'     => '',
 		'button_label'    => '',
 	];
@@ -216,6 +219,17 @@ function fw_si_sanitize_search_embed_row( array $row ): array {
 
 	$placeholder  = isset( $row['placeholder'] ) ? sanitize_text_field( (string) $row['placeholder'] ) : '';
 	$button_label = isset( $row['button_label'] ) ? sanitize_text_field( (string) $row['button_label'] ) : '';
+	$scenario     = isset( $row['scenario'] ) ? sanitize_title( (string) $row['scenario'] ) : '';
+	$post_types   = [];
+	if ( isset( $row['post_types'] ) && is_array( $row['post_types'] ) ) {
+		foreach ( $row['post_types'] as $post_type ) {
+			$post_type = sanitize_key( (string) $post_type );
+			if ( $post_type !== '' ) {
+				$post_types[] = $post_type;
+			}
+		}
+		$post_types = array_values( array_unique( $post_types ) );
+	}
 	if ( $label === '' ) {
 		$label = $id;
 	}
@@ -230,9 +244,59 @@ function fw_si_sanitize_search_embed_row( array $row ): array {
 		'include_media'    => (bool) $include_media,
 		'media_types'      => $media_types,
 		'product_cat_ids'  => $cat_ids,
+		'scenario'         => $scenario,
+		'post_types'       => $post_types,
+		'include_media_parents' => ! empty( $row['include_media_parents'] ),
 		'placeholder'      => $placeholder,
 		'button_label'     => $button_label,
 	];
+}
+
+/**
+ * Build the API-side filter contract for an embed.
+ *
+ * These filters are applied before candidate and SERP caps. The existing PHP
+ * payload filter remains as a defensive compatibility fallback for older APIs.
+ *
+ * @param array<string,mixed>|null $embed Embed definition.
+ * @return array<string,mixed>
+ */
+function fw_si_search_embed_api_filters( ?array $embed ): array {
+	if ( $embed === null || ! empty( $embed['include_all'] ) ) {
+		return [];
+	}
+
+	$post_types = isset( $embed['post_types'] ) && is_array( $embed['post_types'] )
+		? $embed['post_types']
+		: [];
+	if ( empty( $post_types ) ) {
+		if ( ! empty( $embed['include_pages'] ) ) {
+			$post_types[] = 'page';
+		}
+		if ( ! empty( $embed['include_posts'] ) ) {
+			$post_types[] = 'post';
+		}
+		if ( ! empty( $embed['include_products'] ) ) {
+			$post_types[] = 'product';
+		}
+	}
+
+	$filters = [];
+	if ( ! empty( $post_types ) ) {
+		$filters['post_types'] = array_values( array_unique( array_map( 'sanitize_key', $post_types ) ) );
+	}
+	if ( ! empty( $embed['include_media'] ) ) {
+		$filters['media_types'] = isset( $embed['media_types'] ) && is_array( $embed['media_types'] )
+			? array_values( array_unique( array_map( 'sanitize_key', $embed['media_types'] ) ) )
+			: [];
+	}
+	if ( ! empty( $embed['scenario'] ) ) {
+		$filters['scenario'] = sanitize_title( (string) $embed['scenario'] );
+	}
+	if ( ! empty( $embed['include_media_parents'] ) ) {
+		$filters['include_media_parents'] = true;
+	}
+	return $filters;
 }
 
 /**

@@ -2006,17 +2006,25 @@ add_action( 'wp_ajax_fw_si_discover_sitemap', function () {
  * }
  */
 function fw_si_reindex_completion_summary(): array {
+  if ( function_exists( 'fw_si_discard_stale_index_capped_stats_if_under_plan_cap' ) ) {
+    fw_si_discard_stale_index_capped_stats_if_under_plan_cap();
+  }
   $stored = function_exists( 'fw_si_get_indexed_url_count' )
     ? fw_si_get_indexed_url_count()
     : (int) get_option( 'fw_si_api_indexed_url_count', 0 );
   $capped = function_exists( 'fw_si_get_last_api_index_capped_count' )
     ? fw_si_get_last_api_index_capped_count()
     : 0;
+  $at_plan_cap = function_exists( 'fw_si_index_is_at_current_plan_cap' )
+    ? fw_si_index_is_at_current_plan_cap()
+    : false;
   $sub_url = function_exists( 'fw_si_get_manage_subscription_url' )
     ? fw_si_get_manage_subscription_url()
     : 'https://searchus.io/account';
 
-  if ( $capped <= 0 ) {
+  // Only show the upgrade dialog when this plan's index cap was actually reached.
+  // Leftover capped counts from a previous (lower) plan must not trigger it.
+  if ( $capped <= 0 || ! $at_plan_cap ) {
     return array(
       'message'            => __( 'Reindex completed', 'searchus' ),
       'message_html'       => '',

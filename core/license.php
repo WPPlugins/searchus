@@ -285,14 +285,24 @@ function fw_si_sync_local_index_stats_from_api() {
 			}
 		}
 		if ( isset( $usage['index_capped_count'] ) && is_numeric( $usage['index_capped_count'] ) ) {
-			$existing = get_option( $cap_opt, null );
-			$has_entries = ( is_array( $existing ) && ! empty( $existing['entries'] ) && is_array( $existing['entries'] ) );
-			if ( ! $has_entries ) {
-				fw_si_store_index_classification_stats( $cap_opt, array(
-					'count'   => max( 0, (int) $usage['index_capped_count'] ),
-					'ids'     => array(),
-					'entries' => array(),
-				) );
+			$at_plan_cap = function_exists( 'fw_si_index_is_at_current_plan_cap' )
+				? fw_si_index_is_at_current_plan_cap()
+				: false;
+			if ( ! $at_plan_cap ) {
+				// Blob/usage can still report a previous plan's capped count after an upgrade.
+				if ( function_exists( 'fw_si_discard_stale_index_capped_stats_if_under_plan_cap' ) ) {
+					fw_si_discard_stale_index_capped_stats_if_under_plan_cap();
+				}
+			} else {
+				$existing    = get_option( $cap_opt, null );
+				$has_entries = ( is_array( $existing ) && ! empty( $existing['entries'] ) && is_array( $existing['entries'] ) );
+				if ( ! $has_entries ) {
+					fw_si_store_index_classification_stats( $cap_opt, array(
+						'count'   => max( 0, (int) $usage['index_capped_count'] ),
+						'ids'     => array(),
+						'entries' => array(),
+					) );
+				}
 			}
 		}
 	}

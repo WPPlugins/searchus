@@ -177,6 +177,43 @@ function fw_si_get_indexed_url_count(): int {
 }
 
 /**
+ * True when the stored index is at (or over) the current plan's index cap.
+ * Usage/plan headroom is the source of truth — leftover index_capped counts from a
+ * previous (lower) plan must not be treated as "this plan's limit was reached".
+ *
+ * @return bool
+ */
+function fw_si_index_is_at_current_plan_cap(): bool {
+  $cap = fw_si_get_url_cap();
+  if ( $cap <= 0 ) {
+    return false;
+  }
+  return fw_si_get_indexed_url_count() >= $cap;
+}
+
+/**
+ * Drop leftover plan-cap classification when the current plan still has index slots.
+ * Typical case: reindex under Free stored ~100 and marked extras as capped; license was
+ * then upgraded; the next full reindex stores more URLs but omits index_capped, so the
+ * old count would otherwise keep driving the "plan limit reached" dialog.
+ */
+function fw_si_discard_stale_index_capped_stats_if_under_plan_cap(): void {
+  if ( fw_si_index_is_at_current_plan_cap() ) {
+    return;
+  }
+  if ( fw_si_get_last_api_index_capped_count() <= 0 ) {
+    return;
+  }
+  fw_si_set_last_index_capped_stats(
+    array(
+      'count'   => 0,
+      'ids'     => array(),
+      'entries' => array(),
+    )
+  );
+}
+
+/**
  * Map attachment mime type to media type (matches attachment-media-extractor logic).
  *
  * @param string $mime

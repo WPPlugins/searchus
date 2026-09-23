@@ -450,6 +450,20 @@ function fw_si_media_extract_tuple_for_attachment( int $aid, ?array $allowed = n
     'format'          => $format,
   ] );
 
+  $taxonomies = [];
+  if ( function_exists( 'fw_si_indexed_post_taxonomies' ) ) {
+    $taxonomies = fw_si_indexed_post_taxonomies( (int) $aid );
+    if ( $parent_id > 0 ) {
+      $parent_taxonomies = fw_si_indexed_post_taxonomies( $parent_id );
+      foreach ( $parent_taxonomies as $taxonomy => $term_slugs ) {
+        $existing = isset( $taxonomies[ $taxonomy ] ) && is_array( $taxonomies[ $taxonomy ] )
+          ? $taxonomies[ $taxonomy ]
+          : [];
+        $taxonomies[ $taxonomy ] = array_values( array_unique( array_merge( $existing, $term_slugs ) ) );
+      }
+    }
+  }
+
   return [
     'id'         => "media:attachment:{$aid}",
     'type'       => $media_type,
@@ -470,6 +484,7 @@ function fw_si_media_extract_tuple_for_attachment( int $aid, ?array $allowed = n
       'file_size_bytes' => $file_size_bytes > 0 ? $file_size_bytes : null,
       'poster_url' => $poster_url,
       'caption_tracks' => ! empty( $caption_tracks ) ? wp_json_encode( $caption_tracks ) : null,
+      'taxonomies' => $taxonomies,
     ],
   ];
 }

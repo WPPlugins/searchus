@@ -500,6 +500,7 @@ function fwSiPollReindexJob(jobId, btn) {
         fwSiRestoreReindexButton(btn);
         btn.disabled = false;
         btn.classList.remove('disabled');
+        fwSiReleaseReindexTempLock();
         var errMsg = (res.data && res.data.message) ? res.data.message : (fwSiData.i18nReindexFailedServer || 'Reindex failed on server.');
         alert(errMsg);
         return;
@@ -639,6 +640,20 @@ function fwSiShowPlanLimitDialog(messageHtml, plainFallback, onClose) {
   okBtn.focus();
 }
 
+function fwSiReleaseReindexTempLock() {
+  if (typeof fwSiSetTempLock !== 'function') {
+    return;
+  }
+  var restore = (typeof fwSiLockStateBeforeReindex === 'boolean')
+    ? fwSiLockStateBeforeReindex
+    : false;
+  fwSiSetTempLock(restore);
+  var reindexBtn = document.querySelector('.fw-si-reindex');
+  if (reindexBtn && typeof fwSiRestoreReindexButton === 'function') {
+    fwSiRestoreReindexButton(reindexBtn);
+  }
+}
+
 function fwSiFinishReindexSuccess(resData) {
   var finish = function () {
     if (typeof fwSiRunPrecacheRequest === 'function') {
@@ -649,6 +664,8 @@ function fwSiFinishReindexSuccess(resData) {
       window.location.reload();
     }
   };
+
+  fwSiReleaseReindexTempLock();
 
   var capped = !!(resData && (resData.capped || (resData.index_capped_count > 0)));
   var html = (resData && resData.message_html) ? resData.message_html : '';
@@ -1065,16 +1082,17 @@ function fwSiSetReindexButtonRunning(btn) {
 }
 
 function fwSiRestoreReindexButton(btn) {
-  if (!btn || btn.dataset.reindexRunning !== '1') return;
+  if (!btn) return;
 
-  btn.innerHTML = btn.dataset.originalHtml || '';
+  if (btn.dataset.reindexRunning === '1') {
+    btn.innerHTML = btn.dataset.originalHtml || '';
+    btn.classList.remove('fw-si-reindex-running');
+    delete btn.dataset.originalHtml;
+    delete btn.dataset.reindexRunning;
+  }
 
-  //  REMOVE RUNNING STATE
-  btn.classList.remove('fw-si-reindex-running');
+  btn.classList.remove('disabled');
   btn.removeAttribute('aria-busy');
-
-  delete btn.dataset.originalHtml;
-  delete btn.dataset.reindexRunning;
 }
 
 //
@@ -1087,6 +1105,11 @@ function fwSiApplyLockState() {
   var locked =
     lockBar.classList.contains('is-locked') ||
     adminWrap.classList.contains('fw-si-temp-lock');
+
+  // Keep localized lock flag in sync with the lock bar (unlock happens via AJAX after page load).
+  if (typeof fwSiData !== 'undefined' && fwSiData) {
+    fwSiData.locked = locked ? 1 : 0;
+  }
 
   // Lock ONLY form controls (dev tier toggle stays editable so it works when locked)
   var fields = adminWrap.querySelectorAll(
@@ -1146,6 +1169,10 @@ function fwSiApplyLockState() {
       } else {
         btn.disabled = locked;
         btn.setAttribute('aria-disabled', locked ? 'true' : 'false');
+        if (!locked) {
+          btn.classList.remove('disabled');
+          btn.removeAttribute('aria-busy');
+        }
       }
       continue;
     }
@@ -1193,6 +1220,13 @@ function fwSiApplyLockState() {
       continue;
     }
     if (btn.classList.contains('fw-si-usage-dismiss')) {
+      continue;
+    }
+
+    // Completion / plan-limit dialog must stay clickable even if reindex temp-lock is still on.
+    if (btn.classList.contains('fw-si-plan-limit-ok') || fwSiClosest(btn, '#fw-si-plan-limit-dialog')) {
+      btn.disabled = false;
+      btn.setAttribute('aria-disabled', 'false');
       continue;
     }
 
@@ -1290,6 +1324,9 @@ function fwSiLockedSettingsClickExcluded(target) {
   if (target.closest('#fw-si-locked-settings-tooltip')) {
     return true;
   }
+  if (target.closest('#fw-si-plan-limit-dialog')) {
+    return true;
+  }
   if (target.closest('.fw-si-usage-block')) {
     return true;
   }
@@ -1379,6 +1416,12 @@ document.addEventListener(
   if (!document.querySelector('.fw-si-admin')) return;
 
   fwSiApplyLockState();
+  var loadReindexBtn = document.querySelector('.fw-si-reindex');
+  if (loadReindexBtn && typeof fwSiIsSettingsUiLocked === 'function' && !fwSiIsSettingsUiLocked()) {
+    fwSiRestoreReindexButton(loadReindexBtn);
+    loadReindexBtn.disabled = false;
+    loadReindexBtn.setAttribute('aria-disabled', 'false');
+  }
 
   // Cleanup stale reindex banner on load
   fwSiHideReindexBanner();
@@ -2078,7 +2121,13 @@ function fwSiRunPrecacheRequest(reloadOrOpts) {
     if (!btn || !ta) return;
 
     btn.addEventListener('click', function () {
-      if (fwSiData && fwSiData.locked) {
+      var lockBar = document.querySelector('.fw-si-lock-bar');
+      var adminWrap = document.querySelector('.fw-si-admin');
+      var liveLocked = !!(
+        (lockBar && lockBar.classList.contains('is-locked')) ||
+        (adminWrap && adminWrap.classList.contains('fw-si-temp-lock'))
+      );
+      if (liveLocked) {
         if (status) {
           status.textContent = (fwSiData.i18nSuggestLocked) || 'Unlock settings to use Suggest.';
         }
@@ -7246,7 +7295,53 @@ document.addEventListener('DOMContentLoaded', function () {
   })();
 })();
 
-// Open Crawl > Inclusion from API cap guidance rendered in index logs.
+// Open Crawl > Inclusion from API cap guidance (dialog or usage notice).
+function fwSiOpenCrawlInclusion() {
+  var drawer = document.getElementById('lock-drawer');
+  if (!drawer) {
+    return;
+  }
+  drawer.classList.add('is-open');
+
+  var edge = drawer.querySelector('.fw-drawer-edge');
+  if (edge) {
+    edge.setAttribute('aria-expanded', 'true');
+    var label = edge.querySelector('.fw-drawer-label');
+    if (label && window.fwSiData && fwSiData.i18nCollapse) {
+      label.textContent = fwSiData.i18nCollapse;
+    }
+  }
+
+  var crawlTab = drawer.querySelector('#lock-drawer-tabs a[data-subtab="crawl-settings"]');
+  if (crawlTab) {
+    crawlTab.click();
+  }
+  var inclusionTab = drawer.querySelector(
+    '.fw-si-subtab-panel[data-subtab="crawl-settings"] a[data-subtab="index-inclusion"]'
+  );
+  if (inclusionTab) {
+    inclusionTab.click();
+  }
+
+  var panel = document.querySelector(
+    '.fw-si-subtab-panel[data-subtab="index-inclusion"]'
+  );
+  var table = document.getElementById('fw-si-inclusion-table');
+  var target = table || panel;
+  if (target && target.scrollIntoView) {
+    target.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }
+  if (panel) {
+    panel.classList.remove('fw-si-focus-highlight');
+    void panel.offsetWidth;
+    panel.classList.add('fw-si-focus-highlight');
+    window.setTimeout(function () {
+      panel.classList.remove('fw-si-focus-highlight');
+    }, 2400);
+  }
+  window.location.hash = 'index-inclusion';
+}
+
 (function () {
   document.addEventListener('click', function (event) {
     var link = event.target && event.target.closest
@@ -7255,29 +7350,11 @@ document.addEventListener('DOMContentLoaded', function () {
     if (!link) return;
     event.preventDefault();
 
-    var drawer = document.getElementById('lock-drawer');
-    if (!drawer) return;
-    drawer.classList.add('is-open');
-
-    var edge = drawer.querySelector('.fw-drawer-edge');
-    if (edge) {
-      edge.setAttribute('aria-expanded', 'true');
-      var label = edge.querySelector('.fw-drawer-label');
-      if (label && window.fwSiData && fwSiData.i18nCollapse) {
-        label.textContent = fwSiData.i18nCollapse;
-      }
+    if (link.closest('#fw-si-plan-limit-dialog')) {
+      fwSiHidePlanLimitDialog();
+      fwSiReleaseReindexTempLock();
     }
 
-    var crawlTab = drawer.querySelector('#lock-drawer-tabs a[data-subtab="crawl-settings"]');
-    if (crawlTab) {
-      crawlTab.click();
-    }
-    var inclusionTab = drawer.querySelector(
-      '.fw-si-subtab-panel[data-subtab="crawl-settings"] a[data-subtab="index-inclusion"]'
-    );
-    if (inclusionTab) {
-      inclusionTab.click();
-    }
-    window.location.hash = 'crawl-settings';
+    fwSiOpenCrawlInclusion();
   });
 })();

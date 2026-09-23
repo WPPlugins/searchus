@@ -888,8 +888,15 @@ function fw_si_apply_async_index_job_result_to_plugin( array $job_result, $diag_
   if ( ! empty( $job_result['ineligible'] ) && is_array( $job_result['ineligible'] ) ) {
     $blob['ineligible'] = $job_result['ineligible'];
   }
-  if ( ! empty( $job_result['index_capped'] ) && is_array( $job_result['index_capped'] ) ) {
+  if ( array_key_exists( 'index_capped', $job_result ) && is_array( $job_result['index_capped'] ) ) {
     $blob['index_capped'] = $job_result['index_capped'];
+  } elseif ( ! $is_delta ) {
+    // Full reindex with no cap-loss payload: clear leftover counts from a previous plan.
+    $blob['index_capped'] = array(
+      'count'   => 0,
+      'ids'     => array(),
+      'entries' => array(),
+    );
   }
   if ( $blob !== array() && function_exists( 'fw_si_apply_ineligible_stats_from_api_blob' ) ) {
     fw_si_apply_ineligible_stats_from_api_blob( $blob );
@@ -1837,6 +1844,7 @@ function fw_si_post_index_to_api( array $items, $synonym_map = null ) {
  *
  * @param string $query   Search query string.
  * @param array  $options Optional. ['debug' => true] = use debug endpoint and return debug_results.
+ *                        ['filters' => array] = API-side embed/scope filters (included in cache key).
  * @return array|null Payload (all, content, media, ...) or debug payload (debug_results); null on failure.
  */
 function fw_si_query_api( string $query, array $options = [] ) {
@@ -1854,12 +1862,23 @@ function fw_si_query_api( string $query, array $options = [] ) {
     return null;
   }
   $is_debug = ! empty( $options['debug'] );
+  $filters  = isset( $options['filters'] ) && is_array( $options['filters'] ) ? $options['filters'] : [];
+  if ( ! empty( $filters ) ) {
+    ksort( $filters );
+    foreach ( $filters as &$filter_value ) {
+      if ( is_array( $filter_value ) && array_keys( $filter_value ) === range( 0, count( $filter_value ) - 1 ) ) {
+        sort( $filter_value );
+      }
+    }
+    unset( $filter_value );
+  }
+  $filters_cache = empty( $filters ) ? '' : wp_json_encode( $filters );
   $query_norm = preg_replace( '/\s+/', '', trim( $query ) );
   $is_wildcard = ( $query_norm === '*' );
   $cache_ttl = $is_debug ? 0 : apply_filters( 'fw_si_query_api_cache_ttl', function_exists( 'fw_si_query_cache_ttl_seconds_until_3am' ) ? fw_si_query_cache_ttl_seconds_until_3am() : ( 30 * DAY_IN_SECONDS ) );
   $tier_for_cache = function_exists( 'fw_si_tier' ) ? fw_si_tier() : 'free';
   $search_loc     = function_exists( 'fw_si_get_effective_search_content_locale' ) ? fw_si_get_effective_search_content_locale() : 'en';
-  $cache_key      = 'fw_si_query_' . md5( $site_id . "\0" . $query . "\0" . $tier_for_cache . "\0" . $search_loc );
+  $cache_key      = 'fw_si_query_' . md5( $site_id . "\0" . $query . "\0" . $tier_for_cache . "\0" . $search_loc . "\0" . $filters_cache );
   $qt_api_debug   = fw_si_debug_api_http_log_enabled();
   // Transient cache applies to all tiers so repeat queries avoid POST /v1/query. Return true from
   // fw_si_query_api_skip_transient_cache to bypass (e.g. if service-supplied attribution HTML must stay in lockstep with usage before TTL).
@@ -1884,6 +1903,9 @@ function fw_si_query_api( string $query, array $options = [] ) {
   $body['tier'] = $tier;
   if ( function_exists( 'fw_si_get_effective_search_content_locale' ) ) {
     $body['search_locale'] = fw_si_get_effective_search_content_locale();
+  }
+  if ( ! empty( $filters ) ) {
+    $body['filters'] = $filters;
   }
 
   $headers = [

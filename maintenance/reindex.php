@@ -288,6 +288,10 @@ function fw_si_index_single_post( $post_id, array &$index, $post = null, $synony
       'image'     => null,
       'price'     => null,
     ];
+    $taxonomies = fw_si_indexed_post_taxonomies( (int) $post_id, $post );
+    if ( ! empty( $taxonomies ) ) {
+      $meta['taxonomies'] = $taxonomies;
+    }
     if ( isset( $url_data['depth'] ) ) {
       $meta['url_depth'] = (int) $url_data['depth'];
     }
@@ -335,6 +339,13 @@ function fw_si_index_single_post( $post_id, array &$index, $post = null, $synony
             $meta['commerce'] = $commerce;
           }
         }
+        // Filterable catalog fields (price/brand/attrs/rating). Ranking does not use these.
+        if ( function_exists( 'fw_si_build_product_filter_meta' ) ) {
+          $filters = fw_si_build_product_filter_meta( (int) $post_id, $product );
+          if ( $filters !== [] ) {
+            $meta['filters'] = $filters;
+          }
+        }
       }
     }
     $index[ $vertical ][ (int) $post_id ] = [
@@ -352,6 +363,55 @@ function fw_si_index_single_post( $post_id, array &$index, $post = null, $synony
   }
 
   return false;
+}
+
+/**
+ * Public taxonomy term slugs used by API-aware search scopes.
+ *
+ * Keep this generic so embeds can scope any registered content taxonomy. Private
+ * and internal taxonomies are omitted, and each list is bounded for payload size.
+ *
+ * @param int          $post_id Post ID.
+ * @param WP_Post|null $post    Optional post object.
+ * @return array<string, string[]>
+ */
+function fw_si_indexed_post_taxonomies( int $post_id, $post = null ): array {
+  if ( $post_id <= 0 ) {
+    return [];
+  }
+  if ( ! $post ) {
+    $post = get_post( $post_id );
+  }
+  if ( ! $post ) {
+    return [];
+  }
+
+  $taxonomies = get_object_taxonomies( $post->post_type, 'objects' );
+  if ( ! is_array( $taxonomies ) ) {
+    return [];
+  }
+
+  $out = [];
+  foreach ( $taxonomies as $taxonomy => $tax_obj ) {
+    if ( ! is_object( $tax_obj ) || empty( $tax_obj->public ) ) {
+      continue;
+    }
+    $terms = wp_get_object_terms( $post_id, (string) $taxonomy, [ 'fields' => 'slugs' ] );
+    if ( is_wp_error( $terms ) || ! is_array( $terms ) || empty( $terms ) ) {
+      continue;
+    }
+    $slugs = [];
+    foreach ( array_slice( $terms, 0, 50 ) as $term_slug ) {
+      $slug = sanitize_title( (string) $term_slug );
+      if ( $slug !== '' ) {
+        $slugs[] = $slug;
+      }
+    }
+    if ( ! empty( $slugs ) ) {
+      $out[ sanitize_key( (string) $taxonomy ) ] = array_values( array_unique( $slugs ) );
+    }
+  }
+  return $out;
 }
 
 /**

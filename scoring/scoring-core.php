@@ -136,6 +136,133 @@ function fw_si_scoring_prefer_product_primary_token( array $keywords, array $met
 }
 
 /**
+ * URL slug tokens for query-time segment boost (hyphenated slugs match each part).
+ *
+ * @param string $last_segment Lowercased last path segment.
+ * @return list<string>
+ */
+function fw_si_scoring_url_segment_tokens( string $last_segment ): array {
+  $last_segment = strtolower( trim( $last_segment ) );
+  if ( $last_segment === '' ) {
+    return [];
+  }
+  $tokens = [ $last_segment ];
+  if ( strpos( $last_segment, '-' ) !== false ) {
+    foreach ( explode( '-', $last_segment ) as $part ) {
+      $part = strtolower( trim( $part ) );
+      if ( $part !== '' && ! in_array( $part, $tokens, true ) ) {
+        $tokens[] = $part;
+      }
+    }
+  }
+  return $tokens;
+}
+
+/**
+ * True when query tokens align with the URL slug (multi-word queries need all tokens).
+ *
+ * @param list<string> $query_tokens
+ * @param string       $last_segment
+ */
+function fw_si_scoring_query_tokens_match_url_segment( array $query_tokens, string $last_segment ): bool {
+  if ( $query_tokens === [] || $last_segment === '' ) {
+    return false;
+  }
+  $url_tokens = array_fill_keys( fw_si_scoring_url_segment_tokens( $last_segment ), true );
+  $qts        = [];
+  foreach ( $query_tokens as $qt ) {
+    $qt = strtolower( trim( (string) $qt ) );
+    if ( $qt !== '' ) {
+      $qts[] = $qt;
+    }
+  }
+  if ( $qts === [] ) {
+    return false;
+  }
+  $phrase_slug = implode( '-', $qts );
+  if ( isset( $url_tokens[ $phrase_slug ] ) ) {
+    return true;
+  }
+  if ( count( $qts ) >= 2 ) {
+    foreach ( $qts as $qt ) {
+      if ( ! isset( $url_tokens[ $qt ] ) ) {
+        return false;
+      }
+    }
+    return true;
+  }
+  return isset( $url_tokens[ $qts[0] ] );
+}
+
+/**
+ * Index-time primary intent for content pages (synonym phrase on page → canonical).
+ *
+ * @param array<string,float>     $keywords    Absolute keyword weights.
+ * @param array<string,list>|null $synonym_map Optional synonym map.
+ * @return string|null
+ */
+function fw_si_scoring_infer_content_primary_token( array $keywords, ?array $synonym_map = null ): ?string {
+  if ( $keywords === [] ) {
+    return null;
+  }
+  $page_tokens = array_fill_keys( array_keys( $keywords ), true );
+  $map         = is_array( $synonym_map ) ? $synonym_map : ( function_exists( 'fw_si_get_synonym_map' ) ? fw_si_get_synonym_map() : [] );
+  $best_canonical = null;
+  $best_len       = -1;
+  if ( ! empty( $map ) && function_exists( 'fw_si_tokenize' ) ) {
+    foreach ( $map as $canonical => $phrases ) {
+      $can = strtolower( trim( (string) $canonical ) );
+      if ( $can === '' ) {
+        continue;
+      }
+      foreach ( (array) $phrases as $phrase ) {
+        if ( ! is_string( $phrase ) || $phrase === '' ) {
+          continue;
+        }
+        $phrase_tokens = fw_si_tokenize( $phrase );
+        if ( $phrase_tokens === [] ) {
+          continue;
+        }
+        $all_present = true;
+        foreach ( $phrase_tokens as $pt ) {
+          if ( ! isset( $page_tokens[ $pt ] ) ) {
+            $all_present = false;
+            break;
+          }
+        }
+        if ( ! $all_present ) {
+          continue;
+        }
+        $phrase_norm = function_exists( 'fw_si_normalize_synonym_query' )
+          ? fw_si_normalize_synonym_query( $phrase )
+          : strtolower( trim( $phrase ) );
+        $len = strlen( $phrase_norm );
+        if ( $len > $best_len ) {
+          $best_len       = $len;
+          $best_canonical = $can;
+        }
+      }
+    }
+  }
+  if ( $best_canonical !== null ) {
+    return $best_canonical;
+  }
+  $ordered = array_keys( $keywords );
+  usort(
+    $ordered,
+    static function ( $a, $b ) use ( $keywords ) {
+      $sa = (float) $keywords[ $a ];
+      $sb = (float) $keywords[ $b ];
+      if ( $sa === $sb ) {
+        return strcmp( (string) $a, (string) $b );
+      }
+      return ( $sa > $sb ) ? -1 : 1;
+    }
+  );
+  return isset( $ordered[0] ) ? (string) $ordered[0] : null;
+}
+
+/**
  * Score and order candidates by relevance
  *
  * Pure logic: token gate, query-dependent score, boosts, media multiplier.
@@ -169,21 +296,7 @@ function fw_si_score_and_order(
   $type_miss_mode = (string) ( $cfg['commerce_type_miss_mode'] ?? 'penalize' );
   $type_miss_penalty = (float) ( $cfg['commerce_type_miss_penalty'] ?? 0.05 );
 
-  // Intent synonym clique expansion (hoodie ↔ hoodies/hoody). Not variant option aliases.
-  $syn_exp = [];
-  if ( isset( $cfg['synonym_expansion'] ) && is_array( $cfg['synonym_expansion'] ) ) {
-    $syn_exp = $cfg['synonym_expansion'];
-  } elseif ( function_exists( 'fw_si_build_synonym_expansion_map' ) ) {
-    $syn_exp = fw_si_build_synonym_expansion_map();
-  }
-  $expansion_forms = static function ( string $token ) use ( $syn_exp ): array {
-    if ( isset( $syn_exp[ $token ] ) && is_array( $syn_exp[ $token ] ) && $syn_exp[ $token ] !== [] ) {
-      return $syn_exp[ $token ];
-    }
-    return [ $token ];
-  };
-
-  // Query roles from catalog vocabulary + synonym forms for type heads.
+  // Query roles from catalog vocabulary only (no hard-coded fashion lists).
   $query_type_heads = [];
   $query_content_tokens = [];
   if ( $commerce_on && ! empty( $query_tokens ) ) {
@@ -192,23 +305,11 @@ function fw_si_score_and_order(
       if ( $qt === '' ) {
         continue;
       }
-      $type_hit = false;
-      foreach ( $expansion_forms( $qt ) as $form ) {
-        if ( isset( $catalog_type[ $form ] ) ) {
-          $query_type_heads[ $form ] = true;
-          $type_hit = true;
-        }
+      if ( isset( $catalog_type[ $qt ] ) ) {
+        $query_type_heads[ $qt ] = true;
       }
-      $is_content = $type_hit;
-      if ( ! $is_content ) {
-        foreach ( $expansion_forms( $qt ) as $form ) {
-          if ( ! isset( $catalog_mod[ $form ] ) ) {
-            $is_content = true;
-            break;
-          }
-        }
-      }
-      if ( $is_content ) {
+      // Content = type heads + non-modifier tokens (brands, models, activity words).
+      if ( isset( $catalog_type[ $qt ] ) || ! isset( $catalog_mod[ $qt ] ) ) {
         $query_content_tokens[ $qt ] = true;
       }
     }
@@ -251,33 +352,16 @@ function fw_si_score_and_order(
       $tokens_for_item = $intent_check_tokens;
     }
 
-    // ---------- QUERY-DEPENDENT SCORE (Intent synonym forms match once per query role) ----------
+    // ---------- QUERY-DEPENDENT SCORE ----------
     $matched_tokens    = [];
     $matched_set       = [];
     $query_dependent_score = 0;
-    $scoring_roles = ! empty( $query_tokens ) ? $query_tokens : $tokens_for_item;
-    if ( ! empty( $scoring_roles ) ) {
-      foreach ( $scoring_roles as $role ) {
-        $role = is_string( $role ) ? $role : '';
-        if ( $role === '' ) {
-          continue;
-        }
-        $best     = 0.0;
-        $hit_form = null;
-        foreach ( $expansion_forms( $role ) as $form ) {
-          if ( isset( $keywords_absolute[ $form ] ) ) {
-            $w = (float) $keywords_absolute[ $form ];
-            if ( $w >= $best ) {
-              $best     = $w;
-              $hit_form = $form;
-            }
-          }
-        }
-        if ( $best > 0 && $hit_form !== null ) {
-          $query_dependent_score += $best;
-          $matched_tokens[]       = $hit_form;
-          $matched_set[ $role ]   = true;
-          $matched_set[ $hit_form ] = true;
+    if ( ! empty( $query_tokens ) && ! empty( $tokens_for_item ) ) {
+      foreach ( $tokens_for_item as $check_token ) {
+        if ( isset( $keywords_absolute[ $check_token ] ) ) {
+          $query_dependent_score += (float) $keywords_absolute[ $check_token ];
+          $matched_tokens[] = $check_token;
+          $matched_set[ $check_token ] = true;
         }
       }
     }
@@ -292,14 +376,8 @@ function fw_si_score_and_order(
     if ( $primary ) {
       if ( in_array( $primary, $tokens_for_item, true ) ) {
         $intent_match_score = 1.0;
-      } else {
-        foreach ( $scoring_roles as $role ) {
-          $role = is_string( $role ) ? $role : '';
-          if ( $role !== '' && in_array( $primary, $expansion_forms( $role ), true ) ) {
-            $intent_match_score = 1.0;
-            break;
-          }
-        }
+      } elseif ( in_array( $primary, $intent_check_tokens, true ) ) {
+        $intent_match_score = 1.0;
       }
     }
 
@@ -331,15 +409,10 @@ function fw_si_score_and_order(
         $path   = is_array( $parsed ) ? ( $parsed['path'] ?? '' ) : '';
         $segments = array_filter( explode( '/', trim( $path, '/' ) ) );
         $last_segment = strtolower( (string) end( $segments ) );
-        if ( $last_segment !== '' ) {
-          foreach ( $query_tokens as $qt ) {
-            if ( strtolower( (string) $qt ) === $last_segment ) {
-              $boost = (float) ( $cfg['url_segment_query_boost'] ?? 1.5 );
-              $s['score'] *= $boost;
-              $s['boosts'][] = [ 'type' => 'url_segment', 'factor' => $boost, 'when' => 'query' ];
-              break;
-            }
-          }
+        if ( $last_segment !== '' && fw_si_scoring_query_tokens_match_url_segment( $query_tokens, $last_segment ) ) {
+          $boost = (float) ( $cfg['url_segment_query_boost'] ?? 1.5 );
+          $s['score'] *= $boost;
+          $s['boosts'][] = [ 'type' => 'url_segment', 'factor' => $boost, 'when' => 'query' ];
         }
       }
     }

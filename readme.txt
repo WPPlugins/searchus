@@ -3,7 +3,7 @@ Contributors: funnelwon
 Tags: site search, wordpress search, woocommerce search, internal search, product search
 Requires at least: 5.9
 Tested up to: 7.1
-Stable tag: 2.0.10
+Stable tag: 2.0.11
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -231,17 +231,10 @@ In most cases, yes. **After license activation**, the plugin adds a dedicated se
 
 When reporting issues, include WordPress version, PHP version, active theme, and (if asked) a paste of **Tools → Site Health → Info**—see the Privacy section.
 
-= 2.0.8 =
-* Point dashboard, attribution, and upgrade links to searchus.io.
-
-= 2.0.9 =
-* Declare compatibility with WordPress 7.1 (Tested up to).
-
-= 2.0.10 =
-* Ranking multipliers now scale the search score (e.g. Posts 0.5 = half as relevant). 0 still hides that type.
-* Added a Page multiplier so pages can be suppressed or boosted the same way.
-
 == Changelog ==
+
+= 2.0.11 =
+* Search Embeds can now limit results by category, tag, and other taxonomies — not just post type — so a shop or docs search box stays in its own section of the site. Run a full reindex after updating.
 
 = 2.0.10 =
 * Ranking multipliers now scale the search score (e.g. Posts 0.5 = half as relevant). 0 still hides that type.
@@ -255,6 +248,12 @@ When reporting issues, include WordPress version, PHP version, active theme, and
 
 = 2.0.7 =
 * Improved phrase synonyms: multi-word queries like "search ads" match the longest synonym phrase (e.g. ppc) instead of a single ambiguous token (e.g. search → seo).
+
+= 2.0.6 =
+* Restore “SearchUs – Site Search for WordPress and WooCommerce.”
+
+= 2.0.5 =
+* Plugin Check naming updates.
 
 = 2.0.4 =
 * Show the API plan-cap reindex summary dialog before reload, with Crawl Inclusion and upgrade actions.
@@ -297,16 +296,10 @@ When reporting issues, include WordPress version, PHP version, active theme, and
 * Initial release: SERP page template, redirect, Smart 404, intent/synonyms, ranking and media controls in admin, "Did you mean?", crawl/reindex, URL and DOM exclusions, settings lock, optional local rate limits and junk-query guard. PHP 7.4+ supported via polyfills.
 * WordPress.org compliance: all plugin settings available on every plan; plan limits (indexed URLs, monthly queries, reindex allowance, attribution) enforced by the SearchUs API only. Readme and External services documentation updated accordingly.
 
-= 2.0.8 =
-Dashboard and attribution links now use searchus.io.
-
-= 2.0.9 =
-Declares Tested up to WordPress 7.1 so the Plugins screen no longer shows “not tested with your current version.”
-
-= 2.0.10 =
-Blog post, page, and product multipliers now change result order. After updating, save Ranking → Multipliers (only if you change a value). No reindex required.
-
 == Upgrade Notice ==
+
+= 2.0.11 =
+Search Embeds can now limit results by category, tag, and other taxonomies — not just post type. Run a full reindex after updating.
 
 = 2.0.10 =
 Blog post, page, and product multipliers now change result order. After updating, save Ranking → Multipliers (only if you change a value). No reindex required.
@@ -319,6 +312,12 @@ Dashboard and attribution links now use searchus.io.
 
 = 2.0.7 =
 Improved phrase synonyms for clearer intent matching on multi-word searches.
+
+= 2.0.6 =
+Restore “SearchUs – Site Search for WordPress and WooCommerce.”
+
+= 2.0.5 =
+Plugin Check naming updates.
 
 = 2.0.4 =
 Shows the plan-cap reindex summary with Crawl Inclusion guidance before the admin page reloads.

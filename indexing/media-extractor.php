@@ -56,6 +56,9 @@ function fw_si_extract_media_from_post( int $post_id ): array {
 
   $images = $dom->getElementsByTagName('img');
   $i = 0;
+  $taxonomies = function_exists( 'fw_si_indexed_post_taxonomies' )
+    ? fw_si_indexed_post_taxonomies( (int) $post_id, $post )
+    : [];
 
 foreach ( $images as $img ) {
 
@@ -87,6 +90,7 @@ foreach ( $images as $img ) {
       'url'   => $src,
       'image' => $src,
       'alt'   => $alt,
+      'taxonomies' => $taxonomies,
     ],
   ];
 

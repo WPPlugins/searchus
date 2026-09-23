@@ -937,6 +937,14 @@ input[type="submit"][aria-busy="true"]::before {
   margin-top: 12px;
 }
 
+/* Flash target after “Review Crawl Inclusion” (including when that tab is already open). */
+.fw-si-subtab-panel.fw-si-focus-highlight {
+  outline: 2px solid #2271b1;
+  outline-offset: 8px;
+  border-radius: 4px;
+  animation: fwSiPulse 1.2s ease-in-out 2;
+}
+
 /* Prevent interaction underneath while reindexing or while options.php save is in flight */
 .fw-si-admin.is-reindexing > *:not(#fw-si-reindex-overlay):not(#fw-si-save-overlay),
 .fw-si-admin.is-saving-settings > *:not(#fw-si-reindex-overlay):not(#fw-si-save-overlay) {

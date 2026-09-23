@@ -200,11 +200,22 @@ function fw_si_get_search_results( string $query, array $options = [] ): array {
     $keyword_query = $query;
   }
 
+  $scope_embed = null;
+  if ( ! empty( $options['fw_scope'] ) && is_string( $options['fw_scope'] ) && function_exists( 'fw_si_get_search_embed' ) ) {
+    $scope_embed = fw_si_get_search_embed( $options['fw_scope'] );
+  } elseif ( function_exists( 'fw_si_get_active_search_embed' ) ) {
+    $scope_embed = fw_si_get_active_search_embed();
+  }
+
   if ( function_exists( 'fw_si_query_api' ) ) {
     $site_id = function_exists( 'fw_si_get_site_id' ) ? fw_si_get_site_id() : '';
     if ( $site_id !== '' ) {
       $qt_api_start = $qt_debug ? microtime( true ) : 0;
-      $payload = fw_si_query_api( $api_query );
+      $api_options = [];
+      if ( $scope_embed && function_exists( 'fw_si_search_embed_api_filters' ) ) {
+        $api_options['filters'] = fw_si_search_embed_api_filters( $scope_embed );
+      }
+      $payload = fw_si_query_api( $api_query, $api_options );
       if ( $qt_debug ) { fw_si_plugin_diagnostic_log( '[FW_SI_QT] api_call=' . round( ( microtime( true ) - $qt_api_start ) * 1000 ) . 'ms api_query=' . substr( $api_query, 0, 60 ) ); }
 
       if ( is_array( $payload ) && ! empty( $payload['_fw_error'] ) ) {
@@ -238,12 +249,6 @@ function fw_si_get_search_results( string $query, array $options = [] ): array {
         }
 
         // Search Embeds: filter payload when form used [searchus_search scope="…"] / ?fw_scope=
-        $scope_embed = null;
-        if ( ! empty( $options['fw_scope'] ) && is_string( $options['fw_scope'] ) && function_exists( 'fw_si_get_search_embed' ) ) {
-          $scope_embed = fw_si_get_search_embed( $options['fw_scope'] );
-        } elseif ( function_exists( 'fw_si_get_active_search_embed' ) ) {
-          $scope_embed = fw_si_get_active_search_embed();
-        }
         if ( $scope_embed && function_exists( 'fw_si_apply_search_embed_scope' ) ) {
           $payload = fw_si_apply_search_embed_scope( $payload, $scope_embed );
         }

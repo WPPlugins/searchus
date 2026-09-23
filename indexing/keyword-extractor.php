@@ -439,6 +439,281 @@ function fw_si_build_product_commerce_meta( int $post_id ): array {
   ];
 }
 
+/** Max brands stored on meta.filters (variable catalogs can be noisy). */
+const FW_SI_FILTER_BRAND_CAP = 24;
+/** Max attribute keys on meta.filters. */
+const FW_SI_FILTER_ATTR_KEY_CAP = 32;
+/** Max values per attribute key. */
+const FW_SI_FILTER_ATTR_VALUE_CAP = 48;
+
+/**
+ * Integer minor units for a Woo price string/number (10 ** store decimals).
+ * Null when the value is missing or not numeric. Zero is a valid free price.
+ *
+ * @param mixed $price Woo price (string|int|float|null).
+ */
+function fw_si_wc_price_to_cents( $price ): ?int {
+  if ( $price === null || $price === '' ) {
+    return null;
+  }
+  if ( ! is_numeric( $price ) ) {
+    return null;
+  }
+  $decimals = function_exists( 'wc_get_price_decimals' ) ? (int) wc_get_price_decimals() : 2;
+  if ( $decimals < 0 ) {
+    $decimals = 0;
+  }
+  if ( $decimals > 6 ) {
+    $decimals = 6;
+  }
+  return (int) round( (float) $price * pow( 10, $decimals ) );
+}
+
+/**
+ * Lowercase, trimmed label for filter matching (brands / attribute values).
+ */
+function fw_si_normalize_filter_label( string $raw ): string {
+  $s = $raw;
+  if ( function_exists( 'fw_si_decode_extracted_text' ) ) {
+    $s = fw_si_decode_extracted_text( $s );
+  }
+  $s = wp_strip_all_tags( $s );
+  $s = html_entity_decode( $s, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+  $s = strtolower( trim( (string) preg_replace( '/\s+/u', ' ', $s ) ) );
+  return $s;
+}
+
+/**
+ * Stable attribute key: pa_color → color, Color/Size → color_size-safe slug.
+ */
+function fw_si_product_filter_attr_key( string $name ): string {
+  $k = strtolower( trim( $name ) );
+  if ( strpos( $k, 'pa_' ) === 0 ) {
+    $k = substr( $k, 3 );
+  }
+  $k = str_replace( [ ' ', '-' ], '_', $k );
+  $k = (string) preg_replace( '/[^a-z0-9_]/', '', $k );
+  return $k;
+}
+
+/**
+ * Whether an attribute key is brand-like (values also go on filters.brands).
+ */
+function fw_si_product_filter_key_is_brand( string $key ): bool {
+  return in_array( $key, [ 'brand', 'brands', 'manufacturer', 'make', 'vendor' ], true );
+}
+
+/**
+ * Structured product fields for later intent filters (price / brand / attrs / sort).
+ * Ranking does not read this object. Stored on index meta.filters and pushed with the item.
+ *
+ * @param int         $post_id Product post ID.
+ * @param object|null $product Optional WC_Product (avoids a second lookup).
+ * @return array<string, mixed> Empty when not a product / Woo inactive.
+ */
+function fw_si_build_product_filter_meta( int $post_id, $product = null ): array {
+  if ( $post_id <= 0 || ! function_exists( 'wc_get_product' ) ) {
+    return [];
+  }
+  if ( $product === null ) {
+    $product = wc_get_product( $post_id );
+  }
+  if ( ! $product || ! is_object( $product ) ) {
+    return [];
+  }
+
+  $decimals = function_exists( 'wc_get_price_decimals' ) ? (int) wc_get_price_decimals() : 2;
+  if ( $decimals < 0 ) {
+    $decimals = 0;
+  }
+  if ( $decimals > 6 ) {
+    $decimals = 6;
+  }
+
+  $out = [
+    'price_decimals' => $decimals,
+  ];
+  if ( function_exists( 'get_woocommerce_currency' ) ) {
+    $currency = strtoupper( (string) get_woocommerce_currency() );
+    if ( $currency !== '' ) {
+      $out['currency'] = $currency;
+    }
+  }
+
+  $min_cents = null;
+  $max_cents = null;
+  $price_cents = null;
+
+  $type = method_exists( $product, 'get_type' ) ? (string) $product->get_type() : '';
+
+  if ( $type === 'variable' && method_exists( $product, 'get_variation_price' ) ) {
+    $min_cents = fw_si_wc_price_to_cents( $product->get_variation_price( 'min', true ) );
+    $max_cents = fw_si_wc_price_to_cents( $product->get_variation_price( 'max', true ) );
+    $price_cents = $min_cents;
+  } elseif ( $type === 'grouped' && method_exists( $product, 'get_children' ) ) {
+    $child_cents = [];
+    foreach ( (array) $product->get_children() as $child_id ) {
+      $child = wc_get_product( (int) $child_id );
+      if ( ! $child ) {
+        continue;
+      }
+      $raw = function_exists( 'wc_get_price_to_display' ) ? wc_get_price_to_display( $child ) : $child->get_price();
+      $c   = fw_si_wc_price_to_cents( $raw );
+      if ( $c !== null ) {
+        $child_cents[] = $c;
+      }
+    }
+    if ( $child_cents !== [] ) {
+      $min_cents   = min( $child_cents );
+      $max_cents   = max( $child_cents );
+      $price_cents = $min_cents;
+    }
+  } else {
+    $raw = function_exists( 'wc_get_price_to_display' ) ? wc_get_price_to_display( $product ) : $product->get_price();
+    $price_cents = fw_si_wc_price_to_cents( $raw );
+    $min_cents   = $price_cents;
+    $max_cents   = $price_cents;
+  }
+
+  if ( $price_cents !== null ) {
+    $out['price_cents'] = $price_cents;
+  }
+  if ( $min_cents !== null ) {
+    $out['price_min_cents'] = $min_cents;
+  }
+  if ( $max_cents !== null ) {
+    $out['price_max_cents'] = $max_cents;
+  }
+
+  $brands = [];
+  $brand_taxes = [ 'product_brand', 'pwb-brand', 'yith_product_brand' ];
+  /**
+   * Taxonomies whose term names are stored on meta.filters.brands.
+   *
+   * @param string[] $brand_taxes Taxonomy names.
+   * @param int      $post_id     Product ID.
+   */
+  $brand_taxes = apply_filters( 'fw_si_product_filter_brand_taxonomies', $brand_taxes, $post_id );
+  if ( is_array( $brand_taxes ) ) {
+    foreach ( $brand_taxes as $tax ) {
+      if ( ! is_string( $tax ) || $tax === '' || ! taxonomy_exists( $tax ) ) {
+        continue;
+      }
+      $terms = wp_get_post_terms( $post_id, $tax, [ 'fields' => 'names' ] );
+      if ( is_wp_error( $terms ) || ! is_array( $terms ) ) {
+        continue;
+      }
+      foreach ( $terms as $name ) {
+        $label = fw_si_normalize_filter_label( (string) $name );
+        if ( $label !== '' ) {
+          $brands[] = $label;
+        }
+      }
+    }
+  }
+
+  $attrs      = [];
+  $attr_count = 0;
+  $product_attrs = method_exists( $product, 'get_attributes' ) ? $product->get_attributes() : [];
+  if ( is_array( $product_attrs ) ) {
+    foreach ( $product_attrs as $attr ) {
+      if ( ! is_a( $attr, 'WC_Product_Attribute' ) ) {
+        continue;
+      }
+      if ( $attr_count >= FW_SI_FILTER_ATTR_KEY_CAP ) {
+        break;
+      }
+      $key = fw_si_product_filter_attr_key( (string) $attr->get_name() );
+      if ( $key === '' ) {
+        continue;
+      }
+      $values = [];
+      if ( $attr->is_taxonomy() ) {
+        $tax = $attr->get_name();
+        if ( is_string( $tax ) && $tax !== '' && taxonomy_exists( $tax ) ) {
+          $terms = wp_get_post_terms( $post_id, $tax, [ 'fields' => 'names' ] );
+          if ( ! is_wp_error( $terms ) && is_array( $terms ) ) {
+            foreach ( $terms as $name ) {
+              $label = fw_si_normalize_filter_label( (string) $name );
+              if ( $label !== '' ) {
+                $values[] = $label;
+              }
+            }
+          }
+        }
+      } else {
+        $options = $attr->get_options();
+        if ( is_array( $options ) ) {
+          foreach ( $options as $opt ) {
+            $label = fw_si_normalize_filter_label( (string) $opt );
+            if ( $label !== '' ) {
+              $values[] = $label;
+            }
+          }
+        }
+      }
+      $values = array_values( array_unique( $values ) );
+      if ( count( $values ) > FW_SI_FILTER_ATTR_VALUE_CAP ) {
+        $values = array_slice( $values, 0, FW_SI_FILTER_ATTR_VALUE_CAP );
+      }
+      if ( $values === [] ) {
+        continue;
+      }
+      $attrs[ $key ] = $values;
+      $attr_count++;
+      if ( fw_si_product_filter_key_is_brand( $key ) ) {
+        foreach ( $values as $label ) {
+          $brands[] = $label;
+        }
+      }
+    }
+  }
+
+  $brands = array_values( array_unique( array_filter( $brands, 'strlen' ) ) );
+  if ( count( $brands ) > FW_SI_FILTER_BRAND_CAP ) {
+    $brands = array_slice( $brands, 0, FW_SI_FILTER_BRAND_CAP );
+  }
+  if ( $brands !== [] ) {
+    $out['brands'] = $brands;
+  }
+  if ( $attrs !== [] ) {
+    $out['attrs'] = $attrs;
+  }
+
+  $review_count = method_exists( $product, 'get_review_count' ) ? (int) $product->get_review_count() : 0;
+  if ( $review_count > 0 && method_exists( $product, 'get_average_rating' ) ) {
+    $rating = (float) $product->get_average_rating();
+    if ( $rating > 0 ) {
+      $out['rating']       = round( $rating, 2 );
+      $out['review_count'] = $review_count;
+    }
+  }
+
+  $created_ts = null;
+  if ( method_exists( $product, 'get_date_created' ) ) {
+    $created = $product->get_date_created();
+    if ( is_object( $created ) && method_exists( $created, 'getTimestamp' ) ) {
+      $created_ts = (int) $created->getTimestamp();
+    }
+  }
+  if ( ( $created_ts === null || $created_ts <= 0 ) && function_exists( 'get_post_time' ) ) {
+    $created_ts = (int) get_post_time( 'U', true, $post_id );
+  }
+  if ( $created_ts !== null && $created_ts > 0 ) {
+    $out['created_ts'] = $created_ts;
+  }
+
+  /**
+   * Filter structured product filter fields before they are stored on the index.
+   *
+   * @param array<string, mixed> $out     Filter payload.
+   * @param int                  $post_id Product ID.
+   * @param object               $product WC_Product.
+   */
+  $filtered = apply_filters( 'fw_si_product_filter_meta', $out, $post_id, $product );
+  return is_array( $filtered ) ? $filtered : $out;
+}
+
 /** @var int Keyword caps: parity with SearchSaaS app/zone_scoring.py */
 const FW_SI_KEYWORD_PROTECTED_CAP = 50;
 const FW_SI_KEYWORD_BODY_TIER1    = 25;
