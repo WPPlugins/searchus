@@ -3,7 +3,7 @@ Contributors: funnelwon
 Tags: site search, wordpress search, woocommerce search, internal search, product search
 Requires at least: 5.9
 Tested up to: 7.1
-Stable tag: 2.0.11
+Stable tag: 2.0.12
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -233,6 +233,9 @@ When reporting issues, include WordPress version, PHP version, active theme, and
 
 == Changelog ==
 
+= 2.0.12 =
+* Improved account creation flow; After you create an account in the plugin, enter the 6-digit code from your email on that same screen to verify. Your API key is then filled in so you can activate.
+
 = 2.0.11 =
 * Search Embeds can now limit results by category, tag, and other taxonomies — not just post type — so a shop or docs search box stays in its own section of the site. Run a full reindex after updating.
 
@@ -297,6 +300,9 @@ When reporting issues, include WordPress version, PHP version, active theme, and
 * WordPress.org compliance: all plugin settings available on every plan; plan limits (indexed URLs, monthly queries, reindex allowance, attribution) enforced by the SearchUs API only. Readme and External services documentation updated accordingly.
 
 == Upgrade Notice ==
+
+= 2.0.12 =
+After creating an account in the plugin, enter the 6-digit email code on that screen to verify. No reindex required.
 
 = 2.0.11 =
 Search Embeds can now limit results by category, tag, and other taxonomies — not just post type. Run a full reindex after updating.

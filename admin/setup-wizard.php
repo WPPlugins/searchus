@@ -61,11 +61,11 @@ function fw_si_wizard_get_script_i18n(): array {
 		'skipWizard'      => __( 'Skip setup wizard', 'searchus' ),
 		'phaseA'          => [
 			'registerTitle' => __( 'Step 1: Create Your Account', 'searchus' ),
-			'registerDesc'  => __( 'Enter your email and a password to register. After registering, check your email to verify your account — you’ll receive an API key.', 'searchus' ),
+			'registerDesc'  => __( 'Enter your email and a password to register. We will email a 6-digit code — type it on this screen to verify, then activate with your API key.', 'searchus' ),
 			'licenseTitle'  => __( 'Enter Your API Key', 'searchus' ),
 			'licenseDesc'   => __( 'Paste your API key below, select your environment type, and click Activate.', 'searchus' ),
-			'checkEmailTitle' => __( 'Almost There!', 'searchus' ),
-			'checkEmailDesc'  => __( 'Check your email and verify your account. Once verified, paste your API key here and click Activate.', 'searchus' ),
+			'checkEmailTitle' => __( 'Enter your 6-digit code', 'searchus' ),
+			'checkEmailDesc'  => __( 'Check your email for the 6-digit code and type it here. After it verifies, your API key is filled in below — select an environment and click Activate.', 'searchus' ),
 		],
 		'phaseB'          => [
 			'nextBtn'  => __( 'Next →', 'searchus' ),

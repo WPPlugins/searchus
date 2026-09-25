@@ -998,6 +998,18 @@ input[type="submit"][aria-busy="true"]::before {
   margin-top: 1em;
   font-size: 14px;
 }
+.fw-si-verify-code-panel {
+  margin-top: 1.25em;
+  padding-top: 1.25em;
+  border-top: 1px solid #c3c4c7;
+}
+.fw-si-verify-code-input {
+  letter-spacing: 0.28em;
+  font-size: 1.35rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  max-width: 12rem !important;
+}
 .fw-si-register-message,
 .fw-si-activate-message {
   margin-left: 8px;

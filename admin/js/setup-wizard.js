@@ -224,7 +224,7 @@
 
 	function showCheckEmailState() {
 		var d = makeHighlighter( {
-			element: '.fw-si-unactivated-activate',
+			element: '#fw-si-verify-code-panel',
 			title: i18nA.checkEmailTitle || '',
 			description: i18nA.checkEmailDesc || ''
 		} );

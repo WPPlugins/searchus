@@ -2331,7 +2331,7 @@ add_action( 'wp_ajax_fw_si_register_account', function () {
   $body = wp_remote_retrieve_body( $res );
   $data = json_decode( $body, true );
   if ( $code >= 200 && $code < 300 ) {
-    wp_send_json_success( array( 'message' => __( 'Check your email to verify your account. After verifying, copy your API key from the dashboard and paste it in the box below.', 'searchus' ) ) );
+    wp_send_json_success( array( 'message' => __( 'We emailed a 6-digit code. Enter it below to verify your account.', 'searchus' ) ) );
   }
   $msg = __( 'Registration failed.', 'searchus' );
   if ( isset( $data['message'] ) && is_string( $data['message'] ) ) {
@@ -2345,6 +2345,69 @@ add_action( 'wp_ajax_fw_si_register_account', function () {
         if ( isset( $err['msg'] ) && is_string( $err['msg'] ) ) {
           $clean = preg_replace( '/^Value error,\s*/i', '', $err['msg'] );
           $pieces[] = $clean;
+        }
+      }
+      if ( ! empty( $pieces ) ) {
+        $msg = implode( ' ', $pieces );
+      }
+    }
+  }
+  wp_send_json_error( array( 'message' => sanitize_text_field( $msg ) ) );
+});
+
+/* =========================================================
+   AJAX - VERIFY ACCOUNT EMAIL CODE (6-digit from signup email)
+========================================================= */
+add_action( 'wp_ajax_fw_si_verify_account_code', function () {
+  check_ajax_referer( 'fw_si_verify_account_code', 'nonce' );
+  if ( ! current_user_can( 'manage_options' ) ) {
+    wp_send_json_error( [ 'message' => __( 'Unauthorized', 'searchus' ) ] );
+  }
+
+  $email = isset( $_POST['email'] ) ? sanitize_email( wp_unslash( $_POST['email'] ) ) : '';
+  $code  = isset( $_POST['code'] ) ? preg_replace( '/\s+/', '', sanitize_text_field( wp_unslash( $_POST['code'] ) ) ) : '';
+  if ( $email === '' || ! preg_match( '/^\d{6}$/', $code ) ) {
+    wp_send_json_error( [ 'message' => __( 'Enter the 6-digit code from your email.', 'searchus' ) ] );
+  }
+
+  $base = function_exists( 'fw_si_get_api_base_url' ) ? fw_si_get_api_base_url() : 'https://api.funnelwon.com';
+  $url  = rtrim( $base, '/' ) . '/v1/account/verify-code';
+  $res  = wp_remote_post(
+    $url,
+    array(
+      'timeout' => 30,
+      'headers' => array( 'Content-Type' => 'application/json' ),
+      'body'    => wp_json_encode( array( 'email' => $email, 'code' => $code ) ),
+    )
+  );
+
+  if ( is_wp_error( $res ) ) {
+    wp_send_json_error( [ 'message' => $res->get_error_message() ] );
+  }
+  $http = wp_remote_retrieve_response_code( $res );
+  $data = json_decode( wp_remote_retrieve_body( $res ), true );
+  if ( $http >= 200 && $http < 300 ) {
+    $license_key = ( is_array( $data ) && isset( $data['license_key'] ) && is_string( $data['license_key'] ) )
+      ? $data['license_key']
+      : '';
+    wp_send_json_success(
+      array(
+        'message'     => __( 'Email verified. Your API key is filled in below — select an environment and click Activate.', 'searchus' ),
+        'license_key' => $license_key,
+      )
+    );
+  }
+  $msg = __( 'Invalid or expired verification code.', 'searchus' );
+  if ( isset( $data['message'] ) && is_string( $data['message'] ) ) {
+    $msg = $data['message'];
+  } elseif ( isset( $data['detail'] ) ) {
+    if ( is_string( $data['detail'] ) ) {
+      $msg = $data['detail'];
+    } elseif ( is_array( $data['detail'] ) ) {
+      $pieces = array();
+      foreach ( $data['detail'] as $err ) {
+        if ( isset( $err['msg'] ) && is_string( $err['msg'] ) ) {
+          $pieces[] = preg_replace( '/^Value error,\s*/i', '', $err['msg'] );
         }
       }
       if ( ! empty( $pieces ) ) {
@@ -3186,6 +3249,7 @@ function fw_si_render_index_engine_header() {
  */
 function fw_si_render_unactivated_view() {
 	$register_nonce = wp_create_nonce( 'fw_si_register_account' );
+	$verify_nonce   = wp_create_nonce( 'fw_si_verify_account_code' );
 	$activate_nonce = wp_create_nonce( 'fw_si_activate_license' );
 	$restore_nonce  = wp_create_nonce( 'fw_si_restore_license_after_activate' );
 	$ajax_url       = admin_url( 'admin-ajax.php' );
@@ -3243,8 +3307,22 @@ function fw_si_render_unactivated_view() {
 				?>
 			</p>
 			<p class="description">
-				<?php esc_html_e( 'After registering, check your email to verify your account. Once verified, you will get an API key to paste below.', 'searchus' ); ?>
+				<?php esc_html_e( 'After registering, we email a 6-digit code. Enter it below to verify, then activate with your API key.', 'searchus' ); ?>
 			</p>
+			<div class="fw-si-verify-code-panel" id="fw-si-verify-code-panel" style="display: none;">
+				<h3 class="fw-si-unactivated-heading"><?php esc_html_e( 'Enter your verification code', 'searchus' ); ?></h3>
+				<p class="description" id="fw-si-verify-code-intro"></p>
+				<form id="fw-si-verify-code-form" class="fw-si-unactivated-form" method="post" action="">
+					<p>
+						<label for="fw_si_verify_code"><?php esc_html_e( 'Verification code', 'searchus' ); ?></label><br>
+						<input type="text" id="fw_si_verify_code" name="code" class="regular-text fw-si-verify-code-input" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="6" placeholder="000000" />
+					</p>
+					<p>
+						<button type="submit" class="button button-primary" id="fw-si-verify-code-submit"><?php esc_html_e( 'Verify code', 'searchus' ); ?></button>
+						<span class="fw-si-register-message" id="fw-si-verify-code-message" aria-live="polite"></span>
+					</p>
+				</form>
+			</div>
 		</div>
 
 		<!-- Activate with license key -->
@@ -3322,6 +3400,25 @@ function fw_si_render_unactivated_view() {
 			var ajaxUrl = <?php echo wp_json_encode( $ajax_url ); ?>;
 			var settingsUrl = <?php echo wp_json_encode( $settings_url ); ?>;
 			var restoreNonce = <?php echo wp_json_encode( $restore_nonce ); ?>;
+			var verifyNonce = <?php echo wp_json_encode( $verify_nonce ); ?>;
+			var verifyPanel = document.getElementById('fw-si-verify-code-panel');
+			var verifyForm = document.getElementById('fw-si-verify-code-form');
+			var verifyMsg = document.getElementById('fw-si-verify-code-message');
+			var verifyIntro = document.getElementById('fw-si-verify-code-intro');
+			var registeredEmail = '';
+
+			function showVerifyPanel(email) {
+				registeredEmail = email || '';
+				if (verifyPanel) verifyPanel.style.display = 'block';
+				if (verifyIntro) {
+					verifyIntro.textContent = <?php echo wp_json_encode( __( 'We sent a 6-digit code to', 'searchus' ) ); ?> + ' ' + registeredEmail + '. ' + <?php echo wp_json_encode( __( 'Type it here — do not reply to the email.', 'searchus' ) ); ?>;
+				}
+				var codeInput = document.getElementById('fw_si_verify_code');
+				if (codeInput) {
+					codeInput.value = '';
+					codeInput.focus();
+				}
+			}
 
 			if (registerForm) {
 				registerForm.addEventListener('submit', function(e) {
@@ -3355,7 +3452,8 @@ function fw_si_render_unactivated_view() {
 						.then(function(r) { return r.json(); })
 						.then(function(res) {
 							if (res && res.success) {
-								registerMsg.textContent = <?php echo wp_json_encode( __( 'Check your email to verify your account. After verifying, copy your API key from the dashboard and paste it in the box below.', 'searchus' ) ); ?>;
+								showVerifyPanel(email);
+								registerMsg.textContent = (res.data && res.data.message) ? res.data.message : <?php echo wp_json_encode( __( 'We emailed a 6-digit code. Enter it below to verify your account.', 'searchus' ) ); ?>;
 								registerMsg.className = 'fw-si-register-message notice notice-success';
 							} else {
 								registerMsg.textContent = (res && res.data && res.data.message) ? res.data.message : <?php echo wp_json_encode( __( 'Registration failed. Try again or register at searchus.io', 'searchus' ) ); ?>;
@@ -3365,6 +3463,51 @@ function fw_si_render_unactivated_view() {
 						.catch(function() {
 							registerMsg.textContent = <?php echo wp_json_encode( __( 'Request failed. Check your connection and try again.', 'searchus' ) ); ?>;
 							registerMsg.className = 'fw-si-register-message notice notice-error';
+						});
+				});
+			}
+
+			if (verifyForm) {
+				verifyForm.addEventListener('submit', function(e) {
+					e.preventDefault();
+					var codeInput = document.getElementById('fw_si_verify_code');
+					var submitBtn = document.getElementById('fw-si-verify-code-submit');
+					var code = codeInput ? String(codeInput.value || '').replace(/\s+/g, '') : '';
+					var email = registeredEmail || (document.getElementById('fw_si_register_email') ? document.getElementById('fw_si_register_email').value : '');
+					if (verifyMsg) verifyMsg.style.display = '';
+					if (!/^\d{6}$/.test(code)) {
+						verifyMsg.textContent = <?php echo wp_json_encode( __( 'Enter the 6-digit code from your email.', 'searchus' ) ); ?>;
+						verifyMsg.className = 'fw-si-register-message notice notice-error';
+						return;
+					}
+					if (submitBtn) submitBtn.disabled = true;
+					var data = new FormData();
+					data.append('action', 'fw_si_verify_account_code');
+					data.append('nonce', verifyNonce);
+					data.append('email', email);
+					data.append('code', code);
+					fetch(ajaxUrl, { method: 'POST', credentials: 'same-origin', body: data })
+						.then(function(r) { return r.json(); })
+						.then(function(res) {
+							if (submitBtn) submitBtn.disabled = false;
+							if (res && res.success) {
+								verifyMsg.textContent = (res.data && res.data.message) ? res.data.message : <?php echo wp_json_encode( __( 'Email verified.', 'searchus' ) ); ?>;
+								verifyMsg.className = 'fw-si-register-message notice notice-success';
+								if (res.data && res.data.license_key) {
+									var keyInput = document.getElementById('fw_si_license_key');
+									if (keyInput) keyInput.value = res.data.license_key;
+								}
+								if (codeInput) codeInput.disabled = true;
+								if (submitBtn) submitBtn.disabled = true;
+							} else {
+								verifyMsg.textContent = (res && res.data && res.data.message) ? res.data.message : <?php echo wp_json_encode( __( 'Invalid or expired verification code.', 'searchus' ) ); ?>;
+								verifyMsg.className = 'fw-si-register-message notice notice-error';
+							}
+						})
+						.catch(function() {
+							if (submitBtn) submitBtn.disabled = false;
+							verifyMsg.textContent = <?php echo wp_json_encode( __( 'Request failed. Check your connection and try again.', 'searchus' ) ); ?>;
+							verifyMsg.className = 'fw-si-register-message notice notice-error';
 						});
 				});
 			}
