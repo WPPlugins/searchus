@@ -1839,6 +1839,54 @@ function fw_si_post_index_to_api( array $items, $synonym_map = null ) {
 }
 
 /**
+ * Tell the service to count a visitor search that was answered from the local cache.
+ * Does not send the cached results and does not ask the service to rank again.
+ *
+ * @param string $query Search text the visitor submitted.
+ * @return bool True when the service counted the search.
+ */
+function fw_si_report_cached_search_usage( string $query ): bool {
+  $site_id = function_exists( 'fw_si_get_site_id' ) ? fw_si_get_site_id() : '';
+  if ( $site_id === '' || $query === '' ) {
+    return false;
+  }
+  if ( function_exists( 'fw_si_is_junk_query' ) && fw_si_is_junk_query( $query ) ) {
+    return false;
+  }
+  $base = fw_si_get_api_base_url();
+  $url  = $base . '/v1/query-count';
+  $body = [ 'query' => $query ];
+  if ( function_exists( 'fw_si_tier' ) ) {
+    $body['tier'] = fw_si_tier();
+  }
+  $encoded = wp_json_encode( $body );
+  $headers = [
+    'Content-Type' => 'application/json',
+    'X-Site-ID'    => $site_id,
+  ];
+  if ( function_exists( 'fw_si_merge_hmac_headers' ) ) {
+    $headers = fw_si_merge_hmac_headers( $headers, 'POST', $url, $encoded );
+  }
+  $response = wp_remote_post(
+    $url,
+    [
+      'timeout' => 8,
+      'headers' => $headers,
+      'body'    => $encoded,
+    ]
+  );
+  if ( is_wp_error( $response ) ) {
+    return false;
+  }
+  $code = (int) wp_remote_retrieve_response_code( $response );
+  if ( $code < 200 || $code >= 300 ) {
+    return false;
+  }
+  $decoded = json_decode( wp_remote_retrieve_body( $response ), true );
+  return is_array( $decoded ) && ! empty( $decoded['usage_counted'] );
+}
+
+/**
  * Run search query via the search service; return payload or null. Cache by query when not debug.
  * When options['debug'] is true, use the debug endpoint and return payload with debug_results (no cache).
  *
@@ -1890,6 +1938,12 @@ function fw_si_query_api( string $query, array $options = [] ) {
       $cached_empty = empty( $cached['all'] ) && ( empty( $cached['result_count'] ) || (int) $cached['result_count'] === 0 );
       if ( ! $cached_empty ) {
         if ( $qt_api_debug ) { fw_si_plugin_diagnostic_log( '[FW_SI_QT] api_source=cache query=' . substr( $query, 0, 40 ) ); }
+        if ( function_exists( 'fw_si_query_cache_extend_ttl' ) ) {
+          fw_si_query_cache_extend_ttl( $cache_key );
+        }
+        if ( empty( $options['skip_log'] ) && function_exists( 'fw_si_report_cached_search_usage' ) && fw_si_report_cached_search_usage( $query ) ) {
+          $cached['_fw_usage_counted'] = true;
+        }
         return $cached;
       }
       delete_transient( $cache_key );
@@ -1998,6 +2052,8 @@ function fw_si_query_api( string $query, array $options = [] ) {
     }
     return null;
   }
+  $fw_usage_counted = ! empty( $decoded['usage_counted'] );
+  unset( $decoded['usage_counted'] );
   if ( empty( $decoded['all'] ) && ( empty( $decoded['result_count'] ) || (int) $decoded['result_count'] === 0 ) && fw_si_debug_api_http_log_enabled() ) {
     fw_si_plugin_diagnostic_log( '[FW_SI] API query returned 0 results. query=' . substr( $query, 0, 80 ) . ' site_id=' . $site_id . ' (Reindex may have failed to push index for this site.)' );
   }
@@ -2037,6 +2093,9 @@ function fw_si_query_api( string $query, array $options = [] ) {
     if ( function_exists( 'fw_si_query_cache_unregister_key_from_docs' ) ) {
       fw_si_query_cache_unregister_key_from_docs( $cache_key );
     }
+  }
+  if ( $fw_usage_counted && empty( $options['skip_log'] ) ) {
+    $decoded['_fw_usage_counted'] = true;
   }
   return $decoded;
 }

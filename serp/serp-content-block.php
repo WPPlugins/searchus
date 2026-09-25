@@ -1675,12 +1675,13 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
           $fw_si_analytics_bp = fw_si_analytics_broken_path_from_request();
         }
         $fw_si_is_junk = function_exists( 'fw_si_is_junk_query' ) && fw_si_is_junk_query( $search_query );
-        if ( ! $fw_si_payload_reused_from_loop && ! $fw_si_is_junk && function_exists( 'fw_si_analytics_record_search' ) && is_array( $payload ) ) {
+        $fw_si_usage_counted = is_array( $payload ) && ! empty( $payload['_fw_usage_counted'] );
+        if ( ! $fw_si_payload_reused_from_loop && ! $fw_si_is_junk && $fw_si_usage_counted && function_exists( 'fw_si_analytics_record_search' ) && is_array( $payload ) ) {
           $total_returned = isset( $payload['all'] ) && is_array( $payload['all'] ) ? count( $payload['all'] ) : 0;
           if ( function_exists( 'fw_si_analytics_debug_log' ) && fw_si_analytics_debug_log() ) {
             fw_si_plugin_diagnostic_log( '[FW_SI_ANALYTICS] block calling record_search query=' . substr( $search_query, 0, 80 ) . ' source=' . ( $is_404_recovery ? 'smart404' : 'search' ) . ' total_returned=' . $total_returned );
           }
-          fw_si_analytics_record_search( $search_query, $is_404_recovery ? 'smart404' : 'search', $total_returned, $fw_si_analytics_bp );
+          fw_si_analytics_record_search( $search_query, $is_404_recovery ? 'smart404' : 'search', $total_returned, $fw_si_analytics_bp, true );
         }
         $fw_si_mirror_smart404_ok = ! $is_404_recovery || (bool) get_option( 'fw_si_smart404_analytics_enabled', false );
         if ( ! $fw_si_payload_reused_from_loop && $fw_si_mirror_smart404_ok && $search_query !== '' && is_array( $payload ) && function_exists( 'fw_si_analytics_normalize_search_analytics_context' ) && function_exists( 'fw_si_analytics_print_search_dedupe_client_mirror' ) ) {

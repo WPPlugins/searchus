@@ -4,7 +4,7 @@
  *
  * FunnelWon Search Engine – URL/index cap (tier-based, API + fallback)
  *
- * Effective cap comes from: API (tier / account overrides) → Free fallback (250).
+ * Effective cap comes from: API (tier / account overrides) → Free fallback (10000).
  * Overrides are managed in SearchSaaS admin; no dev-only override in plugin.
  *
  */
@@ -13,7 +13,7 @@ if ( ! defined( 'ABSPATH' ) ) exit;
 
 /** Fallback index cap when API usage sync is unavailable (conservative default). */
 if ( ! defined( 'FW_SI_FREE_URL_CAP_FALLBACK' ) ) {
-  define( 'FW_SI_FREE_URL_CAP_FALLBACK', 250 );
+  define( 'FW_SI_FREE_URL_CAP_FALLBACK', 10000 );
 }
 
 define( 'FW_SI_OPTION_TIER_URL_CAP', 'fw_si_tier_url_cap' );
@@ -153,9 +153,9 @@ add_action( 'before_delete_post', 'fw_si_invalidate_eligible_url_count_cache' );
 /**
  * Effective URL/index cap for the current account.
  *
- * Resolution: API-provided cap (from usage/plan + account overrides) → Free fallback (250).
+ * Resolution: API-provided cap (from usage/plan + account overrides) → Free fallback (10000).
  *
- * @return int Cap value; 250+ (or 0 if API returns 0).
+ * @return int Cap value; 10000+ (or 0 if API returns 0).
  */
 function fw_si_get_url_cap(): int {
   $api_cap = get_option( FW_SI_OPTION_TIER_URL_CAP, null );

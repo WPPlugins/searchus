@@ -29,6 +29,31 @@ function fw_si_query_cache_ttl_seconds_until_3am() {
 	return $ttl > 60 ? $ttl : 60;
 }
 
+/**
+ * Move a cached search's expiry to 3:00am 30 days from now without writing the result again.
+ *
+ * Database transients store the payload and the timeout separately. Only the timeout is updated.
+ * An external object cache has no expiry-only API, so the same saved value is stored again with a new TTL.
+ *
+ * @param string $cache_key Transient name (fw_si_query_…), not the _transient_ option prefix.
+ */
+function fw_si_query_cache_extend_ttl( $cache_key ) {
+	$cache_key = (string) $cache_key;
+	if ( $cache_key === '' ) {
+		return;
+	}
+	$ttl = fw_si_query_cache_ttl_seconds_until_3am();
+	if ( wp_using_ext_object_cache() ) {
+		$value = wp_cache_get( $cache_key, 'transient' );
+		if ( false === $value ) {
+			return;
+		}
+		wp_cache_set( $cache_key, $value, 'transient', $ttl );
+		return;
+	}
+	update_option( '_transient_timeout_' . $cache_key, time() + $ttl, false );
+}
+
 if ( ! defined( 'FW_SI_OPTION_QUERY_CACHE_MAP' ) ) {
 	define( 'FW_SI_OPTION_QUERY_CACHE_MAP', 'fw_si_query_cache_map' );
 }

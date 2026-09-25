@@ -405,12 +405,13 @@ add_filter( 'the_posts', function ( array $posts, WP_Query $query ): array {
   $GLOBALS['fw_si_search_payload_query_key'] = $search_query;
 
   $is_junk = function_exists( 'fw_si_is_junk_query' ) && fw_si_is_junk_query( $search_query );
-  if ( ! $is_junk && function_exists( 'fw_si_analytics_record_search' ) ) {
+  $usage_counted = is_array( $payload ) && ! empty( $payload['_fw_usage_counted'] );
+  if ( ! $is_junk && $usage_counted && function_exists( 'fw_si_analytics_record_search' ) ) {
     $total_returned = is_array( $payload['all'] ?? null ) ? count( $payload['all'] ) : 0;
     if ( function_exists( 'fw_si_analytics_debug_log' ) && fw_si_analytics_debug_log() ) {
       fw_si_plugin_diagnostic_log( '[FW_SI_ANALYTICS] the_posts calling record_search query=' . substr( $search_query, 0, 80 ) . ' total_returned=' . $total_returned );
     }
-    fw_si_analytics_record_search( $search_query, 'search', $total_returned );
+    fw_si_analytics_record_search( $search_query, 'search', $total_returned, '', true );
   }
 
   if ( empty( $slice ) ) {

@@ -83,13 +83,13 @@ function fw_si_render_faq_tab_panel(): void {
 
 			<div class="fw-si-faq-section" id="fw-si-faq-analytics">
 				<h4><?php esc_html_e( 'Analytics', 'searchus' ); ?></h4>
-				<p><?php esc_html_e( 'Main search analytics (top searches, zero-result queries, clicks) only run when the SearchUs SERP template is selected. If your site uses the theme’s search template instead, turn on the SearchUs SERP template under SERP to collect that data.', 'searchus' ); ?></p>
-				<p><?php esc_html_e( 'You can turn main search recording on or off (when the SearchUs SERP template is active), choose retention for aggregated data, and decide whether Smart 404 recovery searches are mixed into the main analytics view. Smart 404 recovery metrics use a separate recording option and can still be logged when that option is on, even without the SearchUs SERP template. Personal data such as IP addresses or logged-in user IDs is not stored — only query text and aggregated counts.', 'searchus' ); ?></p>
+				<p><?php esc_html_e( 'Main search analytics record each visitor search that counts toward the monthly allowance, including when the theme search template is used. Turn recording on under Analytics. A repeat search answered from the saved result on this site still counts.', 'searchus' ); ?></p>
+				<p><?php esc_html_e( 'You can turn main search recording on or off, choose retention for aggregated data, and decide whether Smart 404 recovery searches are mixed into the main analytics view. Personal data such as IP addresses or logged-in user IDs is not stored — only query text and aggregated counts.', 'searchus' ); ?></p>
 			</div>
 
 			<div class="fw-si-faq-section" id="fw-si-faq-privacy-indexing">
 				<h4><?php esc_html_e( 'Privacy & how indexing works', 'searchus' ); ?></h4>
-				<p><?php esc_html_e( 'SearchUs builds your search index through the hosted service: your site sends allowlisted content for indexing, and the API stores the index used for ranking. After license activation, each visitor search query is sent to the SearchUs API for results (not to a public web search engine). Optional analytics, if enabled, stay in your WordPress database. Junk scanner-style queries are blocked locally before any API call.', 'searchus' ); ?></p>
+				<p><?php esc_html_e( 'SearchUs builds your search index through the hosted service: your site sends allowlisted content for indexing, and the service stores the index used for ranking. After license activation, each visitor search counts toward the monthly search allowance (not a public web search engine). The service ranks a search when this site does not already have that result saved. A repeat can be answered from the saved result here and still counts. Optional analytics, if enabled, stay in your WordPress database. Junk scanner-style queries are blocked locally and are not counted.', 'searchus' ); ?></p>
 				<p><?php esc_html_e( 'Exactly which fields are sent depends on your Crawl and SERP settings. Use Exclusion rules and plan limits to control scope.', 'searchus' ); ?></p>
 			</div>
 

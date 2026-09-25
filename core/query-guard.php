@@ -47,7 +47,7 @@ function fw_si_is_junk_query( $query ) {
 	$file_extensions = array(
 		'.php', '.js', '.css', '.sql', '.bak', '.old', '.zip',
 		'.tar', '.gz', '.rar', '.7z', '.log', '.ini',
-		'.htaccess', '.htpasswd', '.xml', '.yml', '.yaml',
+		'.htaccess', '.htpasswd', '.xml', '.json', '.yml', '.yaml',
 		'.sh', '.py', '.rb', '.pl', '.cgi', '.asp', '.aspx',
 		'.jsp', '.config', '.conf', '.save', '.swp', '.dist',
 	);
@@ -91,6 +91,17 @@ function fw_si_is_junk_query( $query ) {
 
 	// SQL injection fragments
 	if ( preg_match( '/\bunion\s+select\b/i', $q ) || preg_match( '/\bor\s+1\s*=\s*1\b/i', $q ) ) {
+		return true;
+	}
+
+	// ThinkPHP RCE probes hit WordPress search as ?s=index/think/app/invokefunction.
+	if ( strpos( $lower, 'invokefunction' ) !== false ) {
+		return true;
+	}
+
+	// Yoast/schema SearchAction placeholder requested literally.
+	$collapsed = strtolower( trim( preg_replace( '/\s+/', ' ', $q ) ) );
+	if ( in_array( $collapsed, array( '{search_term_string}', 'search_term_string', '%7bsearch_term_string%7d' ), true ) ) {
 		return true;
 	}
 

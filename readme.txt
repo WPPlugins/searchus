@@ -3,7 +3,7 @@ Contributors: funnelwon
 Tags: site search, wordpress search, woocommerce search, internal search, product search
 Requires at least: 5.9
 Tested up to: 7.1
-Stable tag: 2.0.12
+Stable tag: 2.0.13
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -74,7 +74,7 @@ This plugin connects to **FunnelWon SearchUs** (hosted API and account dashboard
 
 * **License activation / validation** – When you enter or refresh an API key (and on periodic checks the plugin performs).
 * **Indexing** – When you run a full reindex, delta/index push, or auto-crawl sends content to build or update the remote index.
-* **Visitor search** – After activation, each real visitor search query is sent to `POST /v1/query` so the service can score results and apply plan limits (unless blocked locally as junk; see below).
+* **Visitor search** – After activation, each real visitor search counts toward the monthly search allowance (unless blocked locally as junk; see below). The service ranks a search when this site does not already have that result saved. A repeat search can be answered from the saved result on the site and still counts.
 * **Usage and configuration** – When the admin loads usage, reindex eligibility, or optional cloud settings backup/sync features you use.
 
 **What is sent (summary)**
@@ -88,7 +88,7 @@ This plugin connects to **FunnelWon SearchUs** (hosted API and account dashboard
 
 * Optional **SearchUs analytics** (if enabled) is stored in your WordPress database only.
 * **Query guard** (`core/query-guard.php`) evaluates queries locally and **does not** send obvious bot/scanner probes to the API or third parties.
-* A **search result cache** (transients) may store recent API responses locally for performance; it is not shared with advertisers.
+* A **search result cache** (transients) may store a recent result on the site for speed. A later search for the same text can use that saved result. It still counts as a visitor search. The cache is not shared with advertisers.
 
 **Legal**
 
@@ -101,7 +101,7 @@ For more detail, see the **Privacy** section below and the in-plugin FAQ.
 
 **Licensing and API**
 
-When the plugin contacts FunnelWon's (SearchUs) services—for **license validation**, **indexing**, **search results**, or **configuration sync**—it may send your **site URL**, **API key** (if you have entered one), **plugin version**, and other technical data needed to operate the service. Your site URL is used among other things to apply your plan and **allowed environments** (for example production, staging, and development URLs permitted under your license). **After you complete license activation**, indexing and visitor search send the content and metadata described in the plugin and settings (e.g. pages, posts, products) and each search query to the API as needed to build the index and return results; see the Description and External services sections above. Before activation, those API-backed search flows are not used for front-end `?s=` requests.
+When the plugin contacts FunnelWon's (SearchUs) services—for **license validation**, **indexing**, **search results**, or **configuration sync**—it may send your **site URL**, **API key** (if you have entered one), **plugin version**, and other technical data needed to operate the service. Your site URL is used among other things to apply your plan and **allowed environments** (for example production, staging, and development URLs permitted under your license). **After you complete license activation**, indexing sends the content and metadata described in the plugin and settings (e.g. pages, posts, products). Each visitor search counts toward the monthly search allowance. Query text is sent when the site does not already have that result saved; a repeat answered from the saved result still counts. Before activation, those flows are not used for front-end `?s=` requests.
 
 **Support (information you choose to share)**
 
@@ -111,7 +111,7 @@ If you contact support, we may ask you to share **diagnostic details** so we can
 
 * **Site identity and licensing:** your site URL (and any staging/dev URLs your license allows), **API key** if you enter one, **plugin version**, and related technical fields so we can validate the license, apply plan limits, and route API requests.
 * **Indexing:** text and metadata from the content types you enable (e.g. titles, excerpts, body areas, headings, product fields, image alt text, file names)—only what is needed to build and update the search index.
-* **Search:** each **visitor search query** is sent to the service to compute results **once license activation is complete** (same as any hosted search). Until an API key is stored after activation, front-end `?s=` search uses WordPress’s built-in search and is not sent to SearchUs for ranking. Queries are not used for third-party advertising; they are processed to return search results and for **plan usage** (e.g. query volume limits) where applicable.
+* **Search:** each **visitor search** counts toward the plan’s monthly search allowance once license activation is complete. The service ranks the search when the site does not already have that result saved. A repeat can be answered from the saved result on the site and still counts. Until an API key is stored after activation, front-end `?s=` search uses WordPress’s built-in search and is not sent to SearchUs. Queries are not used for third-party advertising.
 * **Optional in-plugin analytics (if you turn it on):** aggregated search and click metrics stored **on your WordPress site** in its database, as described in settings. A **first-party cookie** may be used for deduplication. This analytics data is **not** sent to FunnelWon for advertising; it stays on your server unless a future feature clearly says otherwise.
 
 **What we do not do**
@@ -144,7 +144,7 @@ The plugin bundles **Driver.js** (https://github.com/kamranahmedse/driver.js) un
 3. In the WordPress admin sidebar, open **SearchUs – Site Search for WordPress and WooCommerce** to lock settings, run a full reindex, and configure SERP, ranking, and Smart 404.
 4. Run "Full site reindex" at least once so the index is built. After that, optional auto-crawl can keep it updated.
 
-**Before the first successful reindex:** With license activation complete and SearchUs handling visitor search (the default), searches are sent to the SearchUs API. If nothing has been indexed yet, visitors often see **no results**—the plugin does **not** switch back to WordPress’s built-in search in that mode. Run a full reindex as soon as setup allows. If you need core WordPress search until indexing finishes, choose **Use default WordPress results page** under SERP → Layout in settings.
+**Before the first successful reindex:** With license activation complete and SearchUs handling visitor search (the default), searches are counted toward the monthly allowance and ranked by SearchUs when the site does not already have a saved result. If nothing has been indexed yet, visitors often see **no results**—the plugin does **not** switch back to WordPress’s built-in search in that mode. Run a full reindex as soon as setup allows. If you need core WordPress search until indexing finishes, choose **Use default WordPress results page** under SERP → Layout in settings.
 
 == Screenshots ==
 
@@ -232,6 +232,11 @@ In most cases, yes. **After license activation**, the plugin adds a dedicated se
 When reporting issues, include WordPress version, PHP version, active theme, and (if asked) a paste of **Tools → Site Health → Info**—see the Privacy section.
 
 == Changelog ==
+
+= 2.0.13 =
+* Analytics records each visitor search that counts toward the monthly allowance.
+* More automated junk probes are ignored and are not counted.
+* All plans were updated to provide more searches and queries.
 
 = 2.0.12 =
 * Improved account creation flow; After you create an account in the plugin, enter the 6-digit code from your email on that same screen to verify. Your API key is then filled in so you can activate.

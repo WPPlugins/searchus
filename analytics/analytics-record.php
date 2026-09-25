@@ -187,14 +187,19 @@ add_action( 'wp_footer', 'fw_si_analytics_footer_search_dedupe_client_mirror', 1
 
 /**
  * Record one search execution for analytics.
- * Only writes when analytics are enabled; normalizes query and buckets by local hour (effective timezone).
+ * Writes only when the API counted this request toward billing (usage_counted).
+ * A cached result did not hit the API and must not be recorded.
  *
  * @param string $query                 Search query (will be trimmed and length-capped).
  * @param string $source                'search' (main SERP) or 'smart404' (404 recovery).
  * @param int    $total_results_returned Number of results returned.
  * @param string $broken_path           For smart404: URL path (+ query string) that 404'd; '' for normal search.
+ * @param bool   $usage_counted         True only when this request's API response set usage_counted.
  */
-function fw_si_analytics_record_search( string $query, string $source, int $total_results_returned, string $broken_path = '' ): void {
+function fw_si_analytics_record_search( string $query, string $source, int $total_results_returned, string $broken_path = '', bool $usage_counted = false ): void {
+	if ( ! $usage_counted ) {
+		return;
+	}
 	if ( fw_si_analytics_debug_log() ) {
 		fw_si_plugin_diagnostic_log( '[FW_SI_ANALYTICS] record_search called query=' . substr( $query, 0, 80 ) . ' source=' . $source . ' total_returned=' . $total_results_returned );
 	}
@@ -204,22 +209,8 @@ function fw_si_analytics_record_search( string $query, string $source, int $tota
 		}
 		return;
 	}
-	$is_smart404 = ( $source === 'smart404' );
-	if ( $is_smart404 && ! (bool) get_option( 'fw_si_smart404_analytics_enabled', false ) ) {
-		if ( fw_si_analytics_debug_log() ) {
-			fw_si_plugin_diagnostic_log( '[FW_SI_ANALYTICS] record_search SKIP: Smart404 analytics disabled in settings' );
-		}
-		return;
-	}
-	// Main SERP tab metrics: only record on the SearchUs SERP template path (not theme/native SERP), even if opt-in is on.
-	if ( ! $is_smart404 && function_exists( 'fw_si_use_funnelwon_serp_template' ) && ! fw_si_use_funnelwon_serp_template() ) {
-		if ( fw_si_analytics_debug_log() ) {
-			fw_si_plugin_diagnostic_log( '[FW_SI_ANALYTICS] record_search SKIP: main search analytics require FunnelWon SERP template' );
-		}
-		return;
-	}
 	$enabled = get_option( FW_SI_OPTION_ANALYTICS_ENABLED, false );
-	if ( ! $is_smart404 && ( ! function_exists( 'fw_si_analytics_opt_in_enabled' ) || ! fw_si_analytics_opt_in_enabled( $enabled ) ) ) {
+	if ( ! function_exists( 'fw_si_analytics_opt_in_enabled' ) || ! fw_si_analytics_opt_in_enabled( $enabled ) ) {
 		if ( fw_si_analytics_debug_log() ) {
 			fw_si_plugin_diagnostic_log( '[FW_SI_ANALYTICS] record_search SKIP: option disabled raw=' . wp_json_encode( $enabled ) );
 		}
@@ -244,23 +235,12 @@ function fw_si_analytics_record_search( string $query, string $source, int $tota
 	$broken_path = $ctx['broken_path'];
 	$dedupe_sig  = $ctx['sig'];
 
-	$visitor_uid = fw_si_analytics_get_visitor_uid_for_dedupe();
-	if ( $visitor_uid === '' ) {
-		$ra = ( isset( $_SERVER['REMOTE_ADDR'] ) && is_string( $_SERVER['REMOTE_ADDR'] ) )
-			? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) )
-			: '';
-		$ua = ( isset( $_SERVER['HTTP_USER_AGENT'] ) && is_string( $_SERVER['HTTP_USER_AGENT'] ) )
-			? sanitize_text_field( wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) )
-			: '';
-		$visitor_uid = 'anon_' . md5( $ra . "\x1e" . $ua );
-	}
-	$dedupe_key = fw_si_analytics_search_dedupe_transient_key( $visitor_uid, $dedupe_sig );
-	if ( false !== get_transient( $dedupe_key ) ) {
-		if ( fw_si_analytics_debug_log() ) {
-			fw_si_plugin_diagnostic_log( '[FW_SI_ANALYTICS] record_search SKIP: dedupe within TTL key=' . $dedupe_key );
-		}
+	// One write per PHP request. Repeat searches that each hit the API are separate requests and each count.
+	static $fw_si_analytics_recorded = array();
+	if ( isset( $fw_si_analytics_recorded[ $dedupe_sig ] ) ) {
 		return;
 	}
+	$fw_si_analytics_recorded[ $dedupe_sig ] = true;
 
 	if ( function_exists( 'fw_si_analytics_table_exists' ) && ! fw_si_analytics_table_exists() && function_exists( 'fw_si_analytics_install_tables' ) ) {
 		fw_si_analytics_install_tables();
@@ -303,9 +283,6 @@ function fw_si_analytics_record_search( string $query, string $source, int $tota
 	);
 	if ( fw_si_analytics_debug_log() ) {
 		fw_si_plugin_diagnostic_log( '[FW_SI_ANALYTICS] record_search INSERT result=' . wp_json_encode( $result ) . ' table=' . $wpdb->prefix . FW_SI_ANALYTICS_TABLE_QUERY_STATS_HOURLY . ' hour_utc=' . $bucket['hour_start_utc'] . ( $wpdb->last_error ? ' last_error=' . $wpdb->last_error : '' ) );
-	}
-	if ( false !== $result && empty( $wpdb->last_error ) ) {
-		set_transient( $dedupe_key, 1, FW_SI_ANALYTICS_SEARCH_DEDUPE_TTL );
 	}
 }
 
