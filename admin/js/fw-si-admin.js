@@ -3159,6 +3159,7 @@ document.addEventListener('DOMContentLoaded', function () {
   fwSiInitAnalyticsSharedSelectSync();
 
   fwSiInitEditSessionTimer();
+  fwSiInitLockNonceRefresh();
 
   var notice = document.querySelector('.fw-si-edit-session-notice');
   if (notice) {
@@ -3338,6 +3339,60 @@ function fwSiServerSetLocked(locked) {
 // FunnelWon AJAX Toggle Settings Lock
 // =========================================================
 var fwSiClaimInProgress = false;
+var fwSiLockNonceRetried = false;
+
+function fwSiApplyFreshLockNonces(data) {
+  if (!data || !fwSiData) return;
+  var btn = document.getElementById('fw-si-lock-toggle');
+  if (data.fw_si_lock_nonce) {
+    fwSiData.lockNonce = data.fw_si_lock_nonce;
+    if (btn) btn.setAttribute('data-nonce', data.fw_si_lock_nonce);
+  }
+  if (data.fw_si_admin_nonce) {
+    fwSiData.adminNonce = data.fw_si_admin_nonce;
+  }
+}
+
+function fwSiInitLockNonceRefresh() {
+  if (!window.jQuery || !fwSiData) return;
+  jQuery(document).on('heartbeat-send', function (e, data) {
+    data.fw_si_refresh_nonces = 1;
+  });
+  jQuery(document).on('heartbeat-tick', function (e, data) {
+    fwSiApplyFreshLockNonces(data);
+  });
+}
+
+/* Ask WordPress heartbeat for a new lock nonce, then continue. */
+function fwSiRefreshLockNonces() {
+  return new Promise(function (resolve) {
+    var done = false;
+    function finish() {
+      if (done) return;
+      done = true;
+      resolve();
+    }
+    if (window.jQuery) {
+      jQuery(document).one('heartbeat-tick.fwSiNonce', function (e, data) {
+        fwSiApplyFreshLockNonces(data);
+        finish();
+      });
+    }
+    if (window.wp && wp.heartbeat && typeof wp.heartbeat.connectNow === 'function') {
+      wp.heartbeat.connectNow();
+    }
+    setTimeout(finish, 2500);
+  });
+}
+
+function fwSiLockFailureIsStale(res) {
+  if (!res || res.success) return false;
+  var data = res.data || {};
+  if (data.reason === 'bad_response' || data.reason === 'nonce_expired') return true;
+  /* GET_LOCK miss or expired session: nobody is actually holding the editor lock. */
+  if (data.reason === 'claim_failed' && !data.expires_at) return true;
+  return false;
+}
 
 function fwSiRestoreLockToggleButton(btn, labelSpan, text) {
   if (labelSpan && typeof text === 'string') {
@@ -3377,6 +3432,12 @@ document.addEventListener('click', function (e) {
   }
   btn.disabled = true;
   btn.setAttribute('aria-busy', 'true');
+  /* A stalled request after the laptop slept must not leave Unlock dead until a manual refresh. */
+  setTimeout(function () {
+    if (btn.getAttribute('aria-busy') === 'true') {
+      fwSiRestoreLockToggleButton(btn, labelSpan, originalText);
+    }
+  }, 20000);
 
   // Lock path: set locked=true (releases session). No claim needed.
   if (!isUnlocking) {
@@ -3403,7 +3464,24 @@ document.addEventListener('click', function (e) {
   function runClaimFlow() {
     doClaim(false)
       .then(function (res) {
-        if (res && res.success) return;
+        if (res && res.success) {
+          fwSiLockNonceRetried = false;
+          return;
+        }
+
+        /* Stale page (expired nonce or a lock that nobody holds). Refresh once, then reload. */
+        if (fwSiLockFailureIsStale(res)) {
+          if (!fwSiLockNonceRetried) {
+            fwSiLockNonceRetried = true;
+            fwSiRefreshLockNonces().then(function () {
+              nonce = (btn && btn.getAttribute('data-nonce')) || (fwSiData && fwSiData.lockNonce);
+              runClaimFlow();
+            });
+            return;
+          }
+          window.location.reload();
+          return;
+        }
         
         // Multi-User Mode OFF: Don't show editor name or offer takeover
         if (!fwSiData.multiUserMode) {

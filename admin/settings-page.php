@@ -894,9 +894,29 @@ add_action( 'wp_ajax_fw_si_get_edit_session', function () {
 });
 
 
+/**
+ * Lock AJAX must return JSON when the page has been open long enough for the nonce to expire.
+ * check_ajax_referer() dies with "-1", which the lock button treats as "settings are locked".
+ */
+function fw_si_require_lock_ajax_nonce(): void {
+  $nonce = isset( $_POST['nonce'] ) ? sanitize_text_field( wp_unslash( (string) $_POST['nonce'] ) ) : '';
+  if ( ! wp_verify_nonce( $nonce, 'fw_si_lock_toggle' ) ) {
+    wp_send_json_error( [ 'reason' => 'nonce_expired' ] );
+  }
+}
+
+add_filter( 'heartbeat_received', function ( $response, $data ) {
+  if ( empty( $data['fw_si_refresh_nonces'] ) || ! current_user_can( 'manage_options' ) ) {
+    return $response;
+  }
+  $response['fw_si_lock_nonce']  = wp_create_nonce( 'fw_si_lock_toggle' );
+  $response['fw_si_admin_nonce'] = wp_create_nonce( 'fw_si_admin_settings' );
+  return $response;
+}, 10, 2 );
+
 add_action( 'wp_ajax_fw_si_claim_edit_session', function () {
 
-  check_ajax_referer( 'fw_si_lock_toggle', 'nonce' );
+  fw_si_require_lock_ajax_nonce();
   if ( ! current_user_can( 'manage_options' ) ) {
     wp_send_json_error();
   }
@@ -968,7 +988,7 @@ add_action( 'wp_ajax_fw_si_claim_edit_session', function () {
 
 add_action( 'wp_ajax_fw_si_refresh_edit_session', function () {
 
-  check_ajax_referer( 'fw_si_lock_toggle', 'nonce' );
+  fw_si_require_lock_ajax_nonce();
   if ( ! current_user_can( 'manage_options' ) ) {
     wp_send_json_error();
   }
@@ -989,7 +1009,7 @@ add_action( 'wp_ajax_fw_si_refresh_edit_session', function () {
 ========================================================= */
 add_action( 'wp_ajax_fw_si_toggle_lock_ajax', function () {
 
-  check_ajax_referer( 'fw_si_lock_toggle', 'nonce' );
+  fw_si_require_lock_ajax_nonce();
   if ( ! current_user_can( 'manage_options' ) ) {
     wp_send_json_error();
   }
