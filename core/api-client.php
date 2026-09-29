@@ -1066,6 +1066,7 @@ function fw_si_check_pending_delta_job() {
     $created = isset( $pending['created_at'] ) ? (int) $pending['created_at'] : 0;
     if ( $created > 0 && ( time() - $created ) > 600 ) {
       delete_transient( 'fw_si_pending_delta_job' );
+      fw_si_finish_pending_crawl_job( $pending, array( 'result' => array( 'committed' => false ) ), 'failed' );
       return false;
     }
     return true;
@@ -1073,9 +1074,58 @@ function fw_si_check_pending_delta_job() {
   $job_status = isset( $status['status'] ) ? (string) $status['status'] : '';
   if ( $job_status === 'completed' || $job_status === 'failed' ) {
     delete_transient( 'fw_si_pending_delta_job' );
+    fw_si_finish_pending_crawl_job( $pending, $status, $job_status );
     return false;
   }
   return true;
+}
+
+/**
+ * Store the fingerprint only after the async job says the page is in the database.
+ * Otherwise put the page back on the crawl queue.
+ *
+ * @param array  $pending    Transient saved when the push was accepted.
+ * @param array  $status     Job poll body.
+ * @param string $job_status completed or failed.
+ */
+function fw_si_finish_pending_crawl_job( array $pending, array $status, $job_status ) {
+  $post_id = isset( $pending['post_id'] ) ? (int) $pending['post_id'] : 0;
+  if ( $post_id <= 0 ) {
+    return;
+  }
+  $action = isset( $pending['action'] ) ? (string) $pending['action'] : 'index';
+  $commit_now = ! empty( $pending['commit_now'] );
+  $result = ( isset( $status['result'] ) && is_array( $status['result'] ) ) ? $status['result'] : [];
+  $committed = true;
+  if ( array_key_exists( 'committed', $result ) ) {
+    $committed = (bool) $result['committed'];
+  }
+  if ( $job_status === 'failed' ) {
+    $committed = false;
+  }
+  if ( ! $committed ) {
+    if ( $commit_now && $action !== 'remove' && function_exists( 'fw_si_mark_crawl_commit_now' ) ) {
+      fw_si_mark_crawl_commit_now( $post_id );
+    }
+    if ( function_exists( 'fw_si_requeue_crawl_post' ) ) {
+      fw_si_requeue_crawl_post( $post_id, $action === 'remove' );
+    }
+    return;
+  }
+  if ( $action === 'remove' ) {
+    if ( function_exists( 'fw_si_commit_crawl_removal_meta' ) ) {
+      fw_si_commit_crawl_removal_meta( $post_id, get_post( $post_id ) );
+    }
+    return;
+  }
+  $sent = isset( $pending['fingerprint'] ) ? (string) $pending['fingerprint'] : '';
+  $stored = function_exists( 'fw_si_commit_crawl_index_meta' ) && fw_si_commit_crawl_index_meta( $post_id, $sent );
+  if ( ! $stored && function_exists( 'fw_si_requeue_crawl_post' ) ) {
+    if ( $commit_now && function_exists( 'fw_si_mark_crawl_commit_now' ) ) {
+      fw_si_mark_crawl_commit_now( $post_id );
+    }
+    fw_si_requeue_crawl_post( $post_id, false );
+  }
 }
 
 /**
@@ -1612,11 +1662,13 @@ function fw_si_enrich_api_items_hero( array $items ) {
  * Used by auto-crawl when a post is edited, published, or unpublished.
  * API must support merge/remove semantics; if it only does full replace, backend must be updated.
  *
- * @param array<int, array> $items      From fw_si_index_to_api_items() (one or more items).
- * @param array             $remove_ids Optional. IDs to remove from index (e.g. [ '123', '456' ] for content).
- * @return bool True if API accepted the delta; false on failure.
+ * @param array<int, array> $items        From fw_si_index_to_api_items() (one or more items).
+ * @param array             $remove_ids   Optional. IDs to remove from index (e.g. [ '123', '456' ] for content).
+ * @param bool              $defer_commit When true, a background crawl waits for the shared database flush.
+ * @return bool|string True when the database has the page. False on failure.
+ *                     "buffered" when the API is holding it. "pending" when an async job is still open.
  */
-function fw_si_push_index_delta( array $items, array $remove_ids = [] ) {
+function fw_si_push_index_delta( array $items, array $remove_ids = [], $defer_commit = false ) {
   $base = fw_si_get_api_base_url();
   $site_id = fw_si_get_site_id();
   if ( $site_id === '' ) {
@@ -1635,9 +1687,10 @@ function fw_si_push_index_delta( array $items, array $remove_ids = [] ) {
   }
   $url = $base . '/v1/index';
   $body = [
-    'items'      => $items,
-    'remove_ids' => array_values( array_map( 'strval', $remove_ids ) ),
-    'delta'      => true,
+    'items'        => $items,
+    'remove_ids'   => array_values( array_map( 'strval', $remove_ids ) ),
+    'delta'        => true,
+    'defer_commit' => (bool) $defer_commit,
   ];
   if ( function_exists( 'fw_si_append_search_locale_to_index_body' ) ) {
     fw_si_append_search_locale_to_index_body( $body );
@@ -1688,13 +1741,14 @@ function fw_si_push_index_delta( array $items, array $remove_ids = [] ) {
     $res_body = wp_remote_retrieve_body( $response );
     $decoded  = json_decode( $res_body, true );
     $job_id   = ( is_array( $decoded ) && ! empty( $decoded['job_id'] ) ) ? (string) $decoded['job_id'] : '';
-    if ( $job_id !== '' ) {
-      set_transient( 'fw_si_pending_delta_job', array( 'job_id' => $job_id, 'created_at' => time() ), 600 );
+    if ( $job_id === '' ) {
+      return false;
     }
+    set_transient( 'fw_si_pending_delta_job', array( 'job_id' => $job_id, 'created_at' => time() ), 600 );
     if ( function_exists( 'fw_si_record_delta_index_diagnostics' ) ) {
       fw_si_record_delta_index_diagnostics( true, array( 'async' => true, 'job_id' => $job_id, 'items_pushed' => count( $items ), 'remove_ids_n' => count( $remove_ids ) ) );
     }
-    return true;
+    return 'pending';
   }
   if ( $code < 200 || $code >= 300 ) {
     $res_body = wp_remote_retrieve_body( $response );
@@ -1717,6 +1771,11 @@ function fw_si_push_index_delta( array $items, array $remove_ids = [] ) {
     return false;
   }
 
+  $res_body = wp_remote_retrieve_body( $response );
+  $decoded  = json_decode( $res_body, true );
+  $committed_known = is_array( $decoded ) && array_key_exists( 'committed', $decoded );
+  $committed = ! $committed_known || ! empty( $decoded['committed'] );
+
   // Invalidate only cached queries that contain the affected doc IDs (keep other 99).
   if ( function_exists( 'fw_si_query_cache_invalidate_for_doc_ids' ) ) {
     $affected_ids = array_values( array_map( 'strval', $remove_ids ) );
@@ -1731,7 +1790,21 @@ function fw_si_push_index_delta( array $items, array $remove_ids = [] ) {
     }
   }
 
-  if ( function_exists( 'fw_si_sync_local_index_stats_from_api' ) ) {
+  if ( ! $committed ) {
+    if ( function_exists( 'fw_si_record_delta_index_diagnostics' ) ) {
+      fw_si_record_delta_index_diagnostics(
+        true,
+        array(
+          'buffered'     => true,
+          'items_pushed' => count( $items ),
+          'remove_ids_n' => count( $remove_ids ),
+        )
+      );
+    }
+    return 'buffered';
+  }
+
+  if ( function_exists( 'fw_si_sync_local_index_stats_from_api' ) && ! $committed_known ) {
     fw_si_sync_local_index_stats_from_api();
   }
 

@@ -38,6 +38,77 @@ function fw_si_get_crawl_queue() {
 }
 
 /**
+ * Pages a person just saved. The crawl writes these immediately.
+ * Background sitemap pages are not listed here.
+ *
+ * @return array<int, int>
+ */
+function fw_si_get_crawl_commit_now_map() {
+  $ids = get_option( 'fw_si_crawl_commit_now', [] );
+  return is_array( $ids ) ? $ids : [];
+}
+
+function fw_si_mark_crawl_commit_now( $post_id ) {
+  $post_id = (int) $post_id;
+  if ( $post_id <= 0 ) {
+    return;
+  }
+  $ids = fw_si_get_crawl_commit_now_map();
+  $ids[ $post_id ] = time();
+  update_option( 'fw_si_crawl_commit_now', $ids, false );
+}
+
+function fw_si_consume_crawl_commit_now( $post_id ) {
+  $post_id = (int) $post_id;
+  $ids = fw_si_get_crawl_commit_now_map();
+  $hit = isset( $ids[ $post_id ] );
+  if ( $hit ) {
+    unset( $ids[ $post_id ] );
+    update_option( 'fw_si_crawl_commit_now', $ids, false );
+  }
+  return $hit;
+}
+
+/**
+ * Put a page back on the crawl queue without the unchanged-content gate.
+ * Used when the API has not committed the page yet.
+ *
+ * @param int  $post_id Post ID.
+ * @param bool $prepend Removals stay at the front.
+ */
+function fw_si_requeue_crawl_post( $post_id, $prepend = false ) {
+  $post_id = (int) $post_id;
+  if ( $post_id <= 0 ) {
+    return;
+  }
+  $queue = fw_si_get_crawl_queue();
+  $queue = array_values( array_map( 'intval', $queue ) );
+  $queue = array_values( array_filter( $queue, function ( $id ) use ( $post_id ) {
+    return (int) $id !== $post_id;
+  } ) );
+  if ( $prepend ) {
+    array_unshift( $queue, $post_id );
+  } else {
+    $queue[] = $post_id;
+  }
+  update_option( FW_SI_CRAWL_QUEUE_OPTION, $queue, false );
+  global $wpdb;
+  // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Queue must be visible on the next request.
+  $wpdb->replace(
+    $wpdb->options,
+    [
+      'option_name'  => FW_SI_CRAWL_QUEUE_OPTION,
+      'option_value' => maybe_serialize( $queue ),
+      'autoload'     => 'no',
+    ],
+    [ '%s', '%s', '%s' ]
+  );
+  if ( defined( 'FW_SI_CRAWL_QUEUE_SIZE' ) ) {
+    update_option( FW_SI_CRAWL_QUEUE_SIZE, count( $queue ), false );
+  }
+}
+
+/**
  * Resolve stable post-modified reference timestamp.
  * Primary source: post_modified_gmt. Fallback: latest revision modified_gmt.
  */
@@ -162,10 +233,6 @@ function fw_si_get_crawl_enqueue_decision( $post_id, $post = null, int $sitemap_
     $current_fingerprint !== '' &&
     hash_equals( $stored_fingerprint, $current_fingerprint )
   ) {
-    if ( $sitemap_lastmod_ts > 0 && $sitemap_lastmod_ts > $reference_indexed_at ) {
-      $decision_cache[ $cache_key ] = [ 'should_queue' => true, 'fingerprint' => $current_fingerprint, 'reason' => 'sitemap_newer_than_index' ];
-      return $decision_cache[ $cache_key ];
-    }
     $decision_cache[ $cache_key ] = [ 'should_queue' => false, 'fingerprint' => $current_fingerprint, 'reason' => 'unchanged_fingerprint' ];
     return $decision_cache[ $cache_key ];
   }
@@ -594,8 +661,9 @@ function fw_si_run_next_crawl_item( $is_manual = false ) {
  * @param int  $post_id           Post ID to queue.
  * @param bool $skip_content_gate If true, skip fingerprint/unchanged gate.
  * @param bool $prepend           If true, add to front of queue (for removals so they run next).
+ * @param bool $commit_now        If true, the next crawl writes this page immediately (a person just saved it).
  */
-function fw_si_queue_post_for_crawl( $post_id, $skip_content_gate = false, $prepend = false ) {
+function fw_si_queue_post_for_crawl( $post_id, $skip_content_gate = false, $prepend = false, $commit_now = false ) {
 
   if ( ! empty( $GLOBALS['fw_si_inline_crawl_processed'][ $post_id ] ) ) {
     return;
@@ -646,6 +714,9 @@ function fw_si_queue_post_for_crawl( $post_id, $skip_content_gate = false, $prep
 
   if ( in_array( (int) $post_id, $queue, true ) ) {
     if ( ! $prepend ) {
+      if ( $commit_now ) {
+        fw_si_mark_crawl_commit_now( $post_id );
+      }
       if ( function_exists( 'fw_si_debug_plugin_log_enabled' ) && fw_si_debug_plugin_log_enabled() ) {
         fw_si_plugin_diagnostic_log( '[FW_SI] queue_post_for_crawl: already in queue' );
       }
@@ -693,6 +764,9 @@ function fw_si_queue_post_for_crawl( $post_id, $skip_content_gate = false, $prep
     array_unshift( $queue, (int) $post_id );
   } else {
     $queue[] = (int) $post_id;
+  }
+  if ( $commit_now ) {
+    fw_si_mark_crawl_commit_now( $post_id );
   }
   update_option( FW_SI_CRAWL_QUEUE_OPTION, $queue, false );
   // Force write directly to DB so admin read (next request) always sees it (bypasses any option cache/filters)
@@ -806,7 +880,7 @@ function fw_si_handle_after_insert_post( $post_id, $post, $update, $post_before 
   if ( function_exists( 'fw_si_debug_plugin_log_enabled' ) && fw_si_debug_plugin_log_enabled() ) {
     fw_si_plugin_diagnostic_log( '[FW_SI] wp_after_insert_post: queueing post ' . $post_id );
   }
-  fw_si_queue_post_for_crawl( $post_id );
+  fw_si_queue_post_for_crawl( $post_id, false, false, true );
 }
 
 function fw_si_handle_rest_after_insert( $post, $request, $creating ) {
@@ -853,7 +927,7 @@ function fw_si_handle_rest_after_insert( $post, $request, $creating ) {
   if ( function_exists( 'fw_si_debug_plugin_log_enabled' ) && fw_si_debug_plugin_log_enabled() ) {
     fw_si_plugin_diagnostic_log( '[FW_SI] rest_after_insert: queueing post ' . $post->ID );
   }
-  fw_si_queue_post_for_crawl( $post->ID );
+  fw_si_queue_post_for_crawl( $post->ID, false, false, true );
 }
 
 function fw_si_handle_save_post_queue( $post_id, $post ) {
@@ -886,7 +960,7 @@ function fw_si_handle_save_post_queue( $post_id, $post ) {
   if ( function_exists( 'fw_si_debug_plugin_log_enabled' ) && fw_si_debug_plugin_log_enabled() ) {
     fw_si_plugin_diagnostic_log( '[FW_SI] save_post: queueing post ' . $post_id );
   }
-  fw_si_queue_post_for_crawl( $post_id );
+  fw_si_queue_post_for_crawl( $post_id, false, false, true );
 }
 
 function fw_si_handle_status_transition( $new, $old, $post ) {
@@ -904,14 +978,14 @@ function fw_si_handle_status_transition( $new, $old, $post ) {
 
   // CASE 1: Became published — queue and schedule fast tick so content is fetched after save completes.
   if ( $old !== 'publish' && $new === 'publish' ) {
-    fw_si_queue_post_for_crawl( $post->ID, true );
+    fw_si_queue_post_for_crawl( $post->ID, true, false, true );
     fw_si_schedule_fast_tick();
     $GLOBALS['fw_si_inline_crawl_processed'][ $post->ID ] = true;
   }
 
   // CASE 2: Updated while published — queue and schedule fast tick.
   elseif ( $old === 'publish' && $new === 'publish' ) {
-    fw_si_queue_post_for_crawl( $post->ID );
+    fw_si_queue_post_for_crawl( $post->ID, false, false, true );
     fw_si_schedule_fast_tick();
     $GLOBALS['fw_si_inline_crawl_processed'][ $post->ID ] = true;
   }
