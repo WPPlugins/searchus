@@ -50,6 +50,8 @@ function fw_si_is_junk_query( $query ) {
 		'.htaccess', '.htpasswd', '.xml', '.json', '.yml', '.yaml',
 		'.sh', '.py', '.rb', '.pl', '.cgi', '.asp', '.aspx',
 		'.jsp', '.config', '.conf', '.save', '.swp', '.dist',
+		'.txt', '.html', '.toml', '.mjs', '.cjs', '.ts',
+		'.pem', '.key', '.map', '.crt', '.pwd',
 	);
 	foreach ( $file_extensions as $ext ) {
 		if ( substr( $lower, -strlen( $ext ) ) === $ext ) {
@@ -103,6 +105,20 @@ function fw_si_is_junk_query( $query ) {
 	$collapsed = strtolower( trim( preg_replace( '/\s+/', ' ', $q ) ) );
 	if ( in_array( $collapsed, array( '{search_term_string}', 'search_term_string', '%7bsearch_term_string%7d' ), true ) ) {
 		return true;
+	}
+
+	// Same scanner list seen on miracleslab, funnelwon.com, and roadrunner208.
+	// .php7 slips past an end-of-string ".php" check.
+	if ( strpos( $lower, '.php' ) !== false ) {
+		return true;
+	}
+	if ( strpos( $lower, 'debug' ) !== false ) {
+		return true;
+	}
+	foreach ( array( 'graphql', 'actuator', 'telescope', 'ignition', 'pprof', 'heapdump', 'configprops', 'phpinfo', '_profiler', 'well-known', 'well known', 'serviceaccount', 'kubernetes', 'cgi bin', '_vti_pvt', 'master.key', 'application properties', 'session properties', 'server status' ) as $word ) {
+		if ( strpos( $lower, $word ) !== false ) {
+			return true;
+		}
 	}
 
 	return false;
