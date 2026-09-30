@@ -466,9 +466,10 @@ function fw_si_remote_setup_format_api_error( $body, $code ) {
 /**
  * Push allowlisted options to API.
  *
+ * @param bool $skip_if_unchanged Hourly cron skips the upload when this snapshot was already saved.
  * @return array{ ok: bool, code: int, body: string, error: string, keys: int }
  */
-function fw_si_remote_setup_push_to_api() {
+function fw_si_remote_setup_push_to_api( $skip_if_unchanged = false ) {
 	$base    = function_exists( 'fw_si_get_api_base_url' ) ? fw_si_get_api_base_url() : '';
 	$site_id = function_exists( 'fw_si_get_site_id' ) ? fw_si_get_site_id() : '';
 	if ( $base === '' || $site_id === '' ) {
@@ -485,6 +486,10 @@ function fw_si_remote_setup_push_to_api() {
 	$body    = wp_json_encode( array( 'options' => $options ) );
 	if ( ! is_string( $body ) ) {
 		return array( 'ok' => false, 'code' => 0, 'body' => '', 'error' => 'Encode failed.', 'keys' => 0 );
+	}
+	$hash = md5( $body );
+	if ( $skip_if_unchanged && hash_equals( (string) get_option( 'fw_si_remote_setup_pushed_hash', '' ), $hash ) ) {
+		return array( 'ok' => true, 'code' => 0, 'body' => '', 'error' => '', 'keys' => count( $options ) );
 	}
 	$max = 9 * 1024 * 1024;
 	if ( strlen( $body ) > $max ) {
@@ -520,6 +525,9 @@ function fw_si_remote_setup_push_to_api() {
 	$code      = wp_remote_retrieve_response_code( $response );
 	$resp_body = wp_remote_retrieve_body( $response );
 	$ok        = $code >= 200 && $code < 300;
+	if ( $ok ) {
+		update_option( 'fw_si_remote_setup_pushed_hash', $hash, false );
+	}
 	return array(
 		'ok'    => $ok,
 		'code'  => $code,
@@ -699,7 +707,7 @@ function fw_si_plugin_setup_cron_tick_run() {
 	if ( ! fw_si_remote_setup_cron_should_run() ) {
 		return;
 	}
-	fw_si_remote_setup_push_to_api();
+	fw_si_remote_setup_push_to_api( true );
 }
 
 add_action( 'init', 'fw_si_maybe_schedule_plugin_setup_cron', 35 );

@@ -38,13 +38,11 @@ add_action( FW_SI_SCHEDULED_REINDEX_HOOK, function () {
 } );
 
 /**
- * Schedule daily reindex if not already scheduled.
+ * Daily full reindex is off. A rebuild runs when someone clicks Reindex.
+ * Clear a schedule left by an older install.
  */
 function fw_si_schedule_reindex_cron() {
-  if ( wp_next_scheduled( FW_SI_SCHEDULED_REINDEX_HOOK ) ) {
-    return;
-  }
-  wp_schedule_event( time() + DAY_IN_SECONDS, 'daily', FW_SI_SCHEDULED_REINDEX_HOOK );
+  wp_clear_scheduled_hook( FW_SI_SCHEDULED_REINDEX_HOOK );
 }
 
 /**
