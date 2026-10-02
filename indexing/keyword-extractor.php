@@ -171,10 +171,9 @@ function fw_si_merge_product_searchable_zones( int $post_id, array $zones ): arr
     return $zones;
   }
 
-  // SKUs: higher-weight zones so exact/partial SKU queries surface without stuffing title SPAMs.
+  // Each SKU, UPC, EAN, or ISBN is one indexed word (the sku zone). Hyphen and underscore forms are expanded on the API.
   if ( ! empty( $bag['skus'] ) ) {
-    $sku_text = implode( ' ', $bag['skus'] );
-    $zones['h2'] = trim( ( isset( $zones['h2'] ) ? $zones['h2'] . ' ' : '' ) . $sku_text );
+    $zones['sku'] = implode( "\n", $bag['skus'] );
   }
 
   // Attribute values (color red, size 10) + brands: protected emphasis so multi-token queries
@@ -195,14 +194,71 @@ function fw_si_merge_product_searchable_zones( int $post_id, array $zones ): arr
   if ( ! empty( $bag['attributes'] ) ) {
     $body_bits[] = implode( ' ', $bag['attributes'] );
   }
-  if ( ! empty( $bag['skus'] ) ) {
-    $body_bits[] = implode( ' ', $bag['skus'] );
-  }
   if ( ! empty( $body_bits ) ) {
     $zones['body'] = trim( ( isset( $zones['body'] ) ? $zones['body'] . ' ' : '' ) . implode( ' ', $body_bits ) );
   }
 
   return $zones;
+}
+
+/**
+ * WooCommerce GTIN, UPC, EAN, or ISBN. Same search treatment as a SKU.
+ *
+ * @param WC_Product $product Product or variation.
+ * @return string
+ */
+function fw_si_product_barcode( $product ): string {
+  $codes = fw_si_product_barcode_values( $product );
+  return $codes[0] ?? '';
+}
+
+/**
+ * Official WooCommerce barcode plus the fields common Woo plugins already store.
+ *
+ * @param WC_Product $product Product or variation.
+ * @return string[]
+ */
+function fw_si_product_barcode_values( $product ): array {
+  if ( ! is_object( $product ) || ! method_exists( $product, 'get_id' ) ) {
+    return [];
+  }
+  $codes = [];
+  if ( method_exists( $product, 'get_global_unique_id' ) ) {
+    $native = trim( (string) $product->get_global_unique_id() );
+    if ( $native !== '' ) {
+      $codes[] = $native;
+    }
+  }
+  $post_id = (int) $product->get_id();
+  $meta_keys = [
+    '_global_unique_id',
+    '_alg_ean',
+    '_wpm_gtin_code',
+    'hwp_product_gtin',
+    '_ts_gtin',
+    '_wepos_barcode',
+    '_izettle_barcode',
+    '_atum_barcode',
+  ];
+  /**
+   * Extra product meta keys that hold a GTIN, UPC, EAN, or ISBN.
+   *
+   * @param string[]   $meta_keys Meta keys.
+   * @param WC_Product $product   Product or variation.
+   */
+  $meta_keys = apply_filters( 'fw_si_product_barcode_meta_keys', $meta_keys, $product );
+  if ( is_array( $meta_keys ) ) {
+    foreach ( $meta_keys as $key ) {
+      if ( ! is_string( $key ) || $key === '' ) {
+        continue;
+      }
+      $value = trim( (string) get_post_meta( $post_id, $key, true ) );
+      if ( $value !== '' ) {
+        $codes[] = $value;
+      }
+    }
+  }
+  return array_values( array_unique( $codes ) );
 }
 
 /**
@@ -227,6 +283,9 @@ function fw_si_collect_product_searchable_fields( int $post_id ): array {
   $parent_sku = trim( (string) $product->get_sku() );
   if ( $parent_sku !== '' ) {
     $skus[] = $parent_sku;
+  }
+  foreach ( fw_si_product_barcode_values( $product ) as $parent_barcode ) {
+    $skus[] = $parent_barcode;
   }
 
   $short = trim( wp_strip_all_tags( (string) $product->get_short_description() ) );
@@ -279,6 +338,9 @@ function fw_si_collect_product_searchable_fields( int $post_id ): array {
         $child_sku = trim( (string) $child->get_sku() );
         if ( $child_sku !== '' ) {
           $skus[] = $child_sku;
+        }
+        foreach ( fw_si_product_barcode_values( $child ) as $child_barcode ) {
+          $skus[] = $child_barcode;
         }
         $var_attrs = $child->get_attributes();
         if ( ! is_array( $var_attrs ) ) {
