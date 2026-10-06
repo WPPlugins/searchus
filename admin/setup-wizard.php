@@ -69,6 +69,7 @@ function fw_si_wizard_get_script_i18n(): array {
 		],
 		'phaseB'          => [
 			'nextBtn'  => __( 'Next →', 'searchus' ),
+			'unlockBtn' => __( 'Unlock Settings', 'searchus' ),
 			'prevBtn'  => __( '← Back', 'searchus' ),
 			'doneBtn'  => __( 'Finish Setup', 'searchus' ),
 			'steps'    => [

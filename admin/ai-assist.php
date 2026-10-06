@@ -359,11 +359,9 @@ function fw_si_ai_suggest_language_synonyms( array $catalog = [] ): array {
 		}
 	}
 
-	// No catalog sample → offer full language pack (site may be empty / offline).
+	// No catalog sample → no draft. A blank site should not get a generic product-language pack.
 	if ( $types_found === [] ) {
-		foreach ( array_keys( $pairs ) as $sing ) {
-			$types_found[ $sing ] = true;
-		}
+		return [];
 	}
 
 	foreach ( array_keys( $types_found ) as $sing ) {
@@ -919,6 +917,16 @@ function fw_si_ajax_ai_suggest_config() {
 	$kind = isset( $_POST['kind'] ) ? sanitize_key( wp_unslash( (string) $_POST['kind'] ) ) : 'synonyms';
 	if ( $kind !== 'variant_aliases' ) {
 		$kind = 'synonyms';
+	}
+	if ( $kind === 'synonyms' ) {
+		$indexed = function_exists( 'fw_si_get_indexed_url_count' ) ? fw_si_get_indexed_url_count() : 0;
+		if ( $indexed < 1 ) {
+			wp_send_json_error(
+				[
+					'message' => __( 'Index your site first, then use Suggest more.', 'searchus' ),
+				]
+			);
+		}
 	}
 	// phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified above via check_ajax_referer.
 	$existing = isset( $_POST['existing_raw'] ) ? sanitize_textarea_field( wp_unslash( (string) $_POST['existing_raw'] ) ) : '';

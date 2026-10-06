@@ -468,6 +468,10 @@
 					align: 'start',
 					onNextClick: function ( el, step, ctx ) {
 						if ( fwSiSettingsAreLocked() ) {
+							var unlockBtn = document.getElementById( 'fw-si-lock-toggle' );
+							if ( unlockBtn ) {
+								unlockBtn.click();
+							}
 							return;
 						}
 						var dr = ctx && ctx.driver;
@@ -621,6 +625,14 @@
 					}
 				}
 				saveState( { phase: 'b', step: idx } );
+				if ( idx === 0 && fwSiSettingsAreLocked() && i18nB.unlockBtn ) {
+					window.requestAnimationFrame( function () {
+						var nextBtn = document.querySelector( '.driver-popover-next-btn' );
+						if ( nextBtn ) {
+							nextBtn.textContent = i18nB.unlockBtn;
+						}
+					} );
+				}
 			},
 			onDestroyStarted: function () {
 				fwSiActivePhaseBDriver = null;
