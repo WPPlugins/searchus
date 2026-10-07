@@ -152,6 +152,66 @@
 		} );
 	}
 
+	/**
+	 * X on a walkthrough step. Continue later keeps the current step.
+	 * Exit forever sets dismissed so boot does not reopen the tour.
+	 */
+	function askLeaveSetup( onLater, onForever ) {
+		if ( document.getElementById( 'fw-si-wizard-leave' ) ) {
+			return;
+		}
+		var overlay = document.createElement( 'div' );
+		overlay.id = 'fw-si-wizard-leave';
+		overlay.className = 'fw-si-wizard-overlay';
+		var modal = document.createElement( 'div' );
+		modal.className = 'fw-si-wizard-modal';
+		var header = document.createElement( 'div' );
+		header.className = 'fw-si-wizard-modal__header';
+		var h2 = document.createElement( 'h2' );
+		h2.textContent = i18n.leaveTitle || '';
+		header.appendChild( h2 );
+		var body = document.createElement( 'div' );
+		body.className = 'fw-si-wizard-modal__body';
+		var p = document.createElement( 'p' );
+		p.textContent = i18n.leaveBody || '';
+		body.appendChild( p );
+		var actions = document.createElement( 'div' );
+		actions.className = 'fw-si-wizard-modal__actions';
+		var later = document.createElement( 'button' );
+		later.type = 'button';
+		later.className = 'button button-primary';
+		later.textContent = i18n.leaveLater || '';
+		var forever = document.createElement( 'button' );
+		forever.type = 'button';
+		forever.className = 'button';
+		forever.textContent = i18n.leaveForever || '';
+		actions.appendChild( later );
+		actions.appendChild( forever );
+		modal.appendChild( header );
+		modal.appendChild( body );
+		modal.appendChild( actions );
+		overlay.appendChild( modal );
+		document.body.appendChild( overlay );
+		later.addEventListener( 'click', function () {
+			if ( overlay.parentNode ) {
+				overlay.parentNode.removeChild( overlay );
+			}
+			if ( onLater ) {
+				onLater();
+			}
+		} );
+		forever.addEventListener( 'click', function () {
+			if ( overlay.parentNode ) {
+				overlay.parentNode.removeChild( overlay );
+			}
+			saveState( { dismissed: true }, function () {
+				if ( onForever ) {
+					onForever();
+				}
+			} );
+		} );
+	}
+
 	function removeOverlay() {
 		var el = document.getElementById( 'fw-si-wizard-overlay' );
 		if ( el ) {
@@ -191,7 +251,14 @@
 					align: opts.align || 'start',
 					showButtons: [ 'close' ],
 					onCloseClick: function () {
-						d.destroy();
+						askLeaveSetup(
+							function () {
+								d.destroy();
+							},
+							function () {
+								d.destroy();
+							}
+						);
 					}
 				}
 			} );
@@ -229,8 +296,34 @@
 			description: i18nA.checkEmailDesc || ''
 		} );
 		if ( d ) {
-			hookActivateSuccess( d );
+			hookVerifyAdvancesToLicense( d );
 		}
+	}
+
+	/**
+	 * After the 6-digit code verifies, the API key field is filled in.
+	 * Move the highlight onto Activate. Activation itself still starts Phase B.
+	 */
+	function hookVerifyAdvancesToLicense( driverInstance ) {
+		var verifyMsg = document.getElementById( 'fw-si-verify-code-message' );
+		var keyInput = document.getElementById( 'fw_si_license_key' );
+		if ( !verifyMsg ) {
+			return;
+		}
+		var observer = new MutationObserver( function () {
+			var key = keyInput ? String( keyInput.value || '' ).replace( /^\s+|\s+$/g, '' ) : '';
+			if ( !verifyMsg.classList.contains( 'notice-success' ) || key === '' ) {
+				return;
+			}
+			observer.disconnect();
+			if ( driverInstance ) {
+				driverInstance.destroy();
+			}
+			saveState( { phase: 'a', step: 3 }, function () {
+				highlightLicenseKey();
+			} );
+		} );
+		observer.observe( verifyMsg, { attributes: true, attributeFilter: [ 'class' ] } );
 	}
 
 	/* ── Hooks into existing form handlers ────────────── */
@@ -578,6 +671,18 @@
 			nextBtnText: i18nB.nextBtn || '',
 			prevBtnText: i18nB.prevBtn || '',
 			doneBtnText: i18nB.doneBtn || '',
+			onCloseClick: function () {
+				askLeaveSetup(
+					function () {
+						d.destroy();
+					},
+					function () {
+						saveState( { dismissed: true }, function () {
+							d.destroy();
+						} );
+					}
+				);
+			},
 			onHighlightStarted: function ( el, step, opts ) {
 				var idx = d.getActiveIndex();
 				if ( fwSiSettingsAreLocked() && idx > 0 && typeof d.moveTo === 'function' ) {

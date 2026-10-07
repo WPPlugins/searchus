@@ -37,7 +37,9 @@ function fw_si_get_wizard_state(): array {
 function fw_si_update_wizard_state( array $partial ): array {
 	$state = fw_si_get_wizard_state();
 	$state = array_merge( $state, $partial );
-	update_option( 'fw_si_setup_wizard_state', $state );
+	update_option( 'fw_si_setup_wizard_state', $state, false );
+	wp_cache_delete( 'fw_si_setup_wizard_state', 'options' );
+	wp_cache_delete( 'alloptions', 'options' );
 	return $state;
 }
 
@@ -59,6 +61,10 @@ function fw_si_wizard_get_script_i18n(): array {
 		'btnHasKey'       => __( 'Yes, I have an API key', 'searchus' ),
 		'btnNeedRegister' => __( 'No, I need to register (Get FREE account)', 'searchus' ),
 		'skipWizard'      => __( 'Skip setup wizard', 'searchus' ),
+		'leaveTitle'      => __( 'Leave setup?', 'searchus' ),
+		'leaveBody'       => __( 'You can pick this up later, or turn the walkthrough off for this site.', 'searchus' ),
+		'leaveLater'      => __( 'Continue setup later', 'searchus' ),
+		'leaveForever'    => __( 'Exit setup forever', 'searchus' ),
 		'phaseA'          => [
 			'registerTitle' => __( 'Step 1: Create Your Account', 'searchus' ),
 			'registerDesc'  => __( 'Enter your email and a password to register. We will email a 6-digit code — type it on this screen to verify, then activate with your API key.', 'searchus' ),

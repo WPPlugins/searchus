@@ -18,6 +18,16 @@
 	animation: fwSiWizardFadeIn 0.25s ease;
 }
 
+/* Driver.js popover is z-index 1000000000 and sets pointer-events:none on everything else. */
+#fw-si-wizard-leave {
+	z-index: 1000000001;
+}
+
+#fw-si-wizard-leave,
+#fw-si-wizard-leave * {
+	pointer-events: auto;
+}
+
 @keyframes fwSiWizardFadeIn {
 	from { opacity: 0; }
 	to   { opacity: 1; }
