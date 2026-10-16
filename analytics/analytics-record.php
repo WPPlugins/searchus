@@ -53,25 +53,14 @@ if ( ! defined( 'FW_SI_ANALYTICS_SEARCH_DEDUPE_TTL' ) ) {
 }
 
 /**
- * First-party cookie so server-side dedupe keys are per-browser (not shared across all anonymous users).
+ * Expire the visitor ID cookie older versions set on every page; analytics never identifies visitors.
  */
-function fw_si_analytics_maybe_set_visitor_uid_cookie(): void {
-	if ( is_admin() ) {
+function fw_si_analytics_expire_legacy_visitor_cookie(): void {
+	if ( is_admin() || headers_sent() || ! isset( $_COOKIE['fw_si_analytics_uid'] ) ) {
 		return;
 	}
-	if ( headers_sent() ) {
-		return;
-	}
-	$cname = 'fw_si_analytics_uid';
-	if ( isset( $_COOKIE[ $cname ] ) && is_string( $_COOKIE[ $cname ] ) ) {
-		$v = preg_replace( '/[^a-f0-9]/', '', strtolower( sanitize_text_field( wp_unslash( $_COOKIE[ $cname ] ) ) ) );
-		if ( strlen( $v ) === 32 ) {
-			return;
-		}
-	}
-	$n = bin2hex( random_bytes( 16 ) );
 	$args = [
-		'expires'  => time() + YEAR_IN_SECONDS,
+		'expires'  => time() - YEAR_IN_SECONDS,
 		'path'     => ( defined( 'COOKIEPATH' ) && COOKIEPATH ) ? COOKIEPATH : '/',
 		'secure'   => is_ssl(),
 		'httponly' => true,
@@ -80,24 +69,20 @@ function fw_si_analytics_maybe_set_visitor_uid_cookie(): void {
 	if ( defined( 'COOKIE_DOMAIN' ) && COOKIE_DOMAIN ) {
 		$args['domain'] = COOKIE_DOMAIN;
 	}
-	setcookie( $cname, $n, $args );
-	$_COOKIE[ $cname ] = $n;
+	setcookie( 'fw_si_analytics_uid', '', $args );
+	unset( $_COOKIE['fw_si_analytics_uid'] );
 }
 
-add_action( 'init', 'fw_si_analytics_maybe_set_visitor_uid_cookie', 1 );
+add_action( 'init', 'fw_si_analytics_expire_legacy_visitor_cookie', 1 );
 
 /**
- * @return string 32-char hex visitor id, or '' if cookie blocked (caller may fall back).
+ * Click-table markers: rows whose click_url ends with one of these record an event, not a result click.
  */
-function fw_si_analytics_get_visitor_uid_for_dedupe(): string {
-	$cname = 'fw_si_analytics_uid';
-	if ( isset( $_COOKIE[ $cname ] ) && is_string( $_COOKIE[ $cname ] ) ) {
-		$v = preg_replace( '/[^a-f0-9]/', '', strtolower( sanitize_text_field( wp_unslash( $_COOKIE[ $cname ] ) ) ) );
-		if ( strlen( $v ) === 32 ) {
-			return $v;
-		}
-	}
-	return '';
+if ( ! defined( 'FW_SI_ANALYTICS_MARKER_RESULTS_PAGE' ) ) {
+	define( 'FW_SI_ANALYTICS_MARKER_RESULTS_PAGE', '#searchus-results-page' );
+}
+if ( ! defined( 'FW_SI_ANALYTICS_MARKER_ADD_TO_CART' ) ) {
+	define( 'FW_SI_ANALYTICS_MARKER_ADD_TO_CART', '#searchus-add-to-cart' );
 }
 
 /**
@@ -111,13 +96,13 @@ function fw_si_analytics_normalize_search_analytics_context( string $query, stri
 	if ( $query === '' ) {
 		return null;
 	}
-	$source = $source === 'smart404' ? 'smart404' : 'search';
+	$source = in_array( $source, [ 'smart404', 'live' ], true ) ? $source : 'search';
 	$broken_path = str_replace( [ "\r", "\n", "\0" ], '', trim( $broken_path ) );
 	$broken_path = substr( $broken_path, 0, 191 );
 	if ( $source === 'smart404' && $broken_path === '' ) {
 		$broken_path = fw_si_analytics_broken_path_from_request();
 	}
-	if ( $source === 'search' ) {
+	if ( $source !== 'smart404' ) {
 		$broken_path = '';
 	}
 	$sig = hash( 'sha256', $source . "\x1e" . $query . "\x1e" . $broken_path, false );
@@ -318,6 +303,103 @@ function fw_si_analytics_sanitize_click_url( string $url, string $injection_id =
 }
 
 /**
+ * Same gates as result-click recording: Smart 404 has its own switch; search and live need
+ * the SearchUs results template and Analytics turned on.
+ */
+function fw_si_analytics_click_recording_allowed( string $source ): bool {
+	if ( ! defined( 'FW_SI_OPTION_ANALYTICS_ENABLED' ) || ! defined( 'FW_SI_ANALYTICS_TABLE_QUERY_STATS_HOURLY' ) ) {
+		return false;
+	}
+	if ( $source === 'smart404' ) {
+		return (bool) get_option( 'fw_si_smart404_analytics_enabled', false );
+	}
+	if ( function_exists( 'fw_si_use_funnelwon_serp_template' ) && ! fw_si_use_funnelwon_serp_template() ) {
+		return false;
+	}
+	return function_exists( 'fw_si_analytics_opt_in_enabled' ) && fw_si_analytics_opt_in_enabled( get_option( FW_SI_OPTION_ANALYTICS_ENABLED, false ) );
+}
+
+/**
+ * Product or variation ID from a WooCommerce add-to-cart link, or 0.
+ */
+function fw_si_analytics_add_to_cart_id_from_url( string $url ): int {
+	if ( $url === '' || strpos( $url, 'add-to-cart=' ) === false ) {
+		return 0;
+	}
+	$q = wp_parse_url( $url, PHP_URL_QUERY );
+	if ( ! is_string( $q ) ) {
+		return 0;
+	}
+	parse_str( $q, $args );
+	return isset( $args['add-to-cart'] ) ? absint( $args['add-to-cart'] ) : 0;
+}
+
+/**
+ * Record an event in the per-URL click table only (no result click counted on the search row).
+ * Used for markers: went to results page, added to cart.
+ *
+ * @param string $query       Search query.
+ * @param string $source      search|smart404|live.
+ * @param string $marker_url  http(s) URL ending in a FW_SI_ANALYTICS_MARKER_* fragment.
+ * @param string $broken_path Smart 404 path key.
+ */
+function fw_si_analytics_record_marker( string $query, string $source, string $marker_url, string $broken_path = '' ): void {
+	if ( ! fw_si_analytics_click_recording_allowed( $source ) || ! defined( 'FW_SI_ANALYTICS_TABLE_CLICK_URL_HOURLY' ) ) {
+		return;
+	}
+	$query = substr( preg_replace( '/\s+/', ' ', trim( $query ) ), 0, 191 );
+	if ( $query === '' ) {
+		return;
+	}
+	$source      = in_array( $source, [ 'smart404', 'live' ], true ) ? $source : 'search';
+	$broken_path = $source === 'smart404' ? substr( str_replace( [ "\r", "\n", "\0" ], '', trim( $broken_path ) ), 0, 191 ) : '';
+	list( $safe_url, $url_hash ) = fw_si_analytics_sanitize_click_url( $marker_url );
+	if ( $safe_url === '' ) {
+		return;
+	}
+	if ( function_exists( 'fw_si_analytics_table_exists' ) && ! fw_si_analytics_table_exists() && function_exists( 'fw_si_analytics_install_tables' ) ) {
+		fw_si_analytics_install_tables();
+	}
+	$bucket = fw_si_analytics_hour_bucket_for_now();
+	$now    = current_time( 'mysql' );
+	global $wpdb;
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Analytics event insert into custom hourly table.
+	$wpdb->query(
+		$wpdb->prepare(
+			'INSERT INTO `' . esc_sql( $wpdb->prefix . FW_SI_ANALYTICS_TABLE_CLICK_URL_HOURLY ) . '` (query_hash, query, broken_path_hash, broken_path, stat_local_date, hour_start_utc, source, url_hash, click_url, click_count, last_clicked_at)
+			VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 1, %s)
+			ON DUPLICATE KEY UPDATE click_count = click_count + 1, last_clicked_at = %s',
+			fw_si_analytics_query_hash( $query ),
+			$query,
+			fw_si_analytics_broken_path_hash( $broken_path ),
+			$broken_path,
+			$bucket['stat_local_date'],
+			$bucket['hour_start_utc'],
+			$source,
+			$url_hash,
+			$safe_url,
+			$now,
+			$now
+		)
+	);
+}
+
+/**
+ * Added to cart from search: marker on the product's own URL.
+ *
+ * @param string $query      Search query.
+ * @param string $source     search|smart404|live.
+ * @param int    $product_id Product or variation ID.
+ */
+function fw_si_analytics_record_add_to_cart( string $query, string $source, int $product_id, string $broken_path = '' ): void {
+	$url = $product_id > 0 ? (string) get_permalink( $product_id ) : '';
+	if ( $url === '' ) {
+		return;
+	}
+	fw_si_analytics_record_marker( $query, $source, $url . FW_SI_ANALYTICS_MARKER_ADD_TO_CART, $broken_path );
+}
+
+/**
  * Increment click_count for a query hour bucket and per-target URL when $click_url is valid http(s).
  *
  * @param string $query      Search query (normalized, max 191 chars).
@@ -327,21 +409,7 @@ function fw_si_analytics_sanitize_click_url( string $url, string $injection_id =
  * @param string $injection_id  Paid insert id when click is on a synthetic result (optional).
  */
 function fw_si_analytics_record_click( string $query, string $source, string $click_url = '', string $broken_path = '', string $injection_id = '' ): void {
-	if ( ! defined( 'FW_SI_OPTION_ANALYTICS_ENABLED' ) ) {
-		return;
-	}
-	$is_smart404 = ( $source === 'smart404' );
-	if ( $is_smart404 && ! (bool) get_option( 'fw_si_smart404_analytics_enabled', false ) ) {
-		return;
-	}
-	if ( ! $is_smart404 && function_exists( 'fw_si_use_funnelwon_serp_template' ) && ! fw_si_use_funnelwon_serp_template() ) {
-		return;
-	}
-	$enabled = get_option( FW_SI_OPTION_ANALYTICS_ENABLED, false );
-	if ( ! $is_smart404 && ( ! function_exists( 'fw_si_analytics_opt_in_enabled' ) || ! fw_si_analytics_opt_in_enabled( $enabled ) ) ) {
-		return;
-	}
-	if ( ! defined( 'FW_SI_ANALYTICS_TABLE_QUERY_STATS_HOURLY' ) ) {
+	if ( ! fw_si_analytics_click_recording_allowed( $source ) ) {
 		return;
 	}
 
@@ -350,11 +418,16 @@ function fw_si_analytics_record_click( string $query, string $source, string $cl
 	if ( $query === '' ) {
 		return;
 	}
-	$source = $source === 'smart404' ? 'smart404' : 'search';
+	$source = in_array( $source, [ 'smart404', 'live' ], true ) ? $source : 'search';
 	$broken_path = str_replace( [ "\r", "\n", "\0" ], '', trim( $broken_path ) );
 	$broken_path = substr( $broken_path, 0, 191 );
-	if ( $source === 'search' ) {
+	if ( $source !== 'smart404' ) {
 		$broken_path = '';
+	}
+	// Buy Now / Add to Cart links carry ?add-to-cart=ID; count them as added to cart from search too.
+	$cart_id = fw_si_analytics_add_to_cart_id_from_url( $click_url );
+	if ( $cart_id > 0 ) {
+		fw_si_analytics_record_add_to_cart( $query, $source, $cart_id, $broken_path );
 	}
 	if ( function_exists( 'fw_si_analytics_table_exists' ) && ! fw_si_analytics_table_exists() && function_exists( 'fw_si_analytics_install_tables' ) ) {
 		fw_si_analytics_install_tables();

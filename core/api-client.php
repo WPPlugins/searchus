@@ -1050,85 +1050,6 @@ function fw_si_poll_job_status( $job_id ) {
 }
 
 /**
- * Check if a pending delta job exists and poll its status.
- * Called at the start of each cron tick before processing the next queue item.
- *
- * @return bool True if a pending job is still processing (skip this tick); false if clear to proceed.
- */
-function fw_si_check_pending_delta_job() {
-  $pending = get_transient( 'fw_si_pending_delta_job' );
-  if ( ! $pending || ! is_array( $pending ) || empty( $pending['job_id'] ) ) {
-    return false;
-  }
-  $job_id = (string) $pending['job_id'];
-  $status = fw_si_poll_job_status( $job_id );
-  if ( $status === null ) {
-    $created = isset( $pending['created_at'] ) ? (int) $pending['created_at'] : 0;
-    if ( $created > 0 && ( time() - $created ) > 600 ) {
-      delete_transient( 'fw_si_pending_delta_job' );
-      fw_si_finish_pending_crawl_job( $pending, array( 'result' => array( 'committed' => false ) ), 'failed' );
-      return false;
-    }
-    return true;
-  }
-  $job_status = isset( $status['status'] ) ? (string) $status['status'] : '';
-  if ( $job_status === 'completed' || $job_status === 'failed' ) {
-    delete_transient( 'fw_si_pending_delta_job' );
-    fw_si_finish_pending_crawl_job( $pending, $status, $job_status );
-    return false;
-  }
-  return true;
-}
-
-/**
- * Store the fingerprint only after the async job says the page is in the database.
- * Otherwise put the page back on the crawl queue.
- *
- * @param array  $pending    Transient saved when the push was accepted.
- * @param array  $status     Job poll body.
- * @param string $job_status completed or failed.
- */
-function fw_si_finish_pending_crawl_job( array $pending, array $status, $job_status ) {
-  $post_id = isset( $pending['post_id'] ) ? (int) $pending['post_id'] : 0;
-  if ( $post_id <= 0 ) {
-    return;
-  }
-  $action = isset( $pending['action'] ) ? (string) $pending['action'] : 'index';
-  $commit_now = ! empty( $pending['commit_now'] );
-  $result = ( isset( $status['result'] ) && is_array( $status['result'] ) ) ? $status['result'] : [];
-  $committed = true;
-  if ( array_key_exists( 'committed', $result ) ) {
-    $committed = (bool) $result['committed'];
-  }
-  if ( $job_status === 'failed' ) {
-    $committed = false;
-  }
-  if ( ! $committed ) {
-    if ( $commit_now && $action !== 'remove' && function_exists( 'fw_si_mark_crawl_commit_now' ) ) {
-      fw_si_mark_crawl_commit_now( $post_id );
-    }
-    if ( function_exists( 'fw_si_requeue_crawl_post' ) ) {
-      fw_si_requeue_crawl_post( $post_id, $action === 'remove' );
-    }
-    return;
-  }
-  if ( $action === 'remove' ) {
-    if ( function_exists( 'fw_si_commit_crawl_removal_meta' ) ) {
-      fw_si_commit_crawl_removal_meta( $post_id, get_post( $post_id ) );
-    }
-    return;
-  }
-  $sent = isset( $pending['fingerprint'] ) ? (string) $pending['fingerprint'] : '';
-  $stored = function_exists( 'fw_si_commit_crawl_index_meta' ) && fw_si_commit_crawl_index_meta( $post_id, $sent );
-  if ( ! $stored && function_exists( 'fw_si_requeue_crawl_post' ) ) {
-    if ( $commit_now && function_exists( 'fw_si_mark_crawl_commit_now' ) ) {
-      fw_si_mark_crawl_commit_now( $post_id );
-    }
-    fw_si_requeue_crawl_post( $post_id, false );
-  }
-}
-
-/**
  * POST config + full index to API in one request (POST /v1/reindex).
  * Used when API supports combined reindex to avoid separate config and index calls.
  *
@@ -1665,10 +1586,13 @@ function fw_si_enrich_api_items_hero( array $items ) {
  * @param array<int, array> $items        From fw_si_index_to_api_items() (one or more items).
  * @param array             $remove_ids   Optional. IDs to remove from index (e.g. [ '123', '456' ] for content).
  * @param bool              $defer_commit When true, a background crawl waits for the shared database flush.
+ * @param array             $fingerprints Optional. Doc id => content fingerprint, so /v1/index/confirm can confirm that version.
  * @return bool|string True when the database has the page. False on failure.
  *                     "buffered" when the API is holding it. "pending" when an async job is still open.
+ *                     For both, $GLOBALS['fw_si_last_delta_ack'] holds job_id and flush_at when the API sent them.
  */
-function fw_si_push_index_delta( array $items, array $remove_ids = [], $defer_commit = false ) {
+function fw_si_push_index_delta( array $items, array $remove_ids = [], $defer_commit = false, array $fingerprints = [] ) {
+  $GLOBALS['fw_si_last_delta_ack'] = [];
   $base = fw_si_get_api_base_url();
   $site_id = fw_si_get_site_id();
   if ( $site_id === '' ) {
@@ -1692,6 +1616,9 @@ function fw_si_push_index_delta( array $items, array $remove_ids = [], $defer_co
     'delta'        => true,
     'defer_commit' => (bool) $defer_commit,
   ];
+  if ( ! empty( $fingerprints ) ) {
+    $body['doc_fingerprints'] = (object) array_map( 'strval', $fingerprints );
+  }
   if ( function_exists( 'fw_si_append_search_locale_to_index_body' ) ) {
     fw_si_append_search_locale_to_index_body( $body );
   }
@@ -1744,9 +1671,20 @@ function fw_si_push_index_delta( array $items, array $remove_ids = [], $defer_co
     if ( $job_id === '' ) {
       return false;
     }
-    set_transient( 'fw_si_pending_delta_job', array( 'job_id' => $job_id, 'created_at' => time() ), 600 );
+    $GLOBALS['fw_si_last_delta_ack'] = array(
+      'job_id'   => $job_id,
+      'flush_at' => isset( $decoded['flush_at'] ) ? (int) $decoded['flush_at'] : 0,
+    );
     if ( function_exists( 'fw_si_record_delta_index_diagnostics' ) ) {
       fw_si_record_delta_index_diagnostics( true, array( 'async' => true, 'job_id' => $job_id, 'items_pushed' => count( $items ), 'remove_ids_n' => count( $remove_ids ) ) );
+    }
+    // Removals: drop caches that still list those ids. Adds: clear overlapping queries now so live
+    // previews don't keep pre-index rankings until confirmation (doc-id invalidation can't see new ids).
+    if ( ! empty( $remove_ids ) && function_exists( 'fw_si_query_cache_invalidate_for_doc_ids' ) ) {
+      fw_si_query_cache_invalidate_for_doc_ids( array_values( array_map( 'strval', $remove_ids ) ) );
+    }
+    if ( ! empty( $items ) && function_exists( 'fw_si_query_cache_invalidate_for_page_tokens' ) ) {
+      fw_si_query_cache_invalidate_for_page_tokens( fw_si_query_cache_tokens_for_items( $items ) );
     }
     return 'pending';
   }
@@ -1790,7 +1728,17 @@ function fw_si_push_index_delta( array $items, array $remove_ids = [], $defer_co
     }
   }
 
+  // Token overlap clears queries that should start ranking the new docs (incl. live previews).
+  // Run even when the API buffers/async-acks so a later flush is not required for cache correctness.
+  if ( ! empty( $items ) && function_exists( 'fw_si_query_cache_invalidate_for_page_tokens' ) ) {
+    fw_si_query_cache_invalidate_for_page_tokens( fw_si_query_cache_tokens_for_items( $items ) );
+  }
+
   if ( ! $committed ) {
+    $GLOBALS['fw_si_last_delta_ack'] = array(
+      'job_id'   => '',
+      'flush_at' => isset( $decoded['flush_at'] ) ? (int) $decoded['flush_at'] : 0,
+    );
     if ( function_exists( 'fw_si_record_delta_index_diagnostics' ) ) {
       fw_si_record_delta_index_diagnostics(
         true,
@@ -1822,6 +1770,7 @@ function fw_si_push_index_delta( array $items, array $remove_ids = [], $defer_co
     );
   }
 
+  do_action( 'fw_si_index_delta_committed' );
   return true;
 }
 
@@ -1915,10 +1864,11 @@ function fw_si_post_index_to_api( array $items, $synonym_map = null ) {
  * Tell the service to count a visitor search that was answered from the local cache.
  * Does not send the cached results and does not ask the service to rank again.
  *
- * @param string $query Search text the visitor submitted.
+ * @param string $query        Search text the visitor submitted.
+ * @param string $live_session Optional live search session id; the service counts one search per session.
  * @return bool True when the service counted the search.
  */
-function fw_si_report_cached_search_usage( string $query ): bool {
+function fw_si_report_cached_search_usage( string $query, string $live_session = '' ): bool {
   $site_id = function_exists( 'fw_si_get_site_id' ) ? fw_si_get_site_id() : '';
   if ( $site_id === '' || $query === '' ) {
     return false;
@@ -1931,6 +1881,10 @@ function fw_si_report_cached_search_usage( string $query ): bool {
   $body = [ 'query' => $query ];
   if ( function_exists( 'fw_si_tier' ) ) {
     $body['tier'] = fw_si_tier();
+  }
+  if ( $live_session !== '' ) {
+    $body['live']         = true;
+    $body['live_session'] = $live_session;
   }
   $encoded = wp_json_encode( $body );
   $headers = [
@@ -1966,6 +1920,8 @@ function fw_si_report_cached_search_usage( string $query ): bool {
  * @param string $query   Search query string.
  * @param array  $options Optional. ['debug' => true] = use debug endpoint and return debug_results.
  *                        ['filters' => array] = API-side embed/scope filters (included in cache key).
+ *                        ['live_session' => string] = live search session id (one counted search per session).
+ *                        ['live_preview' => int] = live search preview: completes a partial last word, top N results.
  * @return array|null Payload (all, content, media, ...) or debug payload (debug_results); null on failure.
  */
 function fw_si_query_api( string $query, array $options = [] ) {
@@ -2001,11 +1957,17 @@ function fw_si_query_api( string $query, array $options = [] ) {
   $search_loc     = function_exists( 'fw_si_get_effective_search_content_locale' ) ? fw_si_get_effective_search_content_locale() : 'en';
   $cache_key      = 'fw_si_query_' . md5( $site_id . "\0" . $query . "\0" . $tier_for_cache . "\0" . $search_loc . "\0" . $filters_cache );
   $qt_api_debug   = fw_si_debug_api_http_log_enabled();
+  $live_session   = isset( $options['live_session'] ) && is_string( $options['live_session'] ) && preg_match( '/^[A-Za-z0-9_-]{8,64}$/', $options['live_session'] )
+    ? $options['live_session']
+    : '';
+  $live_preview   = isset( $options['live_preview'] ) ? max( 0, (int) $options['live_preview'] ) : 0;
   // Transient cache applies to all tiers so repeat queries avoid POST /v1/query. Return true from
   // fw_si_query_api_skip_transient_cache to bypass (e.g. if service-supplied attribution HTML must stay in lockstep with usage before TTL).
   $fw_si_skip_query_cache = (bool) apply_filters( 'fw_si_query_api_skip_transient_cache', false, $tier_for_cache, $query );
+  // A cached results-page search has the results page's All tab; skip it when Predictive Search has its own.
+  $fw_si_live_own_all = $live_preview > 0 && function_exists( 'fw_si_all_tab_live_override_active' ) && fw_si_all_tab_live_override_active();
   // Never use cache for wildcard so we don't return a stale capped payload (e.g. 21 results).
-  if ( ! $is_debug && $cache_ttl > 0 && ! $is_wildcard && ! $fw_si_skip_query_cache ) {
+  if ( ! $is_debug && $cache_ttl > 0 && ! $is_wildcard && ! $fw_si_skip_query_cache && ! $fw_si_live_own_all ) {
     $cached = get_transient( $cache_key );
     if ( is_array( $cached ) && array_key_exists( 'all', $cached ) ) {
       $cached_empty = empty( $cached['all'] ) && ( empty( $cached['result_count'] ) || (int) $cached['result_count'] === 0 );
@@ -2014,12 +1976,27 @@ function fw_si_query_api( string $query, array $options = [] ) {
         if ( function_exists( 'fw_si_query_cache_extend_ttl' ) ) {
           fw_si_query_cache_extend_ttl( $cache_key );
         }
-        if ( empty( $options['skip_log'] ) && function_exists( 'fw_si_report_cached_search_usage' ) && fw_si_report_cached_search_usage( $query ) ) {
+        if ( empty( $options['skip_log'] ) && function_exists( 'fw_si_report_cached_search_usage' ) && fw_si_report_cached_search_usage( $query, $live_session ) ) {
           $cached['_fw_usage_counted'] = true;
         }
         return $cached;
       }
       delete_transient( $cache_key );
+    }
+  }
+  if ( $live_preview > 0 ) {
+    // Previews are cached apart from full results: the payload is trimmed and a partial last word may be completed.
+    // Empty previews are cached briefly so a visitor retyping a miss does not re-query.
+    // Word-list version changes with every index change, so object-cache hosts never serve previews from an old index.
+    $cache_key = 'fw_si_query_live_' . md5( $cache_key . "\0" . $live_preview . "\0" . (string) get_option( 'fw_si_live_vocab_version', '' ) );
+    if ( ! $is_debug && ! $is_wildcard && ! $fw_si_skip_query_cache ) {
+      $cached = get_transient( $cache_key );
+      if ( is_array( $cached ) && array_key_exists( 'all', $cached ) ) {
+        if ( empty( $options['skip_log'] ) && function_exists( 'fw_si_report_cached_search_usage' ) && fw_si_report_cached_search_usage( $query, $live_session ) ) {
+          $cached['_fw_usage_counted'] = true;
+        }
+        return $cached;
+      }
     }
   }
   $base = fw_si_get_api_base_url();
@@ -2033,6 +2010,16 @@ function fw_si_query_api( string $query, array $options = [] ) {
   }
   if ( ! empty( $filters ) ) {
     $body['filters'] = $filters;
+  }
+  if ( $live_session !== '' ) {
+    $body['live_session'] = $live_session;
+  }
+  if ( $live_preview > 0 ) {
+    $body['live']          = true;
+    $body['preview_limit'] = $live_preview;
+  }
+  if ( ! $is_debug && function_exists( 'fw_si_query_cache_take_refresh' ) && fw_si_query_cache_take_refresh( $cache_key ) ) {
+    $body['cache_refresh'] = true;
   }
 
   $headers = [
@@ -2127,6 +2114,9 @@ function fw_si_query_api( string $query, array $options = [] ) {
   }
   $fw_usage_counted = ! empty( $decoded['usage_counted'] );
   unset( $decoded['usage_counted'] );
+  if ( function_exists( 'fw_si_service_attribution_store' ) ) {
+    fw_si_service_attribution_store( $decoded );
+  }
   if ( empty( $decoded['all'] ) && ( empty( $decoded['result_count'] ) || (int) $decoded['result_count'] === 0 ) && fw_si_debug_api_http_log_enabled() ) {
     fw_si_plugin_diagnostic_log( '[FW_SI] API query returned 0 results. query=' . substr( $query, 0, 80 ) . ' site_id=' . $site_id . ' (Reindex may have failed to push index for this site.)' );
   }
@@ -2143,6 +2133,23 @@ function fw_si_query_api( string $query, array $options = [] ) {
   }
   // Don't cache empty results so next search (e.g. after reindex/synonym fix) hits API again.
   $is_empty = empty( $decoded['all'] ) && ( empty( $decoded['result_count'] ) || (int) $decoded['result_count'] === 0 );
+  if ( $live_preview > 0 ) {
+    if ( $cache_ttl > 0 && ! $is_wildcard && ! $fw_si_skip_query_cache && empty( $decoded['live']['limit_reached'] ) ) {
+      set_transient( $cache_key, $decoded, $is_empty ? 10 * MINUTE_IN_SECONDS : $cache_ttl );
+      // Register query→key so page-token invalidation can clear live previews when new docs are indexed
+      // (doc-id invalidation alone misses brand-new products that were not in the old cached hit list).
+      if ( ! $is_empty && function_exists( 'fw_si_query_cache_register' ) ) {
+        fw_si_query_cache_register( $cache_key, $query );
+      }
+      if ( ! $is_empty && function_exists( 'fw_si_query_cache_register_doc_ids' ) ) {
+        fw_si_query_cache_register_doc_ids( $cache_key, $decoded );
+      }
+    }
+    if ( $fw_usage_counted && empty( $options['skip_log'] ) ) {
+      $decoded['_fw_usage_counted'] = true;
+    }
+    return $decoded;
+  }
   if ( $cache_ttl > 0 && ! $is_wildcard && ! $is_empty && ! $fw_si_skip_query_cache ) {
     set_transient( $cache_key, $decoded, $cache_ttl );
     if ( function_exists( 'fw_si_query_cache_register' ) ) {
@@ -2257,7 +2264,7 @@ function fw_si_query_api_batch( array $queries, array $options = [] ) {
       continue;
     }
     $q = isset( $payload['query'] ) && is_string( $payload['query'] ) ? $payload['query'] : $query;
-    $cache_key = 'fw_si_query_' . md5( $site_id . "\0" . $q . "\0" . $tier_for_cache . "\0" . $search_loc_batch );
+    $cache_key = 'fw_si_query_' . md5( $site_id . "\0" . $q . "\0" . $tier_for_cache . "\0" . $search_loc_batch . "\0" );
     $is_empty = empty( $payload['all'] ) && ( empty( $payload['result_count'] ) || (int) $payload['result_count'] === 0 );
     if ( $is_empty || ! empty( $payload['domain_limit_reached'] ) ) {
       if ( $is_empty && $cache_ttl > 0 ) {

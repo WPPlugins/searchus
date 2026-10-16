@@ -1552,6 +1552,23 @@ input[type="submit"][aria-busy="true"]::before {
   margin-left: 3px;
 }
 
+/* Analytics — summary cards above the tabs (main Analytics only). */
+.fw-si-admin .fw-si-analytics-summary__card {
+  background: #fff;
+  border: 1px solid #dcdcde;
+  border-radius: 4px;
+  padding: 10px 14px;
+  min-width: 130px;
+}
+.fw-si-admin .fw-si-analytics-summary__value {
+  display: block;
+  font-size: 20px;
+  line-height: 1.3;
+}
+.fw-si-admin .fw-si-analytics-summary__card span {
+  color: #50575e;
+}
+
 /* Analytics — master toggles disable dependent controls (fieldset disabled). */
 .fw-si-admin fieldset.fw-si-analytics-main-dependent:disabled,
 .fw-si-admin fieldset.fw-si-analytics-smart404-dependent:disabled {
@@ -1803,11 +1820,6 @@ input[type="submit"][aria-busy="true"]::before {
     padding-bottom: 4px;
   }
 
-  /* 3. Max Results Per Type: 3 columns → 2 columns (override inline style) */
-  .fw-si-serp-result-caps {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-  }
-
   /* 4. Radio toggles: prevent overlap on Search Results, SERP Template, Display Mode */
   .fw-si-checkbox-row {
     display: block;
@@ -1984,3 +1996,39 @@ fieldset.fw-si-analytics-main-dependent:disabled,
 fieldset.fw-si-analytics-smart404-dependent:disabled {
   opacity: 0.55;
 }
+/* SERP > Layout > All Tab Results (and the Predictive Search override) */
+.fw-si-all-tab { max-width: 720px; }
+.fw-si-all-tab__modes { margin: 0 0 12px; }
+.fw-si-all-tab__mode { display: block; margin-bottom: 8px; }
+.fw-si-all-tab__mode .description { display: block; margin: 2px 0 0 24px; }
+.fw-si-all-tab__table { margin-top: 4px; }
+.fw-si-all-tab__table th,
+.fw-si-all-tab__table td { vertical-align: middle; padding: 8px 10px; }
+.fw-si-all-tab__col-order { width: 110px; white-space: nowrap; }
+.fw-si-all-tab[data-mode="score"] .fw-si-all-tab__col-order { display: none; }
+.fw-si-all-tab__handle { cursor: move; color: #646970; vertical-align: middle; }
+.fw-si-all-tab__move { min-width: 28px; min-height: 28px; font-size: 12px; text-decoration: none; vertical-align: middle; }
+.fw-si-all-tab__move:disabled { opacity: 0.4; cursor: not-allowed; }
+.fw-si-all-tab__row.ui-sortable-helper { background: #fff; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15); display: table; }
+.fw-si-all-tab__row.ui-sortable-placeholder { visibility: visible !important; background: #f0f6fc; }
+.fw-si-all-tab__row.is-unindexed > td > label,
+.fw-si-all-tab__row.is-unindexed select { opacity: 0.55; }
+.fw-si-all-tab__note { display: block; margin: 2px 0 0 24px; font-size: 12px; color: #646970; }
+/* Stacked form-table cells (below 1270px) would break the type rows apart; keep them a table. */
+@media (max-width: 1270px) {
+  .fw-si-admin .fw-si-all-tab__table tr { display: table-row; }
+  .fw-si-admin .fw-si-all-tab__table th,
+  .fw-si-admin .fw-si-all-tab__table td { display: table-cell; width: auto; padding: 8px 6px; }
+  .fw-si-admin .fw-si-all-tab__table .fw-si-all-tab__col-order { width: 96px; }
+}
+.fw-si-live-all-panel { margin-top: 10px; }
+
+/* SERP > Live Search: Currently suggested popular searches */
+.fw-si-live-past-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; max-height: 220px; overflow-y: auto; }
+.fw-si-live-past-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 10px; border: 1px solid #c3c4c7; border-radius: 12px; background: #f6f7f7; font-size: 13px; line-height: 20px; }
+.fw-si-live-past-chip.is-blocked { opacity: 0.45; text-decoration: line-through; }
+.fw-si-live-past-block, .fw-si-live-builtin-toggle { border: 0; background: none; cursor: pointer; color: #787c82; font-size: 16px; line-height: 1; padding: 0 4px; }
+.fw-si-live-past-block:hover:not([disabled]), .fw-si-live-builtin-toggle:hover:not([disabled]) { color: #b32d2e; }
+.fw-si-live-past-block[disabled], .fw-si-live-builtin-toggle[disabled] { cursor: default; }
+
+.fw-si-live-offensive-list summary { cursor: pointer; margin: 6px 0; }

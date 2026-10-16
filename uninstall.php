@@ -37,6 +37,10 @@ function fw_si_uninstall_cleanup_site() {
 		'fw_si_precache_daily',
 		'fw_si_scheduled_reindex',
 		'fw_si_crawl_tick',
+		'fw_si_crawl_confirm_check',
+		'fw_si_live_refresh_vocab',
+		'fw_si_attribution_fetch',
+		'fw_si_reindex_job_check',
 	);
 	foreach ( $fw_si_cron_hooks as $hook ) {
 		wp_clear_scheduled_hook( $hook );

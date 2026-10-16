@@ -123,3 +123,65 @@ function fw_si_is_junk_query( $query ) {
 
 	return false;
 }
+
+/**
+ * True when the current request comes from a crawler, monitor or script rather than a visitor's browser.
+ * Such requests never reach the API, so they are not counted toward the plan or recorded in Analytics.
+ * Logged-in users, WP-CLI and cron are never treated as bots.
+ *
+ * @return bool
+ */
+function fw_si_is_bot_request(): bool {
+	static $is_bot = null;
+	if ( $is_bot !== null ) {
+		return $is_bot;
+	}
+	if ( ( defined( 'WP_CLI' ) && WP_CLI ) || wp_doing_cron() || is_user_logged_in() ) {
+		$is_bot = false;
+		return $is_bot;
+	}
+	$ua = isset( $_SERVER['HTTP_USER_AGENT'] ) ? strtolower( sanitize_text_field( wp_unslash( (string) $_SERVER['HTTP_USER_AGENT'] ) ) ) : '';
+	// Every browser sends a user agent; an empty one is a script.
+	// Brand names alone are not listed: DuckDuckGo, Telegram, Baidu, Sogou and Yandex also ship browsers or in-app
+	// browsers that name themselves. Their crawlers end in "bot" or "spider". "Cubot" is an Android phone brand.
+	$is_bot = $ua === '' || (bool) preg_match(
+		'/(?<!cu)bot\b|bot\/|crawl|spider|slurp|scrap|fetch|curl|wget|python|java\/|go-http|okhttp|axios|node-fetch|libwww|httpclient|http_request|guzzle|postman|insomnia|headless|phantomjs|puppeteer|playwright|selenium|lighthouse|pagespeed|gtmetrix|pingdom|uptime|monitor|statuscake|facebookexternalhit|embedly|^whatsapp\/|preview|ahrefs|semrush|mj12|bytespider|archive\.org|ia_archiver|claude|perplexity|chatgpt|anthropic|ccbot|cohere|diffbot/',
+		$ua
+	);
+	/**
+	 * Override bot detection for the current request.
+	 *
+	 * @param bool   $is_bot True when the request is treated as a bot.
+	 * @param string $ua     Lowercased user agent.
+	 */
+	$is_bot = (bool) apply_filters( 'fw_si_is_bot_request', $is_bot, $ua );
+	return $is_bot;
+}
+
+/**
+ * True when every word in the query is a stop word (e.g. "and", "the of").
+ * The API drops stop words, so such a search can never match anything; callers skip the API call.
+ *
+ * @param string $query Search query.
+ * @return bool
+ */
+function fw_si_is_stop_words_only_query( $query ): bool {
+	static $stop = null;
+	if ( $stop === null ) {
+		$stop = function_exists( 'fw_si_live_stop_words' ) ? array_flip( fw_si_live_stop_words() ) : [];
+	}
+	if ( ! $stop ) {
+		return false;
+	}
+	$lower = function_exists( 'mb_strtolower' ) ? mb_strtolower( trim( (string) $query ), 'UTF-8' ) : strtolower( trim( (string) $query ) );
+	$words = preg_split( '/[^\p{L}\p{N}]+/u', $lower, -1, PREG_SPLIT_NO_EMPTY );
+	if ( ! is_array( $words ) || ! $words ) {
+		return false;
+	}
+	foreach ( $words as $w ) {
+		if ( ! isset( $stop[ $w ] ) ) {
+			return false;
+		}
+	}
+	return true;
+}

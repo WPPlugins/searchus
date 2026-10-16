@@ -66,12 +66,6 @@ function fw_si_process_next_crawl_item( $is_manual = false ) {
     fw_si_clear_stale_reindex_state();
   }
 
-  // A.0-4.1 Phase 2: wait for pending async delta job before processing more items.
-  if ( function_exists( 'fw_si_check_pending_delta_job' ) && fw_si_check_pending_delta_job() ) {
-    fw_si_plugin_diagnostic_log( '[FW_SI] Auto-crawl deferred: pending async delta job still processing' );
-    return;
-  }
-
   if ( get_option( 'fw_si_reindex_running' ) ) {
     fw_si_plugin_diagnostic_log( '[FW_SI] Auto-crawl skipped: reindex active' );
     return;
@@ -116,20 +110,26 @@ function fw_si_process_next_crawl_item( $is_manual = false ) {
   }
 
   // Removal: post missing or not published → tell API to remove this id from index.
-  // The fingerprint is cleared only after the database write. A buffered answer puts it back on the queue.
+  // The fingerprint is cleared only after the database write. Until then it waits for confirmation.
   if ( ! $post || $post->post_status !== 'publish' ) {
+    if ( fw_si_crawl_is_awaiting_same( $post_id, '', 'remove' ) ) {
+      fw_si_crawl_finish_if_queue_empty();
+      return;
+    }
     $push_result = true;
     if ( function_exists( 'fw_si_push_index_delta' ) ) {
-      $push_result = fw_si_push_index_delta( [], [ (string) $post_id ], false );
+      // A resent removal waits for the shared database flush like any background push.
+      $push_result = fw_si_push_index_delta( [], [ (string) $post_id ], fw_si_crawl_is_resend( $post_id ) );
     }
-    if ( $push_result === 'pending' ) {
-      fw_si_remember_pending_crawl_job( $post_id, '', 'remove', false );
+    if ( $push_result === 'pending' || $push_result === 'buffered' ) {
+      fw_si_crawl_mark_awaiting( $post_id, '', 'remove', false );
       return;
     }
     if ( $push_result !== true ) {
       fw_si_requeue_crawl_post( $post_id, true );
       return;
     }
+    fw_si_crawl_awaiting_forget( $post_id );
     fw_si_commit_crawl_removal_meta( $post_id, $post, $recent );
     return;
   }
@@ -151,7 +151,11 @@ function fw_si_process_next_crawl_item( $is_manual = false ) {
   $stored_fingerprint = '';
   if ( function_exists( 'fw_si_get_index_meta_map' ) ) {
     $stored_meta = fw_si_get_index_meta_map();
-    if ( is_array( $stored_meta ) && isset( $stored_meta[ $post_id ]['content_fingerprint'] ) ) {
+    // A removed page is no longer in the index, so its old fingerprint must not skip the re-add.
+    // Same for a removal that was sent but not yet confirmed.
+    if ( is_array( $stored_meta ) && isset( $stored_meta[ $post_id ]['content_fingerprint'] )
+      && ( $stored_meta[ $post_id ]['last_action'] ?? '' ) !== 'removed'
+      && ! fw_si_crawl_is_awaiting_same( $post_id, '', 'remove' ) ) {
       $stored_fingerprint = (string) $stored_meta[ $post_id ]['content_fingerprint'];
     }
   }
@@ -163,7 +167,15 @@ function fw_si_process_next_crawl_item( $is_manual = false ) {
     if ( function_exists( 'fw_si_consume_crawl_commit_now' ) ) {
       fw_si_consume_crawl_commit_now( $post_id );
     }
+    fw_si_crawl_awaiting_forget( $post_id );
     fw_si_commit_crawl_index_meta( $post_id, $content_fingerprint, $recent );
+    return;
+  }
+
+  // This version is already sent and waiting for confirmation. Only a fresh save sends it again (written now).
+  $commit_now_map = function_exists( 'fw_si_get_crawl_commit_now_map' ) ? fw_si_get_crawl_commit_now_map() : [];
+  if ( empty( $commit_now_map[ $post_id ] ) && fw_si_crawl_is_awaiting_same( $post_id, $content_fingerprint, 'index' ) ) {
+    fw_si_crawl_finish_if_queue_empty();
     return;
   }
 
@@ -188,9 +200,13 @@ function fw_si_process_next_crawl_item( $is_manual = false ) {
       $content_fingerprint = fw_si_build_post_content_fingerprint( $post_id, $post );
     }
     // Background crawls wait for the shared database flush. A page someone just saved writes now.
-    $push_result = fw_si_push_index_delta( $items, [], ! $commit_now );
-    if ( $push_result === 'pending' ) {
-      fw_si_remember_pending_crawl_job( $post_id, $content_fingerprint, 'index', $commit_now );
+    $fingerprints = $content_fingerprint !== '' ? [ (string) $post_id => $content_fingerprint ] : [];
+    $push_result = fw_si_push_index_delta( $items, [], ! $commit_now, $fingerprints );
+    if ( $push_result === 'pending' || $push_result === 'buffered' ) {
+      if ( function_exists( 'fw_si_query_cache_remember_page_tokens' ) ) {
+        fw_si_query_cache_remember_page_tokens( $post_id, fw_si_query_cache_tokens_for_items( $items ) );
+      }
+      fw_si_crawl_mark_awaiting( $post_id, $content_fingerprint, 'index', $commit_now );
       return;
     }
     if ( $push_result !== true ) {
@@ -200,6 +216,7 @@ function fw_si_process_next_crawl_item( $is_manual = false ) {
       fw_si_requeue_crawl_post( $post_id, false );
       return;
     }
+    fw_si_crawl_awaiting_forget( $post_id );
     fw_si_commit_crawl_index_meta( $post_id, $content_fingerprint, $recent );
     return;
   }
@@ -240,22 +257,17 @@ function fw_si_process_next_crawl_item( $is_manual = false ) {
 }
 
 /**
- * Attach the page to the async job the API just accepted.
- * The fingerprint is stored only after that job says the database write finished.
+ * Clear the running flag once nothing is left to send.
  */
-function fw_si_remember_pending_crawl_job( $post_id, $fingerprint, $action, $commit_now ) {
-  $pending = get_transient( 'fw_si_pending_delta_job' );
-  if ( ! is_array( $pending ) ) {
-    $pending = [];
+function fw_si_crawl_finish_if_queue_empty() {
+  $queue = get_option( 'fw_si_crawl_queue', [] );
+  if ( ! empty( $queue ) ) {
+    return;
   }
-  $pending['post_id']     = (int) $post_id;
-  $pending['fingerprint'] = (string) $fingerprint;
-  $pending['action']      = $action === 'remove' ? 'remove' : 'index';
-  $pending['commit_now']  = (bool) $commit_now;
-  if ( empty( $pending['created_at'] ) ) {
-    $pending['created_at'] = time();
-  }
-  set_transient( 'fw_si_pending_delta_job', $pending, 1800 );
+  update_option( FW_SI_CRAWL_RUNNING, false, false );
+  update_option( FW_SI_CRAWL_LAST_FINISHED, time(), false );
+  delete_option( FW_SI_CRAWL_LAST_STARTED );
+  update_option( FW_SI_CRAWL_QUEUE_SIZE, 0, false );
 }
 
 /**

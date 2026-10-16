@@ -58,19 +58,19 @@ function fw_si_wizard_get_script_i18n(): array {
 		'welcomeTitle'    => __( 'Welcome to SearchUs by FunnelWon', 'searchus' ),
 		'welcomeIntro'    => __( 'Let’s get your site search up and running in just a few steps.', 'searchus' ),
 		'welcomeQuestion' => __( 'Do you already have a SearchUs API key?', 'searchus' ),
-		'btnHasKey'       => __( 'Yes, I have an API key', 'searchus' ),
+		'btnHasKey'       => __( 'Yes, I Have an API Key', 'searchus' ),
 		'btnNeedRegister' => __( 'No, I need to register (Get FREE account)', 'searchus' ),
-		'skipWizard'      => __( 'Skip setup wizard', 'searchus' ),
+		'skipWizard'      => __( 'Skip Setup Wizard', 'searchus' ),
 		'leaveTitle'      => __( 'Leave setup?', 'searchus' ),
 		'leaveBody'       => __( 'You can pick this up later, or turn the walkthrough off for this site.', 'searchus' ),
-		'leaveLater'      => __( 'Continue setup later', 'searchus' ),
-		'leaveForever'    => __( 'Exit setup forever', 'searchus' ),
+		'leaveLater'      => __( 'Continue Setup Later', 'searchus' ),
+		'leaveForever'    => __( 'Exit Setup Forever', 'searchus' ),
 		'phaseA'          => [
 			'registerTitle' => __( 'Step 1: Create Your Account', 'searchus' ),
 			'registerDesc'  => __( 'Enter your email and a password to register. We will email a 6-digit code — type it on this screen to verify, then activate with your API key.', 'searchus' ),
 			'licenseTitle'  => __( 'Enter Your API Key', 'searchus' ),
 			'licenseDesc'   => __( 'Paste your API key below, select your environment type, and click Activate.', 'searchus' ),
-			'checkEmailTitle' => __( 'Enter your 6-digit code', 'searchus' ),
+			'checkEmailTitle' => __( 'Enter Your 6-Digit Code', 'searchus' ),
 			'checkEmailDesc'  => __( 'Check your email for the 6-digit code and type it here. After it verifies, your API key is filled in below — select an environment and click Activate.', 'searchus' ),
 		],
 		'phaseB'          => [
@@ -93,7 +93,7 @@ function fw_si_wizard_get_script_i18n(): array {
 				],
 				[
 					'title'       => __( 'Step 4 of 11 — Ranking', 'searchus' ),
-					'description' => __( 'Ranking is pre-tuned with sensible defaults, but on a paid account you can fine-tune weights and multipliers to match your specific content. Most sites won’t need to change anything here.', 'searchus' ),
+					'description' => __( 'Ranking is pre-tuned with sensible defaults, but you can fine-tune weights and multipliers to match your specific content. Most sites won’t need to change anything here.', 'searchus' ),
 				],
 				[
 					'title'       => __( 'Step 5 of 11 — Intent & Synonyms', 'searchus' ),

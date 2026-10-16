@@ -1507,6 +1507,11 @@ a.fw-si-serp-result-favicon-link {
   filter: none;
 }
 
+.fw-si-serp-product-oos {
+  color: #b91c1c;
+  font-size: 0.875em;
+}
+
 /* Smart 404 recovery: 2 cols, wider/taller tiles, images fill width, max 6 (enforced in PHP) */
 .fw-si-serp-main--404-recovery .fw-si-serp-results--grid {
   grid-template-columns: repeat(2, 1fr) !important;
@@ -1722,7 +1727,8 @@ a.fw-si-serp-result-favicon-link {
   overflow: visible !important;
   clip-path: none !important;
   position: relative !important;
-  z-index: 2147483647 !important;
+  /* Low on purpose: the live search dropdown (z-index 1000) must open over it, not under it. */
+  z-index: 1 !important;
   left: auto !important;
   right: auto !important;
   top: auto !important;
@@ -1740,6 +1746,11 @@ a.fw-si-serp-result-favicon-link {
 .fw-si-serp-api-0--below {
   font-size: 12px !important;
   font-weight: 400 !important;
+}
+
+/* Results page with no search yet: attribution sits right under the box; clear a one-row live suggestion list. */
+.fw-si-serp-search-form + .fw-si-serp-api-0--below {
+  margin-top: 60px !important;
 }
 
 .fw-si-serp-api-0--under {
@@ -1832,6 +1843,11 @@ a.fw-si-serp-result-favicon-link {
 
 .fw-si-serp-content .fw-si-serp-result-title a:hover,
 .fw-si-serp-content .fw-si-read-more:hover {
+  text-decoration: underline !important;
+}
+
+.fw-si-serp-content .fw-si-serp-no-results a {
+  color: var(--fw-si-serp-link, #1a0dab) !important;
   text-decoration: underline !important;
 }
 

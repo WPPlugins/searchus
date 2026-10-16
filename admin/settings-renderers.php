@@ -492,7 +492,7 @@ function fw_si_render_media_per_parent_cap() {
       <option value="<?php echo esc_attr( (string) $val ); ?>" <?php selected( $value, $val ); ?>><?php echo esc_html( $label ); ?></option>
     <?php endforeach; ?>
   </select>
-  <p class="description"><?php esc_html_e( 'Maximum media results (images, videos, etc.) to show per page/post in search. Helps prevent one page from dominating the media tab. Default: 4.', 'searchus' ); ?></p>
+  <p class="description"><?php esc_html_e( 'The most media results (images, videos, PDFs and so on) from the same page or post shown for one search, so a single gallery can’t fill the Images or Media results. This limits search results only, not indexing: every media file is still indexed and can be found. Unlimited shows every match.', 'searchus' ); ?></p>
   <?php
 }
 
@@ -634,21 +634,21 @@ function fw_si_render_intent_fallback_ui() {
       <input type="radio"
         name="fw_si_config[intent_fallback_mode]"
         value="hide" <?php checked($value, 'hide'); ?>>
-      <?php esc_html_e( 'Hide result if intent does not match', 'searchus' ); ?>
+      <?php esc_html_e( 'Hide Result if Intent Does Not Match', 'searchus' ); ?>
     </label><br>
 
     <label>
       <input type="radio"
         name="fw_si_config[intent_fallback_mode]"
         value="penalize" <?php checked($value, 'penalize'); ?>>
-      <?php esc_html_e( 'De-rank result (default)', 'searchus' ); ?>
+      <?php esc_html_e( 'De-Rank Result (Default)', 'searchus' ); ?>
     </label><br>
 
     <label>
       <input type="radio"
         name="fw_si_config[intent_fallback_mode]"
         value="keyword" <?php checked($value, 'keyword'); ?>>
-      <?php esc_html_e( 'Fallback to keyword-only match', 'searchus' ); ?>
+      <?php esc_html_e( 'Fallback to Keyword-Only Match', 'searchus' ); ?>
     </label>
     <p class="description">
     <?php esc_html_e( 'When a result\'s intent match is below the strictness threshold: hide it, de-rank it, or allow keyword-only match.', 'searchus' ); ?>
@@ -722,9 +722,9 @@ function fw_si_render_serp_text_direction() {
   }
   ?>
   <select name="fw_si_config[serp_text_direction]">
-    <option value="auto" <?php selected( $dir, 'auto' ); ?>><?php esc_html_e( 'Auto (inherit from site)', 'searchus' ); ?></option>
-    <option value="ltr"  <?php selected( $dir, 'ltr' ); ?>><?php esc_html_e( 'LTR (left-to-right)', 'searchus' ); ?></option>
-    <option value="rtl"  <?php selected( $dir, 'rtl' ); ?>><?php esc_html_e( 'RTL (right-to-left)', 'searchus' ); ?></option>
+    <option value="auto" <?php selected( $dir, 'auto' ); ?>><?php esc_html_e( 'Auto (Inherit from Site)', 'searchus' ); ?></option>
+    <option value="ltr"  <?php selected( $dir, 'ltr' ); ?>><?php esc_html_e( 'LTR (Left-to-Right)', 'searchus' ); ?></option>
+    <option value="rtl"  <?php selected( $dir, 'rtl' ); ?>><?php esc_html_e( 'RTL (Right-to-Left)', 'searchus' ); ?></option>
   </select>
   <p class="description">
     <?php esc_html_e( 'Auto inherits the text direction from your site language. Override to force LTR or RTL on the search results page.', 'searchus' ); ?>
@@ -769,6 +769,31 @@ function fw_si_render_search_content_locale( $args = [] ) {
 }
 
 /**
+ * Buy Now destination radios (Checkout / Cart / Off). Shared by Ecommerce and SERP → Live Search.
+ *
+ * @param string $name     Input name attribute.
+ * @param string $dest     Current value: checkout|cart|off.
+ * @param string $disabled ' disabled' when settings are locked, else ''.
+ */
+function fw_si_render_wc_buy_now_destination_radios( string $name, string $dest, string $disabled = '' ): void {
+  $choices = [
+    'checkout' => __( 'Checkout (Buy Now)', 'searchus' ),
+    'cart'     => __( 'Cart (Add to Cart)', 'searchus' ),
+    'off'      => __( 'Off (Product Title Only)', 'searchus' ),
+  ];
+  foreach ( $choices as $value => $label ) {
+    ?>
+    <div class="fw-si-checkbox-row">
+      <label class="fw-si-checkbox">
+        <input type="radio" name="<?php echo esc_attr( $name ); ?>" value="<?php echo esc_attr( $value ); ?>" <?php checked( $dest, $value ); ?><?php echo esc_attr( $disabled ); ?>>
+        <strong><?php echo esc_html( $label ); ?></strong>
+      </label>
+    </div>
+    <?php
+  }
+}
+
+/**
  * Ecommerce → WooCommerce — Buy Now on product cards.
  */
 function fw_si_render_serp_wc_buy_now_destination() {
@@ -790,30 +815,15 @@ function fw_si_render_serp_wc_buy_now_destination() {
     <?php
     return;
   }
+  fw_si_render_wc_buy_now_destination_radios( 'fw_si_config[serp_wc_buy_now_destination]', $dest );
   ?>
-  <div class="fw-si-checkbox-row">
-    <label class="fw-si-checkbox">
-      <input type="radio" name="fw_si_config[serp_wc_buy_now_destination]" value="checkout" <?php checked( $dest, 'checkout' ); ?>>
-      <strong><?php esc_html_e( 'Checkout (Buy Now)', 'searchus' ); ?></strong>
-    </label>
-  </div>
-  <div class="fw-si-checkbox-row">
-    <label class="fw-si-checkbox">
-      <input type="radio" name="fw_si_config[serp_wc_buy_now_destination]" value="cart" <?php checked( $dest, 'cart' ); ?>>
-      <strong><?php esc_html_e( 'Cart (add to cart)', 'searchus' ); ?></strong>
-    </label>
-  </div>
-  <div class="fw-si-checkbox-row">
-    <label class="fw-si-checkbox">
-      <input type="radio" name="fw_si_config[serp_wc_buy_now_destination]" value="off" <?php checked( $dest, 'off' ); ?>>
-      <strong><?php esc_html_e( 'Off (product title only)', 'searchus' ); ?></strong>
-    </label>
-  </div>
   <p class="description">
     <?php
     esc_html_e( 'Applies to simple and variable products on the SearchUs results page. Variable products include option pickers so shoppers can choose a variation and Buy Now. Grouped products use the product title link; external products can use a vendor buy link.', 'searchus' );
     echo ' ';
     esc_html_e( 'Stock and price on the button are checked when results load.', 'searchus' );
+    echo ' ';
+    esc_html_e( 'Out-of-stock products never get a button; they show an “Out of stock” note and link to the product page. Predictive Search has its own Buy Now setting under SERP → Predictive Search.', 'searchus' );
     ?>
   </p>
 <?php }
@@ -913,7 +923,7 @@ function fw_si_render_serp_excerpt_length() {
 <br>
   <select name="fw_si_config[serp_excerpt_length]">
     <option value="short"  <?php selected( $excerpt, 'short' ); ?>><?php esc_html_e( 'Short', 'searchus' ); ?></option>
-    <option value="medium" <?php selected( $excerpt, 'medium' ); ?>><?php esc_html_e( 'Medium (default)', 'searchus' ); ?></option>
+    <option value="medium" <?php selected( $excerpt, 'medium' ); ?>><?php esc_html_e( 'Medium (Default)', 'searchus' ); ?></option>
     <option value="long"   <?php selected( $excerpt, 'long' ); ?>><?php esc_html_e( 'Long', 'searchus' ); ?></option>
   </select>
   <p class="description">
@@ -1056,70 +1066,149 @@ function fw_si_render_serp_theme_colors() {
 	<?php
 }
 
-function fw_si_render_serp_grouping_toggle() {
-
-  $config = get_option( 'fw_si_config', [] );
-  $group  = $config['serp_group_results'] ?? false;
-  ?>
-
-  <div class="fw-si-checkbox-row">
-    <label class="fw-si-checkbox">
-      <input type="checkbox"
-        name="fw_si_config[serp_group_results]"
-        value="1"
-        <?php checked( $group ); ?>>
-      <?php esc_html_e( 'Group related results (media, content types)', 'searchus' ); ?>
-    </label>
-  </div>
-  <p class="description">
-    <?php esc_html_e( 'Applies grouping logic after scoring to reduce noise.', 'searchus' ); ?>
-  </p>
-
-<?php }
+/**
+ * SERP > Layout > All Tab Results: which types the All tab shows, their order and per-type maximums.
+ * Also applies to Smart 404 and to your theme's search page. Predictive Search follows it unless overridden.
+ */
+function fw_si_render_serp_all_tab() {
+  $panel = fw_si_all_tab_clean( fw_si_config( 'serp_all', fw_si_config_defaults()['serp_all'] ) );
+  $caps  = fw_si_get_serp_result_caps()['caps'];
+  fw_si_render_all_tab_panel(
+    [
+      'name_all'  => 'fw_si_config[serp_all]',
+      'name_caps' => 'fw_si_config[serp_result_caps]',
+      'panel'     => $panel,
+      'caps'      => $caps,
+      'id_prefix' => 'fw-si-serp-all',
+      'context'   => 'serp',
+    ]
+  );
+}
 
 /**
- * Max results per type (SERP > Layout). Single source for query + payload. 0 = Unlimited.
+ * Shared All tab panel markup (results page and the Predictive Search override).
+ *
+ * @param array $args name_all, name_caps, panel (fw_si_all_tab_clean), caps, id_prefix, context ('serp'|'live'), disabled (bool).
  */
-function fw_si_render_serp_result_caps() {
-  $defaults = function_exists( 'fw_si_config_defaults' ) ? fw_si_config_defaults() : [];
-  $def_caps = isset( $defaults['serp_result_caps'] ) && is_array( $defaults['serp_result_caps'] ) ? $defaults['serp_result_caps'] : [];
-  $config   = get_option( 'fw_si_config', [] );
-  $caps     = isset( $config['serp_result_caps'] ) && is_array( $config['serp_result_caps'] ) ? $config['serp_result_caps'] : $def_caps;
-  $options  = [ 1, 2, 4, 6, 10, 0 ];
-  $labels   = [
+function fw_si_render_all_tab_panel( array $args ) {
+  $name_all  = (string) $args['name_all'];
+  $name_caps = (string) $args['name_caps'];
+  $panel     = fw_si_all_tab_clean( $args['panel'] ?? [] );
+  $caps      = fw_si_all_tab_caps_clean( $args['caps'] ?? [] );
+  $prefix    = sanitize_html_class( (string) ( $args['id_prefix'] ?? 'fw-si-all' ) );
+  $is_live   = ( $args['context'] ?? 'serp' ) === 'live';
+  $dis       = ! empty( $args['disabled'] ) ? ' disabled' : '';
+  $indexed   = fw_si_all_tab_indexed_types();
+  $options   = [ 0, 1, 2, 4, 6, 10 ];
+  $labels    = [
     'pages'    => __( 'Pages', 'searchus' ),
     'posts'    => __( 'Posts', 'searchus' ),
     'products' => __( 'Products', 'searchus' ),
-    'image'    => __( 'Image Files', 'searchus' ),
-    'pdf'      => __( 'PDF Files', 'searchus' ),
-    'document' => __( 'Document Files', 'searchus' ),
-    'video'    => __( 'Video Files', 'searchus' ),
-    'audio'    => __( 'Audio Files', 'searchus' ),
+    'image'    => __( 'Images', 'searchus' ),
+    'pdf'      => __( 'PDFs', 'searchus' ),
+    'document' => __( 'Documents', 'searchus' ),
+    'video'    => __( 'Videos', 'searchus' ),
+    'audio'    => __( 'Audio', 'searchus' ),
   ];
-  $keys = [ 'pages', 'posts', 'products', 'image', 'pdf', 'document', 'video', 'audio' ];
+  $count = count( $panel['order'] );
   ?>
-  <div class="fw-si-serp-result-caps" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px 20px;max-width:720px;">
-    <?php foreach ( $keys as $key ) :
-      $val = isset( $caps[ $key ] ) ? (int) $caps[ $key ] : ( $def_caps[ $key ] ?? 10 );
-      $label = isset( $labels[ $key ] ) ? $labels[ $key ] : $key;
-      $name = 'fw_si_config[serp_result_caps][' . esc_attr( $key ) . ']';
+  <div class="fw-si-all-tab" data-fw-si-all-tab="1" data-mode="<?php echo esc_attr( $panel['mode'] ); ?>" id="<?php echo esc_attr( $prefix ); ?>">
+    <fieldset class="fw-si-all-tab__modes">
+      <legend class="screen-reader-text"><?php esc_html_e( 'How the All Tab Orders Results', 'searchus' ); ?></legend>
+      <label class="fw-si-all-tab__mode">
+        <input type="radio" name="<?php echo esc_attr( $name_all ); ?>[mode]" value="score" <?php checked( $panel['mode'], 'score' ); ?><?php echo esc_attr( $dis ); ?> />
+        <strong><?php esc_html_e( 'Display by Score', 'searchus' ); ?></strong>
+        <span class="description">
+          <?php esc_html_e( 'One list with the checked types mixed together, most relevant first.', 'searchus' ); ?>
+          <?php
+          echo wp_kses(
+            sprintf(
+              /* translators: %s: link to Ranking > Multipliers */
+              __( 'To make a type rank higher or lower, change its multiplier under %s.', 'searchus' ),
+              '<a href="#ranking-multipliers" class="fw-si-open-ranking-multipliers">' . esc_html__( 'Ranking → Multipliers', 'searchus' ) . '</a>'
+            ),
+            [ 'a' => [ 'href' => true, 'class' => true ] ]
+          );
+          ?>
+        </span>
+      </label>
+      <label class="fw-si-all-tab__mode">
+        <input type="radio" name="<?php echo esc_attr( $name_all ); ?>[mode]" value="group" <?php checked( $panel['mode'], 'group' ); ?><?php echo esc_attr( $dis ); ?> />
+        <strong><?php esc_html_e( 'Display by Group', 'searchus' ); ?></strong>
+        <span class="description"><?php esc_html_e( 'One block per type, in the order below, with each block sorted by relevance. Drag a row by its handle, or use the arrow buttons, to change the order.', 'searchus' ); ?></span>
+      </label>
+    </fieldset>
+    <input type="hidden" name="<?php echo esc_attr( $name_all ); ?>[show][]" value="" />
+    <table class="fw-si-all-tab__table widefat">
+      <thead>
+        <tr>
+          <th scope="col" class="fw-si-all-tab__col-order"><?php esc_html_e( 'Order', 'searchus' ); ?></th>
+          <th scope="col"><?php esc_html_e( 'Show in All', 'searchus' ); ?></th>
+          <th scope="col"><?php esc_html_e( 'Max in All', 'searchus' ); ?></th>
+        </tr>
+      </thead>
+      <tbody class="fw-si-all-tab__rows">
+      <?php foreach ( $panel['order'] as $i => $type ) :
+        $cb_id   = $prefix . '-show-' . $type;
+        $cap_id  = $prefix . '-max-' . $type;
+        $note_id = $prefix . '-note-' . $type;
+        $is_idx  = ! empty( $indexed[ $type ] );
+        ?>
+        <tr class="fw-si-all-tab__row<?php echo $is_idx ? '' : ' is-unindexed'; ?>" data-type="<?php echo esc_attr( $type ); ?>" data-label="<?php echo esc_attr( $labels[ $type ] ); ?>">
+          <td class="fw-si-all-tab__col-order">
+            <span class="fw-si-all-tab__handle dashicons dashicons-menu" aria-hidden="true" title="<?php esc_attr_e( 'Drag to reorder', 'searchus' ); ?>"></span>
+            <button type="button" class="button-link fw-si-all-tab__move" data-dir="up"<?php echo esc_attr( $dis ); ?> aria-label="<?php echo esc_attr( sprintf( /* translators: %s: result type, e.g. Pages */ __( 'Move %s up', 'searchus' ), $labels[ $type ] ) ); ?>"><span aria-hidden="true">▲</span></button>
+            <button type="button" class="button-link fw-si-all-tab__move" data-dir="down"<?php echo esc_attr( $dis ); ?> aria-label="<?php echo esc_attr( sprintf( /* translators: %s: result type, e.g. Pages */ __( 'Move %s down', 'searchus' ), $labels[ $type ] ) ); ?>"><span aria-hidden="true">▼</span></button>
+            <input type="hidden" name="<?php echo esc_attr( $name_all ); ?>[order][]" value="<?php echo esc_attr( $type ); ?>" />
+          </td>
+          <td>
+            <label for="<?php echo esc_attr( $cb_id ); ?>">
+              <input type="checkbox" id="<?php echo esc_attr( $cb_id ); ?>" name="<?php echo esc_attr( $name_all ); ?>[show][]" value="<?php echo esc_attr( $type ); ?>" <?php checked( in_array( $type, $panel['show'], true ) ); ?><?php echo $is_idx ? '' : ' aria-describedby="' . esc_attr( $note_id ) . '"'; ?><?php echo esc_attr( $dis ); ?> />
+              <?php echo esc_html( $labels[ $type ] ); ?>
+            </label>
+            <?php if ( ! $is_idx ) : ?>
+              <span class="fw-si-all-tab__note" id="<?php echo esc_attr( $note_id ); ?>">
+                <?php
+                echo wp_kses(
+                  sprintf(
+                    /* translators: %s: link to Crawl > Inclusion */
+                    __( 'Not indexed, so nothing to show. Turn it on under %s.', 'searchus' ),
+                    '<a href="#crawl-settings" class="fw-si-open-crawl-settings">' . esc_html__( 'Crawl → Inclusion', 'searchus' ) . '</a>'
+                  ),
+                  [ 'a' => [ 'href' => true, 'class' => true ] ]
+                );
+                ?>
+              </span>
+            <?php endif; ?>
+          </td>
+          <td>
+            <label for="<?php echo esc_attr( $cap_id ); ?>" class="screen-reader-text"><?php echo esc_html( sprintf( /* translators: %s: result type, e.g. Pages */ __( 'Most %s in the All tab', 'searchus' ), $labels[ $type ] ) ); ?></label>
+            <select id="<?php echo esc_attr( $cap_id ); ?>" name="<?php echo esc_attr( $name_caps ); ?>[<?php echo esc_attr( $type ); ?>]"<?php echo esc_attr( $dis ); ?>>
+              <?php foreach ( $options as $opt ) : ?>
+                <option value="<?php echo esc_attr( (string) $opt ); ?>" <?php selected( (int) $caps[ $type ], $opt ); ?>><?php echo esc_html( $opt === 0 ? __( 'Unlimited', 'searchus' ) : (string) $opt ); ?></option>
+              <?php endforeach; ?>
+            </select>
+          </td>
+        </tr>
+      <?php endforeach; ?>
+      </tbody>
+    </table>
+    <p class="screen-reader-text fw-si-all-tab__status" aria-live="polite"></p>
+    <p class="description">
+      <?php
+      if ( $is_live ) {
+        esc_html_e( 'Only the dropdown’s All tab uses these. Ticked types appear in it; Max in All is the most of each type, and the dropdown still shows no more than “Results shown” rows. The dropdown’s other tabs (Images, Shopping and so on) are not affected.', 'searchus' );
+      } else {
+        esc_html_e( 'Ticked types appear in the All tab of the results page, in Smart 404 suggestions and on your theme’s search page. Max in All is the most results of that type the All tab shows for one search; Unlimited shows every match. There is no overall limit, because pages split long lists. The Images, Videos, Documents, Audio and Shopping tabs always show every match.', 'searchus' );
+      }
       ?>
-      <div>
-        <label for="fw_si_serp_cap_<?php echo esc_attr( $key ); ?>" style="display:block;margin-bottom:4px;font-weight:500;"><?php echo esc_html( $label ); ?></label>
-        <select id="fw_si_serp_cap_<?php echo esc_attr( $key ); ?>" name="<?php echo esc_attr( $name ); ?>">
-          <?php foreach ( $options as $opt ) : ?>
-            <option value="<?php echo esc_attr( (string) $opt ); ?>" <?php selected( $val, $opt ); ?>>
-              <?php echo esc_html( $opt === 0 ? __( 'Unlimited', 'searchus' ) : (string) $opt ); ?>
-            </option>
-          <?php endforeach; ?>
-        </select>
-      </div>
-    <?php endforeach; ?>
+    </p>
+    <p class="description">
+      <?php esc_html_e( 'Media files are unticked by default so the All tab stays focused on pages, posts and products. When nothing ticked matches but other tabs have results, visitors see a link to those results instead of an empty page.', 'searchus' ); ?>
+    </p>
   </div>
-  <p class="description" style="margin-top:10px;">
-    <?php esc_html_e( 'These settings define how many matches are returned for a single search (after ranking), e.g. “up to 4 image-type hits in this result set.” This doesn’t mean “only four images exist in the index” or “only four images ever.” So for a query like dog, if Image files is set to 4, you’re capping at most four image results in that query’s payload (among whatever images scored high enough), not limiting how many images are indexed overall.', 'searchus' ); ?>
-  </p>
-<?php }
+  <?php
+}
 
 /**
  * Media type score multipliers (Ranking > Multipliers tab).
@@ -1217,9 +1306,9 @@ function fw_si_render_smart404_analytics_retention( bool $select_disabled = fals
 	}
 	?>
 	<select name="<?php echo esc_attr( FW_SI_OPTION_ANALYTICS_RETENTION_DAYS ); ?>" id="fw_si_analytics_retention_days_smart404" class="fw-si-analytics-retention-sync regular-text"<?php echo $select_disabled ? ' disabled="disabled"' : ''; ?>>
-		<option value="30" <?php selected( $retention, 30 ); ?>><?php esc_html_e( '30 days', 'searchus' ); ?></option>
-		<option value="90" <?php selected( $retention, 90 ); ?>><?php esc_html_e( '90 days', 'searchus' ); ?></option>
-		<option value="365" <?php selected( $retention, 365 ); ?>><?php esc_html_e( '365 days', 'searchus' ); ?></option>
+		<option value="30" <?php selected( $retention, 30 ); ?>><?php esc_html_e( '30 Days', 'searchus' ); ?></option>
+		<option value="90" <?php selected( $retention, 90 ); ?>><?php esc_html_e( '90 Days', 'searchus' ); ?></option>
+		<option value="365" <?php selected( $retention, 365 ); ?>><?php esc_html_e( '365 Days', 'searchus' ); ?></option>
 	</select>
 	<p class="description">
 		<?php esc_html_e( 'Older data is removed daily by a scheduled task. Chart time ranges cannot go further back than this—wider presets are hidden automatically.', 'searchus' ); ?>

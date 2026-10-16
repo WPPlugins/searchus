@@ -129,14 +129,17 @@ function fw_si_wc_attr_key_is_size( string $key ): bool {
  *
  * @param int                    $add_to_cart_id Product or variation post ID for add-to-cart.
  * @param WC_Product|object|null $product        Optional product (for filters).
+ * @param string|null            $destination    checkout|cart|off; null = results-page setting.
  */
-function fw_si_wc_get_buy_now_url( int $add_to_cart_id, $product = null ): string {
-  if ( $add_to_cart_id <= 0 || fw_si_wc_get_serp_buy_now_destination() === 'off' ) {
+function fw_si_wc_get_buy_now_url( int $add_to_cart_id, $product = null, ?string $destination = null ): string {
+  if ( $destination === null ) {
+    $destination = fw_si_wc_get_serp_buy_now_destination();
+  }
+  if ( $add_to_cart_id <= 0 || $destination === 'off' ) {
     return '';
   }
 
-  $destination = fw_si_wc_get_serp_buy_now_destination();
-  $base        = '';
+  $base = '';
 
   if ( $destination === 'checkout' ) {
     if ( fw_si_wc_is_valid_store_page( 'checkout' ) && function_exists( 'wc_get_checkout_url' ) ) {
@@ -307,10 +310,14 @@ function fw_si_wc_build_serp_variation_matrix( $product, int $parent_id, string 
     }
 
     $price_text = '';
+    $price_num  = null;
     if ( $v_prod ) {
       $active_price = $v_prod->get_price();
-      if ( $active_price !== '' && $active_price !== null && function_exists( 'wc_price' ) ) {
-        $price_text = trim( wp_strip_all_tags( function_exists( 'fw_si_decode_extracted_text' ) ? fw_si_decode_extracted_text( (string) wc_price( $active_price ) ) : (string) wc_price( $active_price ) ) );
+      if ( $active_price !== '' && $active_price !== null ) {
+        $price_num = (float) $active_price;
+        if ( function_exists( 'wc_price' ) ) {
+          $price_text = trim( wp_strip_all_tags( function_exists( 'fw_si_decode_extracted_text' ) ? fw_si_decode_extracted_text( (string) wc_price( $active_price ) ) : (string) wc_price( $active_price ) ) );
+        }
       }
     }
 
@@ -336,6 +343,7 @@ function fw_si_wc_build_serp_variation_matrix( $product, int $parent_id, string 
       'id'         => $vid,
       'attrs'      => $attrs,
       'labels'     => $labels,
+      'price'      => $price_num,
       'price_text' => $price_text,
       'image'      => $image,
       'buy_url'    => $buy_url,
@@ -396,16 +404,7 @@ function fw_si_wc_build_serp_variation_matrix( $product, int $parent_id, string 
           break;
         }
       }
-      // Fallback: size exists on any in-stock variation even if color mismatch (size dropdown can still prefill).
-      if ( $found === '' ) {
-        foreach ( $variations as $v ) {
-          $slug = isset( $v['attrs'][ $key ] ) ? (string) $v['attrs'][ $key ] : '';
-          if ( $slug !== '' && ! empty( $wanted_size[ $slug ] ) ) {
-            $found = $slug;
-            break;
-          }
-        }
-      }
+      // Only preselect size when it exists with the already-chosen color (leave Size empty otherwise).
       if ( $found !== '' ) {
         $preselect[ $key ] = $found;
         break;
@@ -441,6 +440,7 @@ function fw_si_wc_build_product_cta_meta( $product, int $post_id ): array {
     'product_buy_now_url'     => '',
     'product_cta'             => 'out_of_stock',
     'product_cta_url'         => '',
+    'product_cta_label'       => '',
     'product_variations'      => null,
   ];
 
@@ -468,18 +468,21 @@ function fw_si_wc_build_product_cta_meta( $product, int $post_id ): array {
     'product_buy_now_url'     => '',
     'product_cta'             => 'out_of_stock',
     'product_cta_url'         => '',
+    'product_cta_label'       => '',
     'product_variations'      => null,
   ];
 
-  if ( ! $in_stock || ! $purchasable ) {
+  // WooCommerce never reports external products as purchasable; only stock gates them.
+  if ( ! $in_stock || ( ! $purchasable && $product_type !== 'external' ) ) {
     return $meta;
   }
 
   if ( $product_type === 'external' ) {
     $external_url = (string) $product->get_product_url();
     if ( $external_url !== '' ) {
-      $meta['product_cta']     = 'external';
-      $meta['product_cta_url'] = $external_url;
+      $meta['product_cta']       = 'external';
+      $meta['product_cta_url']   = $external_url;
+      $meta['product_cta_label'] = method_exists( $product, 'get_button_text' ) ? wp_strip_all_tags( (string) $product->get_button_text() ) : '';
     } else {
       $meta['product_cta'] = 'view_product';
     }

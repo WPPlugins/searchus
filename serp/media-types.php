@@ -11,39 +11,34 @@ if ( ! defined('ABSPATH') ) exit;
  * This is the single source of truth for:
  * - what media types exist
  * - whether they are indexed
- * - whether they appear in All view
  * - which tab they belong to
+ *
+ * Whether a type appears in the All tab is set under SERP > Layout > All Tab Results.
  */
 function fw_si_media_type_config(): array {
   return [
     'image' => [
       'enabled'        => true,   // indexed
-      'allow_in_all'   => false,  // OFF by default
       'default_tab'    => 'images',
     ],
     'document' => [
       'enabled'        => true,
-      'allow_in_all'   => true,
       'default_tab'    => 'media',
     ],
     'pdf' => [
       'enabled'        => true,
-      'allow_in_all'   => true,
       'default_tab'    => 'media',
     ],
     'video' => [
       'enabled'        => true,
-      'allow_in_all'   => true,
       'default_tab'    => 'media',
     ],
     'embed' => [
       'enabled'        => false,
-      'allow_in_all'   => false,
       'default_tab'    => 'media',
     ],
     'audio' => [
       'enabled'        => true,
-      'allow_in_all'   => false,  // usually noisy
       'default_tab'    => 'media',
     ],
   ];
@@ -55,11 +50,6 @@ function fw_si_media_type_config(): array {
 function fw_si_media_type_enabled( string $type ): bool {
   $config = fw_si_media_type_config();
   return $config[$type]['enabled'] ?? false;
-}
-
-function fw_si_media_type_allowed_in_all( string $type ): bool {
-  $config = fw_si_media_type_config();
-  return $config[$type]['allow_in_all'] ?? false;
 }
 
 function fw_si_media_types(): array {

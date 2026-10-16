@@ -68,63 +68,198 @@ function fw_si_result_control_normalize_query_key( string $query ): string {
 }
 
 /**
- * Expanded token set for intent/synonym check (API path: empty index → live fallback).
+ * Intent synonym groups as token sequences (canonical + each phrase), built once per request.
  *
- * @return array<string,int> token => 1
+ * @return array{groups:array<int,list<list<string>>>,single:array<string,list<int>>}
  */
-function fw_si_result_control_expanded_token_set( string $text ): array {
-	if ( ! function_exists( 'fw_si_tokenize' ) || ! function_exists( 'fw_si_resolve_query_tokens_for_intent_check' ) ) {
-		return [];
+function fw_si_result_control_synonym_groups(): array {
+	static $cache = null;
+	if ( $cache !== null ) {
+		return $cache;
 	}
-	$tokens = fw_si_tokenize( $text );
-	if ( empty( $tokens ) ) {
-		return [];
+	$cache = [ 'groups' => [], 'single' => [] ];
+	if ( ! function_exists( 'fw_si_get_synonym_map' ) || ! function_exists( 'fw_si_tokenize' ) ) {
+		return $cache;
 	}
-	$resolved = fw_si_resolve_query_tokens_for_intent_check( $tokens, [], $text );
-	$set      = [];
-	foreach ( $resolved as $t ) {
-		if ( is_string( $t ) && $t !== '' ) {
-			$set[ $t ] = 1;
+	$gid = 0;
+	foreach ( fw_si_get_synonym_map() as $canonical => $phrases ) {
+		$members = [];
+		foreach ( array_merge( [ (string) $canonical ], (array) $phrases ) as $phrase ) {
+			$seq = fw_si_tokenize( (string) $phrase );
+			if ( ! empty( $seq ) ) {
+				$members[ implode( ' ', $seq ) ] = $seq;
+			}
 		}
-	}
-	return $set;
-}
-
-/**
- * Non-empty intersection of two token sets.
- */
-function fw_si_result_control_token_sets_overlap( array $set_a, array $set_b ): bool {
-	foreach ( array_keys( $set_a ) as $t ) {
-		if ( isset( $set_b[ $t ] ) ) {
-			return true;
-		}
-	}
-	return false;
-}
-
-/**
- * Visitor query matches comma-separated phrases (OR). Locked #4.
- */
-function fw_si_result_control_matches_phrases_or( string $phrases_csv, string $visitor_query ): bool {
-	$visitor_set = fw_si_result_control_expanded_token_set( $visitor_query );
-	if ( empty( $visitor_set ) ) {
-		return false;
-	}
-	$parts = array_map( 'trim', explode( ',', $phrases_csv ) );
-	foreach ( $parts as $phrase ) {
-		if ( $phrase === '' ) {
+		if ( empty( $members ) ) {
 			continue;
 		}
-		$phrase_set = fw_si_result_control_expanded_token_set( $phrase );
-		if ( ! empty( $phrase_set ) && fw_si_result_control_token_sets_overlap( $visitor_set, $phrase_set ) ) {
-			return true;
+		$cache['groups'][ $gid ] = array_values( $members );
+		foreach ( $members as $seq ) {
+			if ( count( $seq ) === 1 ) {
+				$cache['single'][ $seq[0] ][] = $gid;
+			}
 		}
+		++$gid;
 	}
-	return false;
+	return $cache;
 }
 
 /**
- * Reordering tab: single saved query string vs visitor query (same overlap as one phrase).
+ * Start positions where $seq appears contiguously in $tokens.
+ *
+ * @return list<int>
+ */
+function fw_si_result_control_seq_positions( array $tokens, array $seq ): array {
+	$out = [];
+	$n   = count( $seq );
+	$max = count( $tokens ) - $n;
+	for ( $i = 0; $i <= $max; $i++ ) {
+		if ( array_slice( $tokens, $i, $n ) === $seq ) {
+			$out[] = $i;
+		}
+	}
+	return $out;
+}
+
+/**
+ * Visitor search as words plus the synonym groups it fully types (a multi-word synonym only counts when every word is typed, in order).
+ *
+ * @return array{words:array<string,bool>,groups:array<int,bool>}
+ */
+function fw_si_result_control_query_units( string $visitor_query ): array {
+	$tokens = function_exists( 'fw_si_tokenize' ) ? fw_si_tokenize( $visitor_query ) : [];
+	$units  = [ 'words' => array_fill_keys( $tokens, true ), 'groups' => [] ];
+	if ( empty( $tokens ) ) {
+		return $units;
+	}
+	foreach ( fw_si_result_control_synonym_groups()['groups'] as $gid => $members ) {
+		foreach ( $members as $seq ) {
+			if ( fw_si_result_control_seq_positions( $tokens, $seq ) ) {
+				$units['groups'][ $gid ] = true;
+				break;
+			}
+		}
+	}
+	return $units;
+}
+
+/**
+ * Words a rule phrase requires. A multi-word synonym inside the phrase becomes one requirement for its group.
+ *
+ * @return list<array{0:string,1:string|int}> ['word', token] or ['group', gid]
+ */
+function fw_si_result_control_phrase_requirements( string $phrase ): array {
+	static $cache = [];
+	static $multi = null;
+	if ( isset( $cache[ $phrase ] ) ) {
+		return $cache[ $phrase ];
+	}
+	$tokens = function_exists( 'fw_si_tokenize' ) ? fw_si_tokenize( $phrase ) : [];
+	if ( empty( $tokens ) ) {
+		$cache[ $phrase ] = [];
+		return [];
+	}
+	if ( $multi === null ) {
+		$multi = [];
+		foreach ( fw_si_result_control_synonym_groups()['groups'] as $gid => $members ) {
+			foreach ( $members as $seq ) {
+				if ( count( $seq ) > 1 ) {
+					$multi[] = [ $gid, $seq ];
+				}
+			}
+		}
+		usort(
+			$multi,
+			static function ( $a, $b ) {
+				return count( $b[1] ) <=> count( $a[1] );
+			}
+		);
+	}
+	$used = array_fill( 0, count( $tokens ), false );
+	$reqs = [];
+	foreach ( $multi as $m ) {
+		$len = count( $m[1] );
+		foreach ( fw_si_result_control_seq_positions( $tokens, $m[1] ) as $start ) {
+			if ( in_array( true, array_slice( $used, $start, $len ), true ) ) {
+				continue;
+			}
+			for ( $i = $start; $i < $start + $len; $i++ ) {
+				$used[ $i ] = true;
+			}
+			$reqs[ 'g:' . $m[0] ] = [ 'group', $m[0] ];
+		}
+	}
+	foreach ( $tokens as $i => $t ) {
+		if ( ! $used[ $i ] ) {
+			$reqs[ 'w:' . $t ] = [ 'word', $t ];
+		}
+	}
+	$cache[ $phrase ] = array_values( $reqs );
+	return $cache[ $phrase ];
+}
+
+/**
+ * How many words of the phrase the visitor search covers when it covers all of them; 0 when any word is missing.
+ * A word is covered by the same word or by a typed single-word synonym of it.
+ *
+ * @param array{words:array<string,bool>,groups:array<int,bool>} $units From fw_si_result_control_query_units().
+ */
+function fw_si_result_control_phrase_match_size( string $phrase, array $units ): int {
+	$reqs = fw_si_result_control_phrase_requirements( $phrase );
+	if ( empty( $reqs ) || empty( $units['words'] ) ) {
+		return 0;
+	}
+	$single = fw_si_result_control_synonym_groups()['single'];
+	foreach ( $reqs as $req ) {
+		if ( $req[0] === 'group' ) {
+			if ( empty( $units['groups'][ $req[1] ] ) ) {
+				return 0;
+			}
+			continue;
+		}
+		if ( ! empty( $units['words'][ $req[1] ] ) ) {
+			continue;
+		}
+		$covered = false;
+		foreach ( $single[ $req[1] ] ?? [] as $gid ) {
+			if ( ! empty( $units['groups'][ $gid ] ) ) {
+				$covered = true;
+				break;
+			}
+		}
+		if ( ! $covered ) {
+			return 0;
+		}
+	}
+	return count( $reqs );
+}
+
+/**
+ * Largest match size among comma-separated phrases (comma = OR); 0 when none match.
+ */
+function fw_si_result_control_phrases_match_size( string $phrases_csv, string $visitor_query ): int {
+	$units = fw_si_result_control_query_units( $visitor_query );
+	if ( empty( $units['words'] ) ) {
+		return 0;
+	}
+	$best = 0;
+	foreach ( array_map( 'trim', explode( ',', $phrases_csv ) ) as $phrase ) {
+		if ( $phrase !== '' ) {
+			$best = max( $best, fw_si_result_control_phrase_match_size( $phrase, $units ) );
+		}
+	}
+	return $best;
+}
+
+/**
+ * Visitor query matches comma-separated phrases (OR); each phrase needs all of its words in the search. Locked #4.
+ */
+function fw_si_result_control_matches_phrases_or( string $phrases_csv, string $visitor_query ): bool {
+	return fw_si_result_control_phrases_match_size( $phrases_csv, $visitor_query ) > 0;
+}
+
+/**
+ * Reordering tab: single saved query string vs visitor query (same all-words rule as one phrase).
  */
 function fw_si_result_control_matches_saved_pin_query( string $saved_query, string $visitor_query ): bool {
 	return fw_si_result_control_matches_phrases_or( $saved_query, $visitor_query );
@@ -587,6 +722,9 @@ function fw_si_result_control_find_matching_pin_rule( string $visitor_query ): ?
 			return [ 'query_saved' => $qs, 'order' => $ord ];
 		}
 	}
+	// Closest rule wins: most matched words, then saved order.
+	$best      = null;
+	$best_size = 0;
 	foreach ( $data['rules'] as $rule ) {
 		if ( ! is_array( $rule ) ) {
 			continue;
@@ -595,16 +733,17 @@ function fw_si_result_control_find_matching_pin_rule( string $visitor_query ): ?
 		if ( $qs === '' ) {
 			continue;
 		}
-		if ( ! fw_si_result_control_matches_saved_pin_query( $qs, $visitor_query ) ) {
+		$size = fw_si_result_control_phrases_match_size( $qs, $visitor_query );
+		if ( $size <= $best_size ) {
 			continue;
 		}
-		$order = isset( $rule['order'] ) && is_array( $rule['order'] ) ? array_values( $rule['order'] ) : [];
-		return [
+		$best_size = $size;
+		$best      = [
 			'query_saved' => $qs,
-			'order'       => $order,
+			'order'       => isset( $rule['order'] ) && is_array( $rule['order'] ) ? array_values( $rule['order'] ) : [],
 		];
 	}
-	return null;
+	return $best;
 }
 
 /**
@@ -1137,6 +1276,14 @@ function fw_si_apply_promotions_to_payload( array $payload, string $query, array
 	$payload['hero_images']  = $new_hero;
 	$payload['favicons']     = $new_fav;
 	$payload['media_variants'] = $new_mv;
+	// Typed tabs follow the same saved order; a products-only Search Embed shows only the Shopping tab.
+	if ( ! empty( $rule_order ) ) {
+		foreach ( [ 'content', 'products', 'images', 'videos', 'documents', 'audio', 'media' ] as $tab_key ) {
+			if ( ! empty( $payload[ $tab_key ] ) && is_array( $payload[ $tab_key ] ) ) {
+				$payload[ $tab_key ] = fw_si_result_control_reorder_ids( array_values( $payload[ $tab_key ] ), $rule_order );
+			}
+		}
+	}
 	// API Option C: result_count can exceed count(all) when video/embed variants are grouped (deduped IDs but +delta in result_count). Do not replace with count($new_all) only — that reintroduced "98 Results" vs 100 indexed.
 	$api_result_count = isset( $payload['result_count'] ) ? (int) $payload['result_count'] : 0;
 	$payload['result_count'] = max( $api_result_count, count( $new_all ) );

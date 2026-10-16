@@ -99,7 +99,6 @@ function fw_si_config_keys_layout_only() {
     'serp_per_page_tile',
     'serp_wc_buy_now_destination',
     'vertical_order',
-    'allow_images_in_all',
   ];
 }
 
@@ -205,6 +204,29 @@ add_action( 'update_option_fw_si_include_logo_icon_placeholder_named_media', 'fw
 add_action( 'update_option_fw_si_intent_synonyms_raw', 'fw_si_maybe_push_config_to_api_on_other_save', 10, 2 );
 add_action( 'update_option_fw_si_wc_variant_aliases_raw', 'fw_si_maybe_push_config_to_api_on_other_save', 10, 2 );
 add_action( 'update_option_fw_si_smart_404_enabled', 'fw_si_maybe_push_config_to_api_on_smart404_save', 10, 2 );
+add_action( 'update_option_fw_si_live_search', 'fw_si_maybe_push_config_to_api_on_live_save', 10, 2 );
+
+/**
+ * Push config when the Predictive Search All tab settings change (other Predictive Search settings stay in the plugin).
+ * Clears cached searches so dropdown previews pick up the new All tab.
+ */
+function fw_si_maybe_push_config_to_api_on_live_save( $old_value, $new_value ) {
+  if ( ! empty( $GLOBALS['fw_si_remote_setup_applying'] ) ) {
+    return;
+  }
+  $pick = function ( $v ) {
+    $v = is_array( $v ) ? $v : [];
+    return [
+      'all_same' => $v['all_same'] ?? 1,
+      'all'      => $v['all'] ?? null,
+      'all_caps' => $v['all_caps'] ?? null,
+    ];
+  };
+  if ( ! fw_si_option_value_changed( $pick( $old_value ), $pick( $new_value ) ) ) {
+    return;
+  }
+  fw_si_push_config_to_api( true );
+}
 
 /**
  * API base URL (no trailing slash). Default https://api.funnelwon.com.
@@ -480,8 +502,23 @@ function fw_si_build_config_payload_for_api() {
     }
   }
   $payload['media_per_parent_cap'] = (int) get_option( 'fw_si_media_per_parent_cap', 4 );
-  // Result grouping: when true, All tab is content then media then products; when false, flat by score.
-  $payload['serp_group_results'] = isset( $config['serp_group_results'] ) ? (bool) $config['serp_group_results'] : false;
+  // All Tab Results: mode, checked types in display order, per-type maxes (serp_result_caps above).
+  unset( $payload['serp_all'], $payload['serp_group_results'], $payload['allow_images_in_all'] );
+  if ( function_exists( 'fw_si_get_all_tab_settings' ) ) {
+    $all_tab = fw_si_get_all_tab_settings( 'serp' );
+    $payload['serp_all_mode']  = $all_tab['mode'];
+    $payload['serp_all_types'] = $all_tab['types'];
+    // Predictive Search dropdown: null = same as the results page.
+    $payload['live_all'] = null;
+    if ( fw_si_all_tab_live_override_active() ) {
+      $live_tab = fw_si_get_all_tab_settings( 'live' );
+      $payload['live_all'] = [
+        'mode'  => $live_tab['mode'],
+        'types' => $live_tab['types'],
+        'caps'  => $live_tab['caps'],
+      ];
+    }
+  }
   // Enabled media types so API filters payload media same as plugin (py-2.1)
   $enabled_media = get_option( 'fw_si_enabled_media_types', [] );
   if ( ! is_array( $enabled_media ) || empty( $enabled_media ) ) {
@@ -509,6 +546,10 @@ function fw_si_build_config_payload_for_api() {
   // Stop words: from Crawl > Exclusion UI; API uses them during tokenization (index + query).
   $stop_raw = get_option( defined( 'FW_SI_OPTION_STOP_WORDS' ) ? FW_SI_OPTION_STOP_WORDS : 'fw_si_stop_words_raw', '' );
   $stop_raw = is_string( $stop_raw ) ? $stop_raw : '';
+  // Empty matches what the settings screen shows: the plugin default list.
+  if ( trim( $stop_raw ) === '' && defined( 'FW_SI_DEFAULT_STOP_WORDS' ) ) {
+    $stop_raw = FW_SI_DEFAULT_STOP_WORDS;
+  }
   $stop_lines = array_filter( array_map( 'trim', explode( "\n", str_replace( [ "\r\n", "\r" ], "\n", $stop_raw ) ) ) );
   $payload['stop_words'] = array_values( array_unique( array_map( function ( $w ) {
     return strtolower( sanitize_text_field( $w ) );

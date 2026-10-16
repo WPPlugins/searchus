@@ -53,6 +53,14 @@
     input.addEventListener('keyup', toggleClear);
     toggleClear();
 
+    // Blank search: stay put instead of reloading an empty results page.
+    form.addEventListener('submit', function(e) {
+      if (input.value.replace(/^\s+|\s+$/g, '') === '') {
+        e.preventDefault();
+        input.focus();
+      }
+    });
+
     window.addEventListener('popstate', syncSearchInputFromUrl);
     window.addEventListener('pageshow', function(event) {
       if (event.persisted) syncSearchInputFromUrl();

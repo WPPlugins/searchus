@@ -86,7 +86,27 @@ function fw_si_search_embed_defaults(): array {
 		'include_media_parents' => false,
 		'placeholder'     => '',
 		'button_label'    => '',
+		// Missing on embeds saved before levels existed, which always had full Predictive Search.
+		// The admin builder saves an explicit level and starts new embeds at 'off'.
+		'live'            => 'full',
 	];
+}
+
+/**
+ * Predictive Search level for an embed: off | words | full.
+ * Legacy values: 'on' (and anything unrecognised, including a missing value) meant full.
+ *
+ * @param mixed $value Saved or shortcode value.
+ */
+function fw_si_search_embed_live_level( $value ): string {
+	$value = is_string( $value ) ? strtolower( trim( $value ) ) : '';
+	if ( in_array( $value, [ 'off', '0', 'no', 'false' ], true ) ) {
+		return 'off';
+	}
+	if ( $value === 'words' ) {
+		return 'words';
+	}
+	return 'full';
 }
 
 /**
@@ -249,6 +269,8 @@ function fw_si_sanitize_search_embed_row( array $row ): array {
 		'include_media_parents' => ! empty( $row['include_media_parents'] ),
 		'placeholder'      => $placeholder,
 		'button_label'     => $button_label,
+		// Predictive Search in this box (when on under SERP > Predictive Search): off = plain search form.
+		'live'             => fw_si_search_embed_live_level( $row['live'] ?? $d['live'] ),
 	];
 }
 
@@ -862,7 +884,7 @@ function fw_si_search_embed_scope_summary( array $embed ): string {
 }
 
 /**
- * Shortcode: [searchus_search scope="my-id"] optional placeholder / button.
+ * Shortcode: [searchus_search scope="my-id"] optional placeholder / button / live="off|words|full" ("on" = full).
  *
  * @param array|string $atts Shortcode attributes.
  * @return string
@@ -874,6 +896,7 @@ function fw_si_search_embed_shortcode( $atts ): string {
 			'placeholder' => '',
 			'button'      => '',
 			'class'       => '',
+			'live'        => '',
 		],
 		is_array( $atts ) ? $atts : [],
 		'searchus_search'
@@ -923,6 +946,12 @@ function fw_si_search_embed_shortcode( $atts ): string {
 		$button = __( 'Search', 'searchus' );
 	}
 
+	// The shortcode attribute wins over the saved embed setting; live="on" is the older spelling of full.
+	$live_att   = trim( (string) $atts['live'] );
+	$live_level = $live_att !== ''
+		? fw_si_search_embed_live_level( $live_att )
+		: ( is_array( $embed ) ? fw_si_search_embed_live_level( $embed['live'] ?? null ) : 'full' );
+
 	$uid   = 'fw-si-embed-' . ( $scope !== '' ? $scope : 'global' ) . '-' . wp_unique_id();
 	$class = 'fw-si-search-embed';
 	if ( $atts['class'] !== '' ) {
@@ -950,6 +979,7 @@ function fw_si_search_embed_shortcode( $atts ): string {
 				value="<?php echo esc_attr( $value ); ?>"
 				placeholder="<?php echo esc_attr( $placeholder ); ?>"
 				autocomplete="off"
+				<?php if ( $live_level === 'off' ) : ?>data-fw-si-live="off"<?php else : ?>data-fw-si-live-level="<?php echo esc_attr( $live_level ); ?>"<?php endif; ?>
 			/>
 			<button type="submit" class="fw-si-search-embed__submit"><?php echo esc_html( $button ); ?></button>
 		</div>

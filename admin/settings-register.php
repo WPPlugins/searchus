@@ -301,8 +301,15 @@ add_action( 'admin_init', function () {
 		    : '';
 		}
 
-		// Checkbox: unchecked = not in POST, so explicitly set false when absent
-		$config['serp_group_results'] = isset( $config['serp_group_results'] ) && $config['serp_group_results'];
+		// All Tab Results panel. Absent (panel not posted) = keep the saved value.
+		if ( isset( $config['serp_all'] ) && is_array( $config['serp_all'] ) ) {
+			$config['serp_all'] = fw_si_all_tab_clean( $config['serp_all'] );
+		} else {
+			$prev_all = get_option( 'fw_si_config', [] );
+			$config['serp_all'] = fw_si_all_tab_clean( is_array( $prev_all ) && isset( $prev_all['serp_all'] ) ? $prev_all['serp_all'] : $def['serp_all'] );
+		}
+		// Replaced by the All Tab Results panel.
+		unset( $config['serp_group_results'], $config['allow_images_in_all'] );
 
 		$text_dir = isset( $config['serp_text_direction'] ) ? sanitize_key( (string) $config['serp_text_direction'] ) : 'auto';
 		$config['serp_text_direction'] = in_array( $text_dir, [ 'auto', 'ltr', 'rtl' ], true ) ? $text_dir : 'auto';
@@ -346,15 +353,12 @@ add_action( 'admin_init', function () {
 			$config['media_type_multipliers'][ $type ] = max( 0, min( 2, $v ) );
 		}
 
-		// SERP result caps (SERP > Layout > Results Grouping). 0 = Unlimited; allowed 1, 2, 4, 6, 10.
-		$cap_keys   = [ 'pages', 'posts', 'products', 'image', 'pdf', 'document', 'video', 'audio', 'embed' ];
-		$cap_allowed = [ 0, 1, 2, 4, 6, 10 ];
-		$def_caps   = isset( $def['serp_result_caps'] ) && is_array( $def['serp_result_caps'] ) ? $def['serp_result_caps'] : [];
-		$raw_caps   = $config['serp_result_caps'] ?? [];
-		$config['serp_result_caps'] = [];
-		foreach ( $cap_keys as $key ) {
-		  $v = isset( $raw_caps[ $key ] ) ? (int) $raw_caps[ $key ] : ( $def_caps[ $key ] ?? 10 );
-		  $config['serp_result_caps'][ $key ] = in_array( $v, $cap_allowed, true ) ? $v : 10;
+		// All tab maximums (SERP > Layout > All Tab Results). 0 = Unlimited; allowed 1, 2, 4, 6, 10. Absent = keep saved.
+		if ( isset( $config['serp_result_caps'] ) && is_array( $config['serp_result_caps'] ) ) {
+		  $config['serp_result_caps'] = fw_si_all_tab_caps_clean( $config['serp_result_caps'] );
+		} else {
+		  $prev_caps = get_option( 'fw_si_config', [] );
+		  $config['serp_result_caps'] = fw_si_all_tab_caps_clean( is_array( $prev_caps ) && isset( $prev_caps['serp_result_caps'] ) ? $prev_caps['serp_result_caps'] : $def['serp_result_caps'] );
 		}
 
 		if ( function_exists( 'fw_si_sanitize_serp_theme_config' ) ) {
@@ -782,6 +786,12 @@ add_action( 'admin_init', function () {
 	  'sanitize_callback' => 'fw_si_sanitize_search_embeds',
 	] );
 
+	register_setting( 'fw_si_settings', 'fw_si_live_search', [
+	  'type'              => 'array',
+	  'default'           => [],
+	  'sanitize_callback' => 'fw_si_sanitize_live_search',
+	] );
+
 	add_settings_field(
 	  'fw_si_serp_theme_colors',
 	  __( 'SERP Colors', 'searchus' ),
@@ -847,21 +857,10 @@ add_action( 'admin_init', function () {
 	  'fw_si_serp_layout'
 	);
 
-	/**
-	 * Result Grouping
-	 */
 	add_settings_field(
-	  'fw_si_serp_group_results',
-	  __( 'Result Grouping', 'searchus' ),
-	  'fw_si_render_serp_grouping_toggle',
-	  'searchus',
-	  'fw_si_serp_layout'
-	);
-
-	add_settings_field(
-	  'fw_si_serp_result_caps',
-	  __( 'Max Results Per Type', 'searchus' ),
-	  'fw_si_render_serp_result_caps',
+	  'fw_si_serp_all_tab',
+	  __( 'All Tab Results', 'searchus' ),
+	  'fw_si_render_serp_all_tab',
 	  'searchus',
 	  'fw_si_serp_layout'
 	);
@@ -894,7 +893,7 @@ add_action( 'admin_init', function () {
 
 	add_settings_field(
 	  'fw_si_serp_wc_buy_now_destination',
-	  __( 'Buy Now button', 'searchus' ),
+	  __( 'Buy Now Button', 'searchus' ),
 	  'fw_si_render_serp_wc_buy_now_destination',
 	  'searchus',
 	  'fw_si_serp_ecommerce'

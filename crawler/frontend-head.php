@@ -638,6 +638,10 @@ function fw_si_extract_main_content_block( string $html ): string {
     foreach ( $m[1] as $inner ) {
       $candidates[] = $inner;
     }
+  } elseif ( ! empty( $candidates ) ) {
+    // A fragment (rendered the_content) has no <body>; its <article>s are usually cards from an
+    // embedded post grid or carousel, not the page. Keep the whole fragment in the running.
+    $candidates[] = $html;
   }
   if ( empty( $candidates ) ) {
     return $html;

@@ -200,6 +200,35 @@ function fw_si_get_search_results( string $query, array $options = [] ): array {
     $keyword_query = $query;
   }
 
+  // Crawlers, monitors and scripts: no API call, so nothing is billed or recorded.
+  $fw_si_bot = function_exists( 'fw_si_is_bot_request' ) && fw_si_is_bot_request();
+  // Only stop words: the API would drop every word and still bill the search, so skip it.
+  // Live previews are exempt: their last word is a prefix ("and" may complete to "android").
+  $fw_si_stop_only = empty( $options['live_preview'] ) && function_exists( 'fw_si_is_stop_words_only_query' ) && fw_si_is_stop_words_only_query( $api_query );
+  if ( $fw_si_bot || $fw_si_stop_only ) {
+    if ( $fw_si_bot ) {
+      // A page cache must not keep this empty page and serve it to visitors.
+      if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+        // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound -- Shared constant read by page cache plugins.
+        define( 'DONOTCACHEPAGE', true );
+      }
+      if ( ! headers_sent() ) {
+        nocache_headers();
+      }
+    }
+    $empty = fw_si_empty_payload();
+    if ( $fw_si_stop_only ) {
+      $empty['_fw_stop_words_only'] = true;
+    }
+    // Attribution the service sent with its last response.
+    if ( function_exists( 'fw_si_service_attribution_ensure' ) ) {
+      $slots = fw_si_service_attribution_ensure();
+      $empty[ FW_SI_Q_ATTRIB_BELOW_RESULTS ] = $slots['below'];
+      $empty[ FW_SI_Q_ATTRIB_UNDER_SEARCH ]  = $slots['under'];
+    }
+    return $empty;
+  }
+
   $scope_embed = null;
   if ( ! empty( $options['fw_scope'] ) && is_string( $options['fw_scope'] ) && function_exists( 'fw_si_get_search_embed' ) ) {
     $scope_embed = fw_si_get_search_embed( $options['fw_scope'] );
@@ -215,6 +244,18 @@ function fw_si_get_search_results( string $query, array $options = [] ): array {
       if ( $scope_embed && function_exists( 'fw_si_search_embed_api_filters' ) ) {
         $api_options['filters'] = fw_si_search_embed_api_filters( $scope_embed );
       }
+      foreach ( [ 'live_session', 'live_preview' ] as $live_key ) {
+        if ( ! empty( $options[ $live_key ] ) ) {
+          $api_options[ $live_key ] = $options[ $live_key ];
+        }
+      }
+      // Results page reached from live search (Enter / See all): same session, so it is not counted twice.
+      if ( empty( $api_options['live_session'] ) && function_exists( 'fw_si_public_query_string' ) ) {
+        $from_live = fw_si_public_query_string( 'fw_ls', '' );
+        if ( $from_live !== '' ) {
+          $api_options['live_session'] = $from_live;
+        }
+      }
       $payload = fw_si_query_api( $api_query, $api_options );
       if ( $qt_debug ) { fw_si_plugin_diagnostic_log( '[FW_SI_QT] api_call=' . round( ( microtime( true ) - $qt_api_start ) * 1000 ) . 'ms api_query=' . substr( $api_query, 0, 60 ) ); }
 
@@ -226,9 +267,19 @@ function fw_si_get_search_results( string $query, array $options = [] ): array {
         return $empty;
       }
       if ( is_array( $payload ) && array_key_exists( 'all', $payload ) ) {
+        // All Tab Results before promotions, so pinned and injected results always stay in All.
+        if ( function_exists( 'fw_si_apply_all_tab_to_payload' ) && function_exists( 'fw_si_get_all_tab_settings' ) ) {
+          $payload = fw_si_apply_all_tab_to_payload( $payload, fw_si_get_all_tab_settings( empty( $options['live_preview'] ) ? 'serp' : 'live' ) );
+        }
         $qt_promo_start = $qt_debug ? microtime( true ) : 0;
         if ( function_exists( 'fw_si_apply_promotions_to_payload' ) ) {
-          $payload = fw_si_apply_promotions_to_payload( $payload, $keyword_query, $options );
+          // A preview may show results for a finished word ("red sh" → "red shoe"); rules follow what is shown.
+          $promo_query = $keyword_query;
+          if ( ! empty( $options['live_preview'] ) && isset( $payload['live']['completed']['query'] )
+            && is_string( $payload['live']['completed']['query'] ) && trim( $payload['live']['completed']['query'] ) !== '' ) {
+            $promo_query = $payload['live']['completed']['query'];
+          }
+          $payload = fw_si_apply_promotions_to_payload( $payload, $promo_query, $options );
         }
         if ( $qt_debug ) { fw_si_plugin_diagnostic_log( '[FW_SI_QT] promotions=' . round( ( microtime( true ) - $qt_promo_start ) * 1000 ) . 'ms' ); }
 
@@ -267,6 +318,53 @@ function fw_si_get_search_results( string $query, array $options = [] ): array {
   }
 
   return fw_si_empty_payload();
+}
+
+/**
+ * Empty All tab, but another tab has results (e.g. only images matched and images are not shown in All):
+ * "No pages found. See N images" linking to that tab. Empty string when no other tab has results.
+ *
+ * @param array  $payload        Search payload.
+ * @param array  $tab_visibility Tab id => visible.
+ * @param string $search_query   Query.
+ * @param string $form_action    Results page URL.
+ * @param string $scope_id       Search Embed scope id, if any.
+ * @return string HTML (a link) for the no-results line.
+ */
+function fw_si_serp_all_tab_fallback_html( array $payload, array $tab_visibility, string $search_query, string $form_action, string $scope_id = '' ): string {
+  foreach ( [ 'images', 'videos', 'documents', 'audio', 'products' ] as $tab ) {
+    $n = isset( $payload[ $tab ] ) && is_array( $payload[ $tab ] ) ? count( $payload[ $tab ] ) : 0;
+    if ( $n < 1 || empty( $tab_visibility[ $tab ] ) ) {
+      continue;
+    }
+    switch ( $tab ) {
+      case 'images':
+        /* translators: %d: number of image results */
+        $see = sprintf( _n( 'See %d image', 'See %d images', $n, 'searchus' ), $n );
+        break;
+      case 'videos':
+        /* translators: %d: number of video results */
+        $see = sprintf( _n( 'See %d video', 'See %d videos', $n, 'searchus' ), $n );
+        break;
+      case 'documents':
+        /* translators: %d: number of document results */
+        $see = sprintf( _n( 'See %d document', 'See %d documents', $n, 'searchus' ), $n );
+        break;
+      case 'audio':
+        /* translators: %d: number of audio results */
+        $see = sprintf( _n( 'See %d audio file', 'See %d audio files', $n, 'searchus' ), $n );
+        break;
+      default:
+        /* translators: %d: number of product results */
+        $see = sprintf( _n( 'See %d product', 'See %d products', $n, 'searchus' ), $n );
+    }
+    $args = [ 's' => $search_query, 'view' => $tab ];
+    if ( $scope_id !== '' ) {
+      $args['fw_scope'] = $scope_id;
+    }
+    return esc_html__( 'No pages found.', 'searchus' ) . ' <a href="' . esc_url( add_query_arg( $args, $form_action ) ) . '">' . esc_html( $see ) . '</a>';
+  }
+  return '';
 }
 
 function fw_si_serp_api0_link_kses(): array {

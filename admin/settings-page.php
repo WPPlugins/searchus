@@ -921,7 +921,7 @@ add_action( 'wp_ajax_fw_si_claim_edit_session', function () {
     wp_send_json_error();
   }
 
-  $force = ! empty( sanitize_text_field( wp_unslash( $_POST['force'] ?? '' ) ) );
+  $force = ! empty( sanitize_text_field( wp_unslash( $_POST['force'] ?? '' ) ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified in fw_si_require_lock_ajax_nonce().
 
   /* Use direct DB read to avoid stale object cache (Redis, etc.) or read-replica lag. */
   $existing = fw_si_get_edit_session_from_db();
@@ -1015,9 +1015,9 @@ add_action( 'wp_ajax_fw_si_toggle_lock_ajax', function () {
   }
 
   // Prefer explicit locked=0|1 (avoids flip races after idle tabs). Fall back to toggle.
-  $has_desired = array_key_exists( 'locked', $_POST );
+  $has_desired = array_key_exists( 'locked', $_POST ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified in fw_si_require_lock_ajax_nonce().
   if ( $has_desired ) {
-    $locked = (bool) (int) sanitize_text_field( wp_unslash( (string) $_POST['locked'] ) );
+    $locked = (bool) (int) sanitize_text_field( wp_unslash( (string) $_POST['locked'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified in fw_si_require_lock_ajax_nonce().
   } else {
     $locked = ! (bool) get_option( 'fw_si_settings_locked', true );
   }
@@ -1062,17 +1062,11 @@ function fw_si_get_index_ui_state( $post_id ) {
 function fw_si_render_index_engine_stats() {
   $crawl_enabled = (bool) get_option( 'fw_si_crawl_enabled', true );
   $queue = function_exists( 'fw_si_get_crawl_queue_from_db' ) ? fw_si_get_crawl_queue_from_db() : get_option( 'fw_si_crawl_queue', [] );
-  $queue_size = is_array( $queue ) ? count( $queue ) : 0;
+  $queue_size = function_exists( 'fw_si_get_crawl_queue_display_count' ) ? fw_si_get_crawl_queue_display_count( $queue ) : ( is_array( $queue ) ? count( $queue ) : 0 );
   $last_run = get_option( 'fw_si_crawl_last_run', 0 );
 
   // Status text: when disabled always show "Auto-Crawl Disabled"; when enabled show queue state
-  if ( ! $crawl_enabled ) {
-    $status_text = __( 'Auto-Crawl Disabled', 'searchus' );
-  } elseif ( $queue_size > 0 ) {
-    $status_text = __( 'Active — Processing queue', 'searchus' );
-  } else {
-    $status_text = __( 'Idle — No queued items', 'searchus' );
-  }
+  $status_text = fw_si_get_crawl_status_text( $crawl_enabled, $queue_size, fw_si_get_crawl_awaiting_only_count( $queue ) );
   ?>
   <p class="description">
     <strong><?php esc_html_e( 'Status:', 'searchus' ); ?></strong> <span class="fw-si-index-status"><?php echo esc_html( $status_text ); ?></span><br>
@@ -1336,6 +1330,18 @@ function fw_si_render_recent_index_updates( $filter = 'all', $limit = 10, $all_l
 
   <div id="<?php echo esc_attr( $container_id ); ?>">
 
+    <?php
+    $queue_rows = ( $filter !== 'reindex' && function_exists( 'fw_si_get_crawl_queue_status_rows' ) ) ? fw_si_get_crawl_queue_status_rows( 20 ) : [];
+    if ( ! empty( $queue_rows ) ) :
+    ?>
+    <h4><?php esc_html_e( 'Crawl Queue', 'searchus' ); ?></h4>
+    <ul class="fw-si-crawl-queue-status">
+      <?php foreach ( $queue_rows as $queue_pid => $queue_label ) : ?>
+        <li><?php echo esc_html( get_the_title( $queue_pid ) ?: __( '(Deleted post)', 'searchus' ) ); ?> — <em><?php echo esc_html( $queue_label ); ?></em></li>
+      <?php endforeach; ?>
+    </ul>
+    <?php endif; ?>
+
     <h4><?php esc_html_e( 'Recent Index Updates', 'searchus' ); ?> <span style="font-weight:normal;color:#666;">(<?php
       echo esc_html( sprintf(
         /* translators: %s: Refresh interval in seconds (numeric string). */
@@ -1497,7 +1503,7 @@ add_action( 'wp_ajax_fw_si_get_index_engine_state', function () {
   // Crawl state (queue from DB so we see what was written on save)
   $crawl_enabled = (bool) get_option( 'fw_si_crawl_enabled', true );
   $queue         = function_exists( 'fw_si_get_crawl_queue_from_db' ) ? fw_si_get_crawl_queue_from_db() : get_option( 'fw_si_crawl_queue', [] );
-  $queue_size    = is_array( $queue ) ? count( $queue ) : 0;
+  $queue_size    = function_exists( 'fw_si_get_crawl_queue_display_count' ) ? fw_si_get_crawl_queue_display_count( $queue ) : ( is_array( $queue ) ? count( $queue ) : 0 );
   $last_run      = (int) get_option( 'fw_si_crawl_last_run', 0 );
 
   // Reindex state
@@ -1528,6 +1534,7 @@ add_action( 'wp_ajax_fw_si_get_index_engine_state', function () {
     'crawl' => [
       'enabled'    => $crawl_enabled,
       'queue_size'=> $queue_size,
+      'awaiting_only' => fw_si_get_crawl_awaiting_only_count( $queue ),
       'last_run'  => $last_run ?: null,
     ],
     'reindex' => [
@@ -1629,7 +1636,8 @@ add_action( 'wp_ajax_fw_si_get_index_activity_state', function () {
 
   $state = [
       'running'    => (bool) get_option( 'fw_si_reindex_running', false ),
-      'queue_size'=> is_array( $queue ) ? count( $queue ) : 0,
+      'queue_size'=> function_exists( 'fw_si_get_crawl_queue_display_count' ) ? fw_si_get_crawl_queue_display_count( $queue ) : ( is_array( $queue ) ? count( $queue ) : 0 ),
+      'awaiting_only' => fw_si_get_crawl_awaiting_only_count( $queue ),
       'last_run'  => get_option( 'fw_si_crawl_last_run' ) ?: null,
     ];
 
@@ -1675,10 +1683,13 @@ add_action( 'wp_ajax_fw_si_refresh_all_logs', function () {
       fw_si_schedule_crawl_tick();
     }
   }
+  if ( function_exists( 'fw_si_schedule_crawl_confirm_check' ) ) {
+    fw_si_schedule_crawl_confirm_check();
+  }
 
   // Include engine + activity so the poll can update Status and Queued items (e.g. after editing a page)
   $queue          = function_exists( 'fw_si_get_crawl_queue_from_db' ) ? fw_si_get_crawl_queue_from_db() : get_option( 'fw_si_crawl_queue', [] );
-  $queue_size     = is_array( $queue ) ? count( $queue ) : 0;
+  $queue_size     = function_exists( 'fw_si_get_crawl_queue_display_count' ) ? fw_si_get_crawl_queue_display_count( $queue ) : ( is_array( $queue ) ? count( $queue ) : 0 );
   $crawl_enabled  = (bool) get_option( 'fw_si_crawl_enabled', false );
   $last_run       = (int) get_option( 'fw_si_crawl_last_run', 0 );
   $reindex_running = (bool) get_option( 'fw_si_reindex_running', false );
@@ -1701,6 +1712,7 @@ add_action( 'wp_ajax_fw_si_refresh_all_logs', function () {
       'crawl' => [
         'enabled'    => $crawl_enabled,
         'queue_size' => $queue_size,
+        'awaiting_only' => fw_si_get_crawl_awaiting_only_count( $queue ),
         'last_run'   => $last_run ?: null,
       ],
       'reindex' => [
@@ -1710,6 +1722,7 @@ add_action( 'wp_ajax_fw_si_refresh_all_logs', function () {
     'activity' => [
       'running'    => $reindex_running,
       'queue_size' => $queue_size,
+      'awaiting_only' => fw_si_get_crawl_awaiting_only_count( $queue ),
       'last_run'   => $last_run ?: null,
     ],
   ]);
@@ -1785,7 +1798,7 @@ add_action( 'wp_ajax_fw_si_toggle_crawl_batch', function () {
   wp_cache_delete( 'fw_si_crawl_recent', 'options' );
   $crawl_enabled   = $enabled; // Already have this from toggle
   $queue           = function_exists( 'fw_si_get_crawl_queue_from_db' ) ? fw_si_get_crawl_queue_from_db() : get_option( 'fw_si_crawl_queue', [] );
-  $queue_size      = is_array( $queue ) ? count( $queue ) : 0;
+  $queue_size      = function_exists( 'fw_si_get_crawl_queue_display_count' ) ? fw_si_get_crawl_queue_display_count( $queue ) : ( is_array( $queue ) ? count( $queue ) : 0 );
   $last_run        = (int) get_option( 'fw_si_crawl_last_run', 0 );
   $reindex_running = (bool) get_option( 'fw_si_reindex_running', false );
   $recent          = get_option( 'fw_si_crawl_recent', [] );
@@ -1816,6 +1829,7 @@ add_action( 'wp_ajax_fw_si_toggle_crawl_batch', function () {
       'crawl' => [
         'enabled'    => $crawl_enabled,
         'queue_size' => $queue_size,
+        'awaiting_only' => fw_si_get_crawl_awaiting_only_count( $queue ),
         'last_run'   => $last_run ?: null,
       ],
       'reindex' => [
@@ -1826,6 +1840,7 @@ add_action( 'wp_ajax_fw_si_toggle_crawl_batch', function () {
     'activity' => [
       'running'    => $reindex_running,
       'queue_size' => $queue_size,
+      'awaiting_only' => fw_si_get_crawl_awaiting_only_count( $queue ),
       'last_run'   => $last_run ?: null,
     ],
   ];
@@ -2212,16 +2227,7 @@ add_action( 'wp_ajax_fw_si_poll_reindex_job', function () {
   // Wall-clock timeout: must exceed starvation cap (5min) + queue wait at scale.
   $started_at = (int) get_option( 'fw_si_reindex_started_at', 0 );
   if ( $started_at > 0 && ( time() - $started_at ) > 600 ) {
-    delete_transient( 'fw_si_poll_fail_count' );
-    delete_option( 'fw_si_reindex_job_id' );
-    delete_option( 'fw_si_reindex_running' );
-    delete_option( 'fw_si_reindex_started_at' );
-    if ( function_exists( 'fw_si_fetch_index_snapshot_from_api' ) ) {
-      fw_si_fetch_index_snapshot_from_api( true );
-    }
-    if ( function_exists( 'fw_si_sync_local_index_stats_from_api' ) ) {
-      fw_si_sync_local_index_stats_from_api();
-    }
+    fw_si_reindex_clear_async_job( true );
     wp_send_json_error( array(
       'status'  => 'failed',
       'job_id'  => $job_id,
@@ -2242,16 +2248,7 @@ add_action( 'wp_ajax_fw_si_poll_reindex_job', function () {
     $fail_count++;
     set_transient( 'fw_si_poll_fail_count', $fail_count, 600 );
     if ( $fail_count >= 24 ) {
-      delete_transient( 'fw_si_poll_fail_count' );
-      delete_option( 'fw_si_reindex_job_id' );
-      delete_option( 'fw_si_reindex_running' );
-      delete_option( 'fw_si_reindex_started_at' );
-      if ( function_exists( 'fw_si_fetch_index_snapshot_from_api' ) ) {
-        fw_si_fetch_index_snapshot_from_api( true );
-      }
-      if ( function_exists( 'fw_si_sync_local_index_stats_from_api' ) ) {
-        fw_si_sync_local_index_stats_from_api();
-      }
+      fw_si_reindex_clear_async_job( true );
       wp_send_json_error( array(
         'status'  => 'failed',
         'job_id'  => $job_id,
@@ -2265,34 +2262,7 @@ add_action( 'wp_ajax_fw_si_poll_reindex_job', function () {
   $status = isset( $result['status'] ) ? (string) $result['status'] : 'unknown';
 
   if ( $status === 'completed' ) {
-    delete_option( 'fw_si_reindex_job_id' );
-    delete_option( 'fw_si_reindex_running' );
-    delete_option( 'fw_si_reindex_started_at' );
-    $job_payload = isset( $result['result'] ) && is_array( $result['result'] ) ? $result['result'] : null;
-    $snap_ok     = false;
-    if ( $job_payload !== null && function_exists( 'fw_si_apply_async_index_job_result_to_plugin' ) ) {
-      fw_si_apply_async_index_job_result_to_plugin( $job_payload );
-      $snap = isset( $job_payload['snapshot_document_id_vertical'] ) ? $job_payload['snapshot_document_id_vertical'] : null;
-      $snap_ok = is_array( $snap ) && $snap !== array();
-    }
-    if ( ! $snap_ok && function_exists( 'fw_si_fetch_index_snapshot_from_api' ) ) {
-      fw_si_fetch_index_snapshot_from_api( true );
-    }
-    if ( function_exists( 'fw_si_sync_local_index_stats_from_api' ) ) {
-      fw_si_sync_local_index_stats_from_api();
-    }
-    if ( function_exists( 'fw_si_invalidate_eligible_url_count_cache' ) ) {
-      fw_si_invalidate_eligible_url_count_cache();
-    }
-    $reindex_completed_at = time();
-    $option_key = defined( 'FW_SI_OPTION_LAST_FULL_REINDEX_AT' ) ? FW_SI_OPTION_LAST_FULL_REINDEX_AT : 'fw_si_last_full_reindex_at';
-    update_option( $option_key, $reindex_completed_at, false );
-    wp_cache_delete( $option_key, 'options' );
-    if ( function_exists( 'fw_si_trigger_post_reindex_precache' ) ) {
-      fw_si_trigger_post_reindex_precache( true );
-    } else {
-      do_action( 'fw_si_reindex_completed' );
-    }
+    fw_si_reindex_finish_async_job( $job_id, $result );
     $summary = fw_si_reindex_completion_summary();
     $summary['status'] = 'completed';
     $summary['job_id'] = $job_id;
@@ -2300,9 +2270,7 @@ add_action( 'wp_ajax_fw_si_poll_reindex_job', function () {
   }
 
   if ( $status === 'failed' ) {
-    delete_option( 'fw_si_reindex_job_id' );
-    delete_option( 'fw_si_reindex_running' );
-    delete_option( 'fw_si_reindex_started_at' );
+    fw_si_reindex_clear_async_job( false );
     $error = isset( $result['error'] ) ? (string) $result['error'] : __( 'Unknown error', 'searchus' );
     wp_send_json_error( array(
       'status'  => 'failed',
@@ -3085,7 +3053,8 @@ add_action( 'wp_ajax_fw_si_reset_all_settings', function () {
       // SERP Layout
       'serp_display_mode'      => 'list',
       'serp_excerpt_length'    => 'medium',
-      'serp_group_results'     => false,
+      'serp_all'               => fw_si_config_defaults()['serp_all'],
+      'serp_result_caps'       => fw_si_config_defaults()['serp_result_caps'],
       'serp_theme_bg_transparent' => false,
       'serp_pagination_mode'   => 'regular',
       'serp_per_page_list'     => 10,
@@ -3300,7 +3269,7 @@ function fw_si_render_unactivated_view() {
 
 		<!-- Register (in-plugin) -->
 		<div class="fw-si-unactivated-section fw-si-unactivated-register">
-			<h2 class="fw-si-unactivated-heading"><?php esc_html_e( 'Create an account', 'searchus' ); ?></h2>
+			<h2 class="fw-si-unactivated-heading"><?php esc_html_e( 'Create an Account', 'searchus' ); ?></h2>
 			<form id="fw-si-register-form" class="fw-si-unactivated-form" method="post" action="">
 				<?php wp_nonce_field( 'fw_si_register_account', 'fw_si_register_nonce' ); ?>
 				<p>
@@ -3330,7 +3299,7 @@ function fw_si_render_unactivated_view() {
 				<?php esc_html_e( 'After registering, we email a 6-digit code. Enter it below to verify, then activate with your API key.', 'searchus' ); ?>
 			</p>
 			<div class="fw-si-verify-code-panel" id="fw-si-verify-code-panel" style="display: none;">
-				<h3 class="fw-si-unactivated-heading"><?php esc_html_e( 'Enter your verification code', 'searchus' ); ?></h3>
+				<h3 class="fw-si-unactivated-heading"><?php esc_html_e( 'Enter Your Verification Code', 'searchus' ); ?></h3>
 				<p class="description" id="fw-si-verify-code-intro"></p>
 				<form id="fw-si-verify-code-form" class="fw-si-unactivated-form" method="post" action="">
 					<p>
@@ -3338,7 +3307,7 @@ function fw_si_render_unactivated_view() {
 						<input type="text" id="fw_si_verify_code" name="code" class="regular-text fw-si-verify-code-input" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="6" placeholder="000000" />
 					</p>
 					<p>
-						<button type="submit" class="button button-primary" id="fw-si-verify-code-submit"><?php esc_html_e( 'Verify code', 'searchus' ); ?></button>
+						<button type="submit" class="button button-primary" id="fw-si-verify-code-submit"><?php esc_html_e( 'Verify Code', 'searchus' ); ?></button>
 						<span class="fw-si-register-message" id="fw-si-verify-code-message" aria-live="polite"></span>
 					</p>
 				</form>
@@ -3347,7 +3316,7 @@ function fw_si_render_unactivated_view() {
 
 		<!-- Activate with license key -->
 		<div class="fw-si-unactivated-section fw-si-unactivated-activate">
-			<h2 class="fw-si-unactivated-heading"><?php esc_html_e( 'I already have an API key', 'searchus' ); ?></h2>
+			<h2 class="fw-si-unactivated-heading"><?php esc_html_e( 'I Already Have an API Key', 'searchus' ); ?></h2>
 			<form id="fw-si-activate-form" class="fw-si-unactivated-form" method="post" action="">
 				<?php wp_nonce_field( 'fw_si_activate_license', 'fw_si_activate_nonce' ); ?>
 				<p>
@@ -4094,6 +4063,7 @@ function fw_si_settings_page() {
 		  <a href="#" class="nav-tab" data-subtab="serp-reordering"><?php esc_html_e( 'Reordering', 'searchus' ); ?></a>
 		  <a href="#" class="nav-tab" data-subtab="serp-injections"><?php esc_html_e( 'Injections', 'searchus' ); ?></a>
 		  <a href="#" class="nav-tab" data-subtab="serp-search-embeds"><?php esc_html_e( 'Search Embeds', 'searchus' ); ?></a>
+		  <a href="#" class="nav-tab" data-subtab="serp-live-search"><?php esc_html_e( 'Predictive Search', 'searchus' ); ?></a>
 		</h3>
 
 		<!-- SERP LAYOUT (includes Results content at top) -->
@@ -4110,18 +4080,18 @@ function fw_si_settings_page() {
 		  <div class="fw-si-serp-layout-heading-searchus">
 		  <h3><?php esc_html_e( 'SERP Layout & Configuration', 'searchus' ); ?></h3>
 		  <p class="description">
-			<?php esc_html_e( 'Layout, pagination, excerpts, and on-page grouping below apply only when you use the SearchUs SERP template. Max results per type syncs to SearchUs and still limits how many matches are returned when you use your theme’s search template with FunnelWon search.', 'searchus' ); ?>
+			<?php esc_html_e( 'Layout, pagination and excerpts below apply only when you use the SearchUs SERP template. All Tab Results syncs to SearchUs and also decides which results your theme’s search template lists when you use it with FunnelWon search.', 'searchus' ); ?>
 		  </p>
 		  </div>
 		  <div class="fw-si-serp-layout-theme-info notice notice-warning inline">
-			<p><strong><?php esc_html_e( 'Using WordPress / your theme’s search template', 'searchus' ); ?></strong></p>
+			<p><strong><?php esc_html_e( 'Using WordPress / Your Theme’s Search Template', 'searchus' ); ?></strong></p>
 			<p><?php esc_html_e( 'Search still uses your SearchUs index, but the live results page is whatever your theme renders for search. You will not get the SearchUs SERP features below on the front end.', 'searchus' ); ?></p>
 			<ul class="fw-si-serp-layout-theme-info-list">
 			  <li><?php esc_html_e( 'Analytics does not function while the SearchUs SERP template is not selected.', 'searchus' ); ?></li>
 			  <li><?php esc_html_e( 'No SearchUs pagination or “load more” behavior — your theme controls paging (often none).', 'searchus' ); ?></li>
 			  <li><?php esc_html_e( 'No media / vertical tabs (All, Images, Videos, etc.).', 'searchus' ); ?></li>
 			  <li><?php esc_html_e( 'No list vs tile display mode, SearchUs excerpt length, or fallback excerpt text in the theme loop (unless the theme implements them).', 'searchus' ); ?></li>
-			  <li><?php esc_html_e( 'Result grouping is not functional.', 'searchus' ); ?></li>
+			  <li><?php esc_html_e( 'Your theme lists the All tab’s results, so All Tab Results below still decides which types appear, in what order, and how many of each.', 'searchus' ); ?></li>
 			  <li><?php esc_html_e( 'List/Tile Per Page will not function. Your theme/template may control this (often no).', 'searchus' ); ?></li>
 			  <li><?php esc_html_e( 'Reordering and injections do not run on your theme’s search template or on Smart 404 recovery while the SearchUS SERP template is not selected.', 'searchus' ); ?></li>
 			</ul>
@@ -4154,6 +4124,14 @@ function fw_si_settings_page() {
 		  <?php
 		  if ( function_exists( 'fw_si_render_serp_search_embeds_panel' ) ) {
 			  fw_si_render_serp_search_embeds_panel();
+		  }
+		  ?>
+		</div>
+		<!-- SERP LIVE SEARCH -->
+		<div class="fw-si-subtab-panel drawer-sub-sub-tab" data-subtab="serp-live-search" style="display:none;">
+		  <?php
+		  if ( function_exists( 'fw_si_render_serp_live_search_panel' ) ) {
+			  fw_si_render_serp_live_search_panel();
 		  }
 		  ?>
 		</div>
@@ -4253,7 +4231,7 @@ function fw_si_settings_page() {
 							</p>
 							<p style="margin:12px 0 8px;">
 							  <button type="button" class="button" id="fw-si-synonym-suggest" data-fw-si-suggest="synonyms" <?php disabled( $locked ); ?>>
-								<?php esc_html_e( 'Suggest more', 'searchus' ); ?>
+								<?php esc_html_e( 'Suggest More', 'searchus' ); ?>
 							  </button>
 							  <span class="description" id="fw-si-synonym-suggest-status" style="margin-left:8px;" aria-live="polite"></span>
 							</p>
@@ -4385,7 +4363,7 @@ function fw_si_settings_page() {
 							</p>
 							<p style="margin:12px 0 8px;">
 							  <button type="button" class="button" id="fw-si-variant-alias-suggest" data-fw-si-suggest="variant_aliases" <?php disabled( $locked ); ?>>
-								<?php esc_html_e( 'Suggest more', 'searchus' ); ?>
+								<?php esc_html_e( 'Suggest More', 'searchus' ); ?>
 							  </button>
 							  <span class="description" id="fw-si-variant-alias-suggest-status" style="margin-left:8px;" aria-live="polite"></span>
 							</p>
@@ -4715,8 +4693,8 @@ function fw_si_settings_page() {
 				  <thead>
 					<tr>
 					  <th><?php esc_html_e( 'Query', 'searchus' ); ?></th>
-					  <th><?php esc_html_e( 'Doc IDs in result', 'searchus' ); ?></th>
-					  <th><?php esc_html_e( 'Transient exists', 'searchus' ); ?></th>
+					  <th><?php esc_html_e( 'Doc IDs in Result', 'searchus' ); ?></th>
+					  <th><?php esc_html_e( 'Transient Exists', 'searchus' ); ?></th>
 					</tr>
 				  </thead>
 				  <tbody>
@@ -4819,7 +4797,7 @@ function fw_si_settings_page() {
 							<p style="margin:0 0 0.5rem;">
 								<label for="fw-si-plugin-setup-source-select" class="screen-reader-text"><?php esc_html_e( 'Source environment', 'searchus' ); ?></label>
 								<select id="fw-si-plugin-setup-source-select" style="min-width:min(100%, 28rem);max-width:100%;" <?php echo $fw_si_sync_cfg_ready ? '' : ' disabled="disabled"'; ?>>
-									<option value=""><?php esc_html_e( '— Select environment —', 'searchus' ); ?></option>
+									<option value=""><?php esc_html_e( '— Select Environment —', 'searchus' ); ?></option>
 								</select>
 							</p>
 							<p id="fw-si-plugin-setup-sources-status" class="description" style="margin:0.25rem 0 0;min-height:1.2em;" aria-live="polite"></p>
@@ -4868,7 +4846,7 @@ function fw_si_settings_page() {
 											while (sel.firstChild) { sel.removeChild(sel.firstChild); }
 											var opt0 = document.createElement('option');
 											opt0.value = '';
-											opt0.textContent = <?php echo wp_json_encode( __( '— Select environment —', 'searchus' ) ); ?>;
+											opt0.textContent = <?php echo wp_json_encode( __( '— Select Environment —', 'searchus' ) ); ?>;
 											sel.appendChild(opt0);
 											if (res.data && res.data.sources && res.data.sources.length) {
 												for (var i = 0; i < res.data.sources.length; i++) {

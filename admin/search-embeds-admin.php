@@ -105,7 +105,7 @@ function fw_si_render_serp_search_embeds_panel(): void {
 
 		<div class="fw-si-search-embeds-layout">
 			<div class="fw-si-search-embeds-list-wrap">
-				<h4><?php esc_html_e( 'Saved embeds', 'searchus' ); ?></h4>
+				<h4><?php esc_html_e( 'Saved Embeds', 'searchus' ); ?></h4>
 				<div id="fw-si-search-embeds-list" class="fw-si-search-embeds-list" aria-live="polite"></div>
 				<p id="fw-si-search-embeds-status" class="description fw-si-embed-status" style="display:none;" role="status"></p>
 				<p id="fw-si-search-embeds-empty" class="description" style="display:none;">
@@ -114,7 +114,7 @@ function fw_si_render_serp_search_embeds_panel(): void {
 			</div>
 
 			<div class="fw-si-search-embeds-builder<?php echo $can_edit ? '' : ' is-disabled'; ?>">
-				<h4 id="fw-si-embed-builder-title"><?php esc_html_e( 'Create embed', 'searchus' ); ?></h4>
+				<h4 id="fw-si-embed-builder-title"><?php esc_html_e( 'Create Embed', 'searchus' ); ?></h4>
 				<input type="hidden" id="fw-si-embed-edit-id" value="" />
 
 				<p>
@@ -128,7 +128,7 @@ function fw_si_render_serp_search_embeds_panel(): void {
 				</p>
 
 				<fieldset class="fw-si-embed-types">
-					<legend><strong><?php esc_html_e( 'Content to include', 'searchus' ); ?></strong></legend>
+					<legend><strong><?php esc_html_e( 'Content to Include', 'searchus' ); ?></strong></legend>
 					<label class="fw-si-checkbox fw-si-embed-type-row">
 						<input type="checkbox" id="fw-si-embed-all" value="1" <?php disabled( ! $can_edit ); ?> />
 						<?php esc_html_e( 'All indexed content', 'searchus' ); ?>
@@ -157,7 +157,7 @@ function fw_si_render_serp_search_embeds_panel(): void {
 				</fieldset>
 
 				<div id="fw-si-embed-media-panel" class="fw-si-embed-subpanel" style="display:none;">
-					<p><strong><?php esc_html_e( 'Media types', 'searchus' ); ?></strong></p>
+					<p><strong><?php esc_html_e( 'Media Types', 'searchus' ); ?></strong></p>
 					<p class="description"><?php esc_html_e( 'Same granularity as crawl. PDFs and Documents are separate.', 'searchus' ); ?></p>
 					<label class="fw-si-checkbox fw-si-embed-type-row">
 						<input type="checkbox" id="fw-si-embed-media-all" value="1" <?php disabled( ! $can_edit ); ?> />
@@ -176,7 +176,7 @@ function fw_si_render_serp_search_embeds_panel(): void {
 
 				<?php if ( $woo_ok ) : ?>
 				<div id="fw-si-embed-products-panel" class="fw-si-embed-subpanel" style="display:none;">
-					<p><strong><?php esc_html_e( 'Product categories', 'searchus' ); ?></strong></p>
+					<p><strong><?php esc_html_e( 'Product Categories', 'searchus' ); ?></strong></p>
 					<p class="description">
 						<?php esc_html_e( 'From your WooCommerce product categories. Choose All, or specific categories. Checking a parent also selects its children; server expand includes descendants if only a parent is saved.', 'searchus' ); ?>
 					</p>
@@ -188,7 +188,7 @@ function fw_si_render_serp_search_embeds_panel(): void {
 							<?php esc_html_e( 'All product categories', 'searchus' ); ?>
 						</label>
 						<input type="search" id="fw-si-embed-cat-filter" class="regular-text fw-si-embed-cat-filter" placeholder="<?php echo esc_attr__( 'Filter categories…', 'searchus' ); ?>" autocomplete="off" <?php disabled( ! $can_edit ); ?> />
-						<div class="fw-si-embed-cat-list" id="fw-si-embed-cat-list" role="group" aria-label="<?php echo esc_attr__( 'Product categories', 'searchus' ); ?>">
+						<div class="fw-si-embed-cat-list" id="fw-si-embed-cat-list" role="group" aria-label="<?php echo esc_attr__( 'Product Categories', 'searchus' ); ?>">
 							<?php foreach ( $product_cats as $cat ) : ?>
 								<?php
 								$depth = max( 0, (int) $cat['depth'] );
@@ -224,8 +224,17 @@ function fw_si_render_serp_search_embeds_panel(): void {
 					<input type="text" class="regular-text" id="fw-si-embed-placeholder" maxlength="120" placeholder="<?php echo esc_attr__( 'Search…', 'searchus' ); ?>" <?php disabled( ! $can_edit ); ?> />
 				</p>
 				<p>
-					<label for="fw-si-embed-button"><strong><?php esc_html_e( 'Button label', 'searchus' ); ?></strong></label><br />
+					<label for="fw-si-embed-button"><strong><?php esc_html_e( 'Button Label', 'searchus' ); ?></strong></label><br />
 					<input type="text" class="regular-text" id="fw-si-embed-button" maxlength="40" placeholder="<?php echo esc_attr__( 'Search', 'searchus' ); ?>" <?php disabled( ! $can_edit ); ?> />
+				</p>
+				<p>
+					<label for="fw-si-embed-live"><strong><?php esc_html_e( 'Predictive Search in This Box', 'searchus' ); ?></strong></label><br />
+					<select id="fw-si-embed-live" <?php disabled( ! $can_edit ); ?>>
+						<option value="off" selected><?php esc_html_e( 'Off', 'searchus' ); ?></option>
+						<option value="words"><?php esc_html_e( 'Word Suggestions Only', 'searchus' ); ?></option>
+						<option value="full"><?php esc_html_e( 'Full (Suggestions and Result Previews)', 'searchus' ); ?></option>
+					</select><br />
+					<span class="description"><?php esc_html_e( 'Only applies when Predictive Search is turned on under SERP → Predictive Search. Off keeps this box a plain search form that opens the results page. Word suggestions only never counts as a search. Full also previews top results, which counts as one search per typing session; avoid it on boxes that sit next to results that are already showing. The shortcode can override this with live="off", live="words" or live="full".', 'searchus' ); ?></span>
 				</p>
 
 				<p class="fw-si-embed-shortcode-preview">
@@ -235,8 +244,8 @@ function fw_si_render_serp_search_embeds_panel(): void {
 				</p>
 
 				<p class="fw-si-embed-actions">
-					<button type="button" class="button button-primary" id="fw-si-embed-save-btn" <?php disabled( ! $can_edit ); ?>><?php esc_html_e( 'Add to list', 'searchus' ); ?></button>
-					<button type="button" class="button" id="fw-si-embed-reset-btn" <?php disabled( ! $can_edit ); ?>><?php esc_html_e( 'Clear form', 'searchus' ); ?></button>
+					<button type="button" class="button button-primary" id="fw-si-embed-save-btn" <?php disabled( ! $can_edit ); ?>><?php esc_html_e( 'Add to List', 'searchus' ); ?></button>
+					<button type="button" class="button" id="fw-si-embed-reset-btn" <?php disabled( ! $can_edit ); ?>><?php esc_html_e( 'Clear Form', 'searchus' ); ?></button>
 				</p>
 				<p class="description"><?php esc_html_e( 'Add embeds to the list, then click “Save Changes” (floating button) to persist them. Save Changes also picks up a filled form that was not yet added to the list.', 'searchus' ); ?></p>
 			</div>
@@ -254,12 +263,12 @@ function fw_si_render_serp_search_embeds_panel(): void {
 		'i18n'        => [
 			'edit'          => __( 'Edit', 'searchus' ),
 			'delete'        => __( 'Delete', 'searchus' ),
-			'copy'          => __( 'Copy shortcode', 'searchus' ),
+			'copy'          => __( 'Copy Shortcode', 'searchus' ),
 			'copied'        => __( 'Copied', 'searchus' ),
-			'createTitle'   => __( 'Create embed', 'searchus' ),
-			'editTitle'     => __( 'Edit embed', 'searchus' ),
-			'addBtn'        => __( 'Add to list', 'searchus' ),
-			'updateBtn'     => __( 'Update embed', 'searchus' ),
+			'createTitle'   => __( 'Create Embed', 'searchus' ),
+			'editTitle'     => __( 'Edit Embed', 'searchus' ),
+			'addBtn'        => __( 'Add to List', 'searchus' ),
+			'updateBtn'     => __( 'Update Embed', 'searchus' ),
 			'needName'      => __( 'Enter a name for this embed.', 'searchus' ),
 			'needScope'     => __( 'Select All, or at least one content type.', 'searchus' ),
 			'unlockFirst'   => __( 'Unlock settings to add or edit search embeds.', 'searchus' ),
@@ -267,6 +276,9 @@ function fw_si_render_serp_search_embeds_panel(): void {
 			'updated'       => __( 'Updated in the list. Click “Save Changes” to persist permanently.', 'searchus' ),
 			'confirmDelete' => __( 'Remove this search embed?', 'searchus' ),
 			'empty'         => __( 'No embeds yet. Create one with the form.', 'searchus' ),
+			'liveOff'       => __( 'Predictive Search Off', 'searchus' ),
+			'liveWords'     => __( 'Predictive Search: Word Suggestions Only', 'searchus' ),
+			'liveFull'      => __( 'Predictive Search: Full', 'searchus' ),
 		],
 	];
 	$js_json = wp_json_encode( $js_data );

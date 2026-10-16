@@ -627,12 +627,15 @@ function fw_si_serp_resolve_product_cta( array $meta ): array {
       $label .= ' ' . $price_text;
     }
   } elseif ( $cta === 'external' ) {
-    $label = __( 'Buy product', 'searchus' );
+    $label = trim( (string) ( $meta['product_cta_label'] ?? '' ) );
+    if ( $label === '' ) {
+      $label = __( 'Buy product', 'searchus' );
+    }
     if ( $price_text !== '' ) {
       $label .= ' ' . $price_text;
     }
   } elseif ( $cta === 'out_of_stock' ) {
-    $label = __( 'Out of Stock', 'searchus' );
+    $label = __( 'Out of stock', 'searchus' );
   }
 
   return [
@@ -741,7 +744,7 @@ function fw_si_serp_render_product_actions( array $meta, array $attrs = [] ): vo
     }
     echo ' rel="noopener">' . esc_html( $cta['label'] ) . '</a>';
   } else {
-    echo '<span class="fw-si-serp-product-btn fw-si-serp-product-btn--disabled" aria-disabled="true">' . esc_html( $cta['label'] ) . '</span>';
+    echo '<span class="fw-si-serp-product-oos">' . esc_html( $cta['label'] ) . '</span>';
   }
   echo '</div>';
 }
@@ -1676,6 +1679,10 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
         }
         $fw_si_is_junk = function_exists( 'fw_si_is_junk_query' ) && fw_si_is_junk_query( $search_query );
         $fw_si_usage_counted = is_array( $payload ) && ! empty( $payload['_fw_usage_counted'] );
+        // Continued from live search: the API counted the session already, but this is still the visitor's search.
+        if ( ! $fw_si_usage_counted && ! $is_404_recovery && is_array( $payload ) && function_exists( 'fw_si_live_claim_serp_session' ) ) {
+          $fw_si_usage_counted = fw_si_live_claim_serp_session( $search_query );
+        }
         if ( ! $fw_si_payload_reused_from_loop && ! $fw_si_is_junk && $fw_si_usage_counted && function_exists( 'fw_si_analytics_record_search' ) && is_array( $payload ) ) {
           $total_returned = isset( $payload['all'] ) && is_array( $payload['all'] ) ? count( $payload['all'] ) : 0;
           if ( function_exists( 'fw_si_analytics_debug_log' ) && fw_si_analytics_debug_log() ) {
@@ -2757,6 +2764,11 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
               } else {
                 $no_results_text = __( 'Search is temporarily unavailable. Please try again later.', 'searchus' );
               }
+            } elseif ( ! $is_404_recovery && ! empty( $payload['_fw_stop_words_only'] ) ) {
+              $no_results_text = __( 'Try a more specific search. Common words like “and” or “the” are skipped.', 'searchus' );
+            } elseif ( ! $is_404_recovery && $current_view === 'all' && is_array( $payload ) && empty( $fw_facet_query_args ) && function_exists( 'fw_si_serp_all_tab_fallback_html' )
+              && ( $fw_si_all_fallback = fw_si_serp_all_tab_fallback_html( $payload, is_array( $tab_visibility ) ? $tab_visibility : [], (string) $search_query, (string) $form_action, (string) $fw_scope_id ) ) !== '' ) {
+              $no_results_text = $fw_si_all_fallback;
             } elseif ( $is_404_recovery ) {
               $no_results_text = __( 'Page not found. We couldn\'t find similar pages. Try searching above.', 'searchus' );
             } elseif ( $fw_scope_products_only ) {

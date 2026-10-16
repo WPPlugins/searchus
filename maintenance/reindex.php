@@ -249,15 +249,19 @@ function fw_si_index_single_post( $post_id, array &$index, $post = null, $synony
       fw_si_remove_post_from_index( $post_id, $index );
     }
 
+  // Products always index from their own data: the fetched page adds template text (related products,
+  // theme blocks) the content fingerprint can't see, and single updates must match a full re-index.
+  $use_local_head = $batch_mode || $vertical === 'product';
+
   // Render content once; reused for head data, zone extraction, and hero extraction.
   $rendered_content = null;
-  if ( $batch_mode && $post && $post->post_content !== '' ) {
+  if ( $use_local_head && $post && $post->post_content !== '' ) {
     // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Core WordPress filter name.
     $rendered_content = (string) apply_filters( 'the_content', $post->post_content );
   }
 
   $head = [];
-  if ( $batch_mode && function_exists( 'fw_si_build_head_data_local' ) ) {
+  if ( $use_local_head && function_exists( 'fw_si_build_head_data_local' ) ) {
     $head = fw_si_build_head_data_local( $post_id, $post, $rendered_content );
   } elseif ( function_exists( 'fw_si_get_frontend_head_data' ) ) {
     $head = fw_si_get_frontend_head_data( $post_id );
@@ -728,6 +732,10 @@ function fw_si_execute_full_reindex() {
   update_option( 'fw_si_reindex_started_at', time(), false );
 
   delete_option( 'fw_si_crawl_queue' );
+  // The full push replaces every page, so nothing sent earlier still needs confirming.
+  if ( function_exists( 'fw_si_clear_crawl_awaiting' ) ) {
+    fw_si_clear_crawl_awaiting();
+  }
 
   // No stored index; pass empty for disabled-type removal log (no prior state to diff).
   $old_index = [];
@@ -1119,3 +1127,159 @@ function fw_si_run_index_cleanup( array &$index ) {
 
   unset( $items );
 }
+/* =========================================================
+   ASYNC FULL REINDEX — FINISH WITHOUT AN OPEN ADMIN PAGE
+   The admin screen polls every 2s while open; a WP-Cron check does the
+   same every minute so cached searches are cleared and the "running"
+   state ends even when nobody keeps the settings page open.
+========================================================= */
+
+define( 'FW_SI_REINDEX_JOB_CHECK_HOOK', 'fw_si_reindex_job_check' );
+
+/**
+ * Finish a completed async full reindex: apply the job result, record the time, clear cached searches.
+ * Shared by the admin poll and the background check; runs once per job.
+ *
+ * @param string $job_id Job ID the caller polled.
+ * @param array  $result Response from fw_si_poll_job_status().
+ * @return bool False when another request already finished this job.
+ */
+function fw_si_reindex_finish_async_job( string $job_id, array $result ): bool {
+  if ( $job_id === '' || (string) get_option( 'fw_si_reindex_job_id', '' ) !== $job_id ) {
+    return false;
+  }
+  $lock = 'fw_si_reindex_finishing';
+  $held = get_option( $lock, null );
+  if ( is_array( $held ) && time() - (int) ( $held['at'] ?? 0 ) < 300 ) {
+    return false;
+  }
+  if ( $held !== null ) {
+    delete_option( $lock );
+  }
+  // add_option fails when another request inserted the lock first.
+  if ( ! add_option( $lock, [ 'job' => $job_id, 'at' => time() ], '', false ) ) {
+    return false;
+  }
+
+  // Writes happen before the running flag is cleared so Settings Lock lets them through.
+  $job_payload = isset( $result['result'] ) && is_array( $result['result'] ) ? $result['result'] : null;
+  $snap_ok     = false;
+  if ( $job_payload !== null && function_exists( 'fw_si_apply_async_index_job_result_to_plugin' ) ) {
+    fw_si_apply_async_index_job_result_to_plugin( $job_payload );
+    $snap    = isset( $job_payload['snapshot_document_id_vertical'] ) ? $job_payload['snapshot_document_id_vertical'] : null;
+    $snap_ok = is_array( $snap ) && $snap !== [];
+  }
+  if ( ! $snap_ok && function_exists( 'fw_si_fetch_index_snapshot_from_api' ) ) {
+    fw_si_fetch_index_snapshot_from_api( true );
+  }
+  if ( function_exists( 'fw_si_sync_local_index_stats_from_api' ) ) {
+    fw_si_sync_local_index_stats_from_api();
+  }
+  if ( function_exists( 'fw_si_invalidate_eligible_url_count_cache' ) ) {
+    fw_si_invalidate_eligible_url_count_cache();
+  }
+  $option_key = defined( 'FW_SI_OPTION_LAST_FULL_REINDEX_AT' ) ? FW_SI_OPTION_LAST_FULL_REINDEX_AT : 'fw_si_last_full_reindex_at';
+  update_option( $option_key, time(), false );
+  wp_cache_delete( $option_key, 'options' );
+
+  fw_si_reindex_clear_async_job( false );
+  if ( function_exists( 'fw_si_trigger_post_reindex_precache' ) ) {
+    fw_si_trigger_post_reindex_precache( true );
+  } else {
+    do_action( 'fw_si_reindex_completed' );
+  }
+  delete_option( $lock );
+  return true;
+}
+
+/**
+ * End the async reindex state (job ID, running flag, retries, background check).
+ *
+ * @param bool $refresh_stats Re-read the index snapshot and counts from the service (timeout / unreachable).
+ */
+function fw_si_reindex_clear_async_job( bool $refresh_stats ): void {
+  delete_transient( 'fw_si_poll_fail_count' );
+  delete_option( 'fw_si_reindex_job_id' );
+  delete_option( 'fw_si_reindex_running' );
+  delete_option( 'fw_si_reindex_started_at' );
+  wp_clear_scheduled_hook( FW_SI_REINDEX_JOB_CHECK_HOOK );
+  if ( $refresh_stats ) {
+    if ( function_exists( 'fw_si_fetch_index_snapshot_from_api' ) ) {
+      fw_si_fetch_index_snapshot_from_api( true );
+    }
+    if ( function_exists( 'fw_si_sync_local_index_stats_from_api' ) ) {
+      fw_si_sync_local_index_stats_from_api();
+    }
+  }
+}
+
+/**
+ * Schedule the background check while an async reindex job is pending.
+ */
+function fw_si_reindex_schedule_job_check(): void {
+  if ( (string) get_option( 'fw_si_reindex_job_id', '' ) === '' ) {
+    return;
+  }
+  if ( ! wp_next_scheduled( FW_SI_REINDEX_JOB_CHECK_HOOK ) ) {
+    wp_schedule_single_event( time() + MINUTE_IN_SECONDS, FW_SI_REINDEX_JOB_CHECK_HOOK );
+  }
+}
+
+/**
+ * Background check: same outcomes as the admin poll, without an open settings page.
+ */
+function fw_si_reindex_run_job_check(): void {
+  $job_id = (string) get_option( 'fw_si_reindex_job_id', '' );
+  if ( $job_id === '' || ! function_exists( 'fw_si_poll_job_status' ) ) {
+    return;
+  }
+  $started_at = (int) get_option( 'fw_si_reindex_started_at', 0 );
+  $timed_out  = $started_at > 0 && ( time() - $started_at ) > 600;
+
+  $result = fw_si_poll_job_status( $job_id );
+  if ( $result === null ) {
+    $fail_count = (int) get_transient( 'fw_si_poll_fail_count' ) + 1;
+    set_transient( 'fw_si_poll_fail_count', $fail_count, 600 );
+    if ( $timed_out || $fail_count >= 24 ) {
+      fw_si_reindex_clear_async_job( true );
+      fw_si_plugin_diagnostic_log( '[FW_SI] Reindex background check: service unreachable, async state cleared job_id=' . $job_id );
+      return;
+    }
+    fw_si_reindex_schedule_job_check();
+    return;
+  }
+  delete_transient( 'fw_si_poll_fail_count' );
+
+  $status = isset( $result['status'] ) ? (string) $result['status'] : 'unknown';
+  if ( $status === 'completed' ) {
+    if ( fw_si_reindex_finish_async_job( $job_id, $result ) ) {
+      fw_si_plugin_diagnostic_log( '[FW_SI] Reindex background check: job completed, finished without admin page job_id=' . $job_id );
+    }
+    return;
+  }
+  if ( $status === 'failed' ) {
+    fw_si_reindex_clear_async_job( false );
+    fw_si_plugin_diagnostic_log( '[FW_SI] Reindex background check: job failed on service job_id=' . $job_id );
+    return;
+  }
+  if ( $timed_out ) {
+    fw_si_reindex_clear_async_job( true );
+    fw_si_plugin_diagnostic_log( '[FW_SI] Reindex background check: timed out, async state cleared job_id=' . $job_id );
+    return;
+  }
+  fw_si_reindex_schedule_job_check();
+}
+
+add_action( FW_SI_REINDEX_JOB_CHECK_HOOK, 'fw_si_reindex_run_job_check' );
+add_action( 'add_option_fw_si_reindex_job_id', 'fw_si_reindex_schedule_job_check' );
+add_action( 'update_option_fw_si_reindex_job_id', 'fw_si_reindex_schedule_job_check' );
+// Jobs started before this check existed, or whose event was lost: the crawl tick and admin screens re-arm it.
+add_action( 'fw_si_crawl_tick', 'fw_si_reindex_schedule_job_check' );
+add_action( 'admin_init', 'fw_si_reindex_schedule_job_check' );
+
+register_deactivation_hook(
+  FW_SI_PLUGIN_DIR . '/fw-search-indexer.php',
+  function () {
+    wp_clear_scheduled_hook( FW_SI_REINDEX_JOB_CHECK_HOOK );
+  }
+);

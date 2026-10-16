@@ -4,7 +4,7 @@
  *
  * Plugin Name: SearchUs – Site Search for WordPress and WooCommerce
  * Description: Intelligent indexing, intent scoring, and SERP control for WordPress.
- * Version: 2.0.21
+ * Version: 3.0.0
  * Author: FunnelWon
  * Author URI: https://searchus.io
  * License: GPL v2 or later
@@ -53,11 +53,11 @@ register_activation_hook( __FILE__, function () {
     fw_si_run_obsolete_option_cleanup();
     // Clear any existing edit sessions on activation to prevent TTL mismatches
     delete_option( 'fw_si_edit_session' );
-    // Main SERP analytics: opt-in off — seed row if absent (runs after full plugin parse; schema is loaded).
-    if ( function_exists( 'fw_si_seed_analytics_enabled_default_off' ) ) {
-      fw_si_seed_analytics_enabled_default_off();
+    // Main SERP analytics: on by default — seed row if absent (runs after full plugin parse; schema is loaded).
+    if ( function_exists( 'fw_si_seed_analytics_enabled_default' ) ) {
+      fw_si_seed_analytics_enabled_default();
     } elseif ( get_option( 'fw_si_analytics_enabled', null ) === null ) {
-      add_option( 'fw_si_analytics_enabled', '0', '', false );
+      add_option( 'fw_si_analytics_enabled', '1', '', false );
       wp_cache_delete( 'fw_si_analytics_enabled', 'options' );
     }
     // Flag so next request redirects to our settings page instead of Plugins list
@@ -128,7 +128,7 @@ add_action( 'init', function () {
    CONSTANTS
 ========================================================= */
 
-define( 'FW_SI_VERSION', '2.0.21' );
+define( 'FW_SI_VERSION', '3.0.0' );
 define( 'FW_SI_PATCH', 13 );
 define( 'FW_SI_PLUGIN_DIR', __DIR__ );
 /** Send cap + this many extra candidates to API; server keeps first cap with tokens (matches FunnelWon API FW_SI_INDEX_OVERSEND default 1000). */
@@ -169,7 +169,7 @@ define( 'FW_SI_OPTION_STOP_WORDS',             'fw_si_stop_words_raw' );
 define( 'FW_SI_DEFAULT_EXCLUDE_URLS',          '/' );
 define( 'FW_SI_DEFAULT_EXCLUDE_CLASSES',       "footer\nheader\nnav\nsite-header\nsite-footer\nnavigation" );
 define( 'FW_SI_DEFAULT_EXCLUDE_IDS',           "footer\nheader\nnav\nsite-header\nsite-footer\nnavigation" );
-define( 'FW_SI_DEFAULT_STOP_WORDS',            "the\nand\nwith\nfor\nthat\nthis\nfrom\ninto\nyour\nare\nwas\nwere\nhas\nhave\nhad\nnot\nbut\nyou\nthey\ntheir\nits\nour\nall\ncan\nwill\nimg" );
+define( 'FW_SI_DEFAULT_STOP_WORDS',            "the\nand\nwith\nfor\nthat\nthis\nfrom\ninto\nyour\nare\nwas\nwere\nhas\nhave\nhad\nnot\nbut\nyou\nthey\ntheir\nits\nour\nall\ncan\nwill\nimg\nthese\nthose\nthem\nthen\nthan\nthere\nhere\nwhat\nwhich\nwho\nwhom\nwhen\nwhere\nwhy\nhow\nbeen\nbeing\nwould\ncould\nshould\nalso\njust\nvery\na\nan\nof\nto\nin\non\nat\nis\nit\nbe\nby\nor\nas\nif\nso\ndo\nam\nmy\nme\nwe\nhe\ni" );
 define( 'FW_SI_OPTION_FIRST_ACTIVATED_AT',     'fw_si_first_activated_at' );
 define( 'FW_SI_OPTION_LAST_FULL_REINDEX_AT',   'fw_si_last_full_reindex_at' );
 /** Per-WP-install random token; prefixed to X-Site-ID on ambiguous dev hosts (.local, private IP, etc.). */
@@ -192,6 +192,7 @@ require_once FW_SI_PLUGIN_DIR . '/core/api-config-sync.php';
 require_once FW_SI_PLUGIN_DIR . '/core/search-locale.php';
 require_once FW_SI_PLUGIN_DIR . '/core/query-cache.php';
 require_once FW_SI_PLUGIN_DIR . '/core/query-guard.php';
+require_once FW_SI_PLUGIN_DIR . '/core/service-attribution.php';
 require_once FW_SI_PLUGIN_DIR . '/core/license.php';
 require_once FW_SI_PLUGIN_DIR . '/core/activation-verify.php';
 require_once FW_SI_PLUGIN_DIR . '/core/hmac-auth.php';
@@ -302,7 +303,31 @@ add_filter( 'pre_update_option', function ( $value, $option ) {
   }
 
   // ALWAYS allow reindex state, install binding token, and edit sessions (authoritative system state)
-  $fw_si_lock_bypass = [ 'fw_si_reindex_running', 'fw_si_reindex_started_at', 'fw_si_edit_session' ];
+  $fw_si_lock_bypass = [ 'fw_si_reindex_running', 'fw_si_reindex_started_at', 'fw_si_edit_session', 'fw_si_live_vocab', 'fw_si_live_vocab_version', 'fw_si_live_past_rows', 'fw_si_live_past_built', 'fw_si_service_attribution' ];
+  // Auto-crawl bookkeeping (queue, index records, crawl log, cached-search invalidation). Not merchant settings.
+  array_push(
+    $fw_si_lock_bypass,
+    'fw_si_crawl_queue',
+    'fw_si_crawl_queue_size',
+    'fw_si_crawl_running',
+    'fw_si_crawl_last_started',
+    'fw_si_crawl_last_finished',
+    'fw_si_crawl_last_run',
+    'fw_si_crawl_last_post',
+    'fw_si_crawl_recent',
+    'fw_si_crawl_last_ui_refresh',
+    'fw_si_crawl_commit_now',
+    'fw_si_crawl_awaiting',
+    'fw_si_index_meta',
+    'fw_si_sitemap_last_seeded_at',
+    'fw_si_hero_image_map',
+    'fw_si_api_indexed_url_count',
+    'fw_si_last_api_index_doc_map',
+    'fw_si_last_delta_index_diagnostics',
+    'fw_si_query_cache_map',
+    'fw_si_query_cache_key_to_docs',
+    'fw_si_query_cache_refresh'
+  );
   if ( defined( 'FW_SI_OPTION_API_SITE_BINDING' ) ) {
     $fw_si_lock_bypass[] = FW_SI_OPTION_API_SITE_BINDING;
   }
@@ -359,7 +384,7 @@ add_action( 'admin_enqueue_scripts', function ( $hook ) {
 	wp_enqueue_script(
       'fw-si-admin-js',
       plugin_dir_url( __FILE__ ) . 'admin/js/fw-si-admin.js',
-      [ 'jquery', 'heartbeat', 'wp-date' ],
+      [ 'jquery', 'jquery-ui-sortable', 'heartbeat', 'wp-date' ],
       $js_ver,
       true
     );
@@ -412,6 +437,8 @@ add_action( 'admin_enqueue_scripts', function ( $hook ) {
       'i18nStatusUnknown'            => __( 'Unknown', 'searchus' ),
       'i18nStatusAutoCrawlDisabled'  => __( 'Auto-Crawl Disabled', 'searchus' ),
       'i18nStatusActiveProcessing'   => __( 'Active — Processing queue', 'searchus' ),
+      /* translators: %d: Number of pages sent to the service and waiting for it to confirm they are indexed. */
+      'i18nStatusWaitingConfirm'     => __( 'Waiting for confirmation (%d)', 'searchus' ),
       'i18nStatusIdleNoQueued'       => __( 'Idle — No queued items', 'searchus' ),
       'i18nReindexingBtn'            => __( 'Reindexing…', 'searchus' ),
       'i18nLockedTooltip'            => __( 'Settings are Locked - Click Unlock Settings to make edits', 'searchus' ),
@@ -512,6 +539,10 @@ add_action( 'admin_enqueue_scripts', function ( $hook ) {
         delete_transient( 'fw_si_precache_pending' );
       }
     }
+    $localize['allTab'] = [
+      /* translators: 1: result type (e.g. Pages), 2: new position, 3: number of rows. Read out after reordering the All tab. */
+      'moved' => __( '%1$s: position %2$d of %3$d', 'searchus' ),
+    ];
     wp_localize_script( 'fw-si-admin-js', 'fwSiData', $localize );
 
 });
@@ -653,11 +684,13 @@ if ( get_option( 'fw_si_crawl_enabled', null ) === null ) {
   add_option( 'fw_si_crawl_enabled', true, '', false );
 }
 
-// Main SERP analytics: opt-in default off (explicit 0 in DB; strict opt-in in analytics-schema.php).
-if ( function_exists( 'fw_si_seed_analytics_enabled_default_off' ) ) {
-	fw_si_seed_analytics_enabled_default_off();
+// Main SERP analytics: on by default (explicit 1 in DB), plus the one-time switch for installs that shipped with it off.
+if ( function_exists( 'fw_si_seed_analytics_enabled_default' ) ) {
+	fw_si_seed_analytics_enabled_default();
 }
-
+if ( function_exists( 'fw_si_analytics_default_on_migrate' ) ) {
+	fw_si_analytics_default_on_migrate();
+}
 // Excluded URLs: default "/" (homepage). New installs + one-time backfill for legacy empty string in DB.
 if ( defined( 'FW_SI_OPTION_EXCLUDE_URLS' ) && get_option( 'fw_si_exclude_urls_home_default_v1', '' ) !== '1' ) {
   $fw_si_excl_key = FW_SI_OPTION_EXCLUDE_URLS;
@@ -827,6 +860,7 @@ require_once FW_SI_PLUGIN_DIR . '/intent/synonyms.php';
 
 require_once FW_SI_PLUGIN_DIR . '/crawler/auto-crawl.php';
 require_once FW_SI_PLUGIN_DIR . '/crawler/auto-crawl-processor.php';
+require_once FW_SI_PLUGIN_DIR . '/crawler/crawl-confirm.php';
 
 /* =========================================================
    SERP ENGINE (QUERY → GROUP → STRUCTURE)
@@ -835,7 +869,6 @@ require_once FW_SI_PLUGIN_DIR . '/crawler/auto-crawl-processor.php';
 require_once FW_SI_PLUGIN_DIR . '/serp/view-context.php';
 require_once FW_SI_PLUGIN_DIR . '/serp/media-types.php';
 require_once FW_SI_PLUGIN_DIR . '/serp/serp-verticals.php';
-require_once FW_SI_PLUGIN_DIR . '/serp/result-grouping.php';
 require_once FW_SI_PLUGIN_DIR . '/serp/query-engine.php';
 require_once FW_SI_PLUGIN_DIR . '/serp/spell-suggestion.php';
 require_once FW_SI_PLUGIN_DIR . '/serp/search-results.php';
@@ -850,12 +883,17 @@ require_once FW_SI_PLUGIN_DIR . '/serp/search-integration.php';
 require_once FW_SI_PLUGIN_DIR . '/serp/smart-404.php';
 require_once FW_SI_PLUGIN_DIR . '/admin/result-control-admin.php';
 require_once FW_SI_PLUGIN_DIR . '/admin/search-embeds-admin.php';
+require_once FW_SI_PLUGIN_DIR . '/admin/live-search-admin.php';
 
 /* =========================================================
    API INDEX PUSH (always load so reindex/crawl can push to the search service)
 ========================================================= */
 require_once FW_SI_PLUGIN_DIR . '/core/api-client.php';
 require_once FW_SI_PLUGIN_DIR . '/core/precache.php';
+require_once FW_SI_PLUGIN_DIR . '/core/live-offensive-words.php';
+require_once FW_SI_PLUGIN_DIR . '/core/live-search.php';
+// Popular searches: on by default, plus the one-time switch for installs that saved it off.
+fw_si_live_popular_default_on_migrate();
 
 /* =========================================================
    DEBUG (ADMIN ONLY)

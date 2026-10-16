@@ -937,6 +937,15 @@ function fwSiApplyIndexActivityState(state) {
     
 }
 
+// Nothing left to send, but pages still wait for the service to confirm them.
+function fwSiWaitingConfirmText(awaitingOnly, queueSize) {
+  var waiting = Number(awaitingOnly || 0);
+  if (waiting > 0 && waiting >= Number(queueSize || 0) && fwSiData.i18nStatusWaitingConfirm) {
+    return fwSiData.i18nStatusWaitingConfirm.replace('%d', String(waiting));
+  }
+  return '';
+}
+
 //
 function fwSiResolveUnifiedStatus(engineState, activityState) {
   if (!engineState || !engineState.crawl) {
@@ -949,6 +958,11 @@ function fwSiResolveUnifiedStatus(engineState, activityState) {
 
   if (!enabled) {
     return fwSiData.i18nStatusAutoCrawlDisabled;
+  }
+
+  var waitingText = fwSiWaitingConfirmText(engineState.crawl.awaiting_only, queueSize);
+  if (waitingText) {
+    return waitingText;
   }
 
   if (enabled && queueSize > 0) {
@@ -988,9 +1002,12 @@ function fwSiRenderIndexEngine(engineState, activityState) {
   var running   = !!(activityState && activityState.running);
 
   var statusText = '';
+  var waitingText = fwSiWaitingConfirmText(activityState && activityState.awaiting_only, queueSize);
 
   if (!enabled) {
     statusText = fwSiData.i18nStatusAutoCrawlDisabled;
+  } else if (waitingText) {
+    statusText = waitingText;
   } else if (enabled && running && queueSize > 0) {
     statusText = fwSiData.i18nStatusActiveProcessing;
   } else if (enabled && queueSize === 0) {
@@ -4233,7 +4250,7 @@ document.addEventListener('DOMContentLoaded', function () {
 (function () {
   function fwSiSerpLayoutFieldIsQueryCaps(el) {
     var n = el.name || '';
-    return n.indexOf('fw_si_config[serp_result_caps]') === 0;
+    return n.indexOf('fw_si_config[serp_result_caps]') === 0 || n.indexOf('fw_si_config[serp_all]') === 0;
   }
 
   function fwSiSyncSerpLayoutRowsAttr() {
@@ -4892,6 +4909,8 @@ document.addEventListener('DOMContentLoaded', function () {
         fwSiAnalyticsCtrPercent(topS404AggR, topS404AggS)
       ]);
     } else if (tableKey === 'top_searches') {
+      var showCarts = panelEl.getAttribute('data-woo') === '1';
+      var sumRowK = 0;
       sumRowS = 0;
       sumRowC = 0;
       sumRowZ = 0;
@@ -4900,15 +4919,23 @@ document.addEventListener('DOMContentLoaded', function () {
         sumRowS += row.searches || 0;
         sumRowC += row.clicks || 0;
         sumRowZ += row.zeros || 0;
+        sumRowK += row.carts || 0;
         var tr = document.createElement('tr');
-        tr.innerHTML = '<td>' + fwSiEscCell(row.query) + '</td><td>' + (row.searches || 0) + '</td><td>' + (row.clicks || 0) + '</td><td>' + (row.zeros || 0) + '</td>';
+        var cartCell = showCarts ? '<td>' + (row.carts || 0) + ' (' + fwSiAnalyticsCtrPercent(row.carts || 0, row.searches || 0) + ')</td>' : '';
+        tr.innerHTML = '<td>' + fwSiEscCell(row.query) + '</td><td>' + (row.searches || 0) + '</td><td>' + (row.clicks || 0) + '</td><td>' + (row.zeros || 0) + '</td>' + cartCell;
         tbody.appendChild(tr);
       }
-      fwSiAnalyticsAppendTotalsRow(tbody, 1, totalsWord, [
-        agg && typeof agg.searches === 'number' ? agg.searches : sumRowS,
+      var topAggS = agg && typeof agg.searches === 'number' ? agg.searches : sumRowS;
+      var topTotals = [
+        topAggS,
         agg && typeof agg.clicks === 'number' ? agg.clicks : sumRowC,
         agg && typeof agg.zeros === 'number' ? agg.zeros : sumRowZ
-      ]);
+      ];
+      if (showCarts) {
+        var topAggK = agg && typeof agg.carts === 'number' ? agg.carts : sumRowK;
+        topTotals.push(topAggK + ' (' + fwSiAnalyticsCtrPercent(topAggK, topAggS) + ')');
+      }
+      fwSiAnalyticsAppendTotalsRow(tbody, 1, totalsWord, topTotals);
     } else if (tableKey === 'recovered_result_queries') {
       sumRecW = 0;
       sumRowS = 0;
@@ -4985,6 +5012,36 @@ document.addEventListener('DOMContentLoaded', function () {
     fwSiAnalyticsRenderTableMeta(panelEl, tableKey, sliceInfo);
   }
 
+  function fwSiAnalyticsRenderSummary(panelEl, d) {
+    var box = panelEl.querySelector('.fw-si-analytics-summary');
+    if (!box) return;
+    if (!d) {
+      box.style.display = 'none';
+      return;
+    }
+    var agg = d.aggregate_totals || {};
+    var live = d.live_summary && typeof d.live_summary === 'object' && !Array.isArray(d.live_summary) ? d.live_summary : null;
+    var searches = parseInt(agg.searches, 10) || 0;
+    var carts = parseInt(agg.carts, 10) || 0;
+    var sessions = live ? (parseInt(live.sessions, 10) || 0) : 0;
+    var values = {
+      searches: String(searches),
+      live_sessions: live ? String(sessions) : null,
+      dropdown_rate: live ? fwSiAnalyticsCtrPercent(parseInt(live.dropdown_clicks, 10) || 0, sessions) : null,
+      to_results: live ? (parseInt(live.to_results_page, 10) || 0) + ' (' + fwSiAnalyticsCtrPercent(parseInt(live.to_results_page, 10) || 0, sessions) + ')' : null,
+      carts: carts + ' (' + fwSiAnalyticsCtrPercent(carts, searches) + ')'
+    };
+    var cards = box.querySelectorAll('.fw-si-analytics-summary__card');
+    for (var ci = 0; ci < cards.length; ci++) {
+      var key = cards[ci].getAttribute('data-summary');
+      var val = Object.prototype.hasOwnProperty.call(values, key) ? values[key] : null;
+      cards[ci].style.display = val === null ? 'none' : '';
+      var valEl = cards[ci].querySelector('.fw-si-analytics-summary__value');
+      if (valEl && val !== null) valEl.textContent = val;
+    }
+    box.style.display = 'flex';
+  }
+
   function fwSiAnalyticsRenderAllDataTables(panelEl) {
     var cache = panelEl.fwSiAnalyticsCache;
     if (!cache) return;
@@ -5048,7 +5105,7 @@ document.addEventListener('DOMContentLoaded', function () {
       for (mr = 0; mr < mainRanges.length; mr++) {
         mainRanges[mr].disabled = mainOff;
       }
-      var mainInc = panelEl.querySelector('input.fw-si-analytics-include-smart404[type="checkbox"]');
+      var mainInc = panelEl.querySelector('select.fw-si-analytics-sources');
       if (mainInc) {
         mainInc.disabled = mainOff;
       }
@@ -5085,12 +5142,11 @@ document.addEventListener('DOMContentLoaded', function () {
       panelEl.removeAttribute('data-fw-hourly-json');
       fwSiAnalyticsSetHourTabVisible(panelEl, range, false);
     }
-    var includeSmart404 = true;
-    var includeCb = panelEl.querySelector('.fw-si-analytics-include-smart404');
-    if (includeCb) includeSmart404 = includeCb.checked;
+    var sourcesSel = panelEl.querySelector('select.fw-si-analytics-sources');
+    var sourcesVal = sourcesSel ? sourcesSel.value : 'search_live';
     var smart404Only = panelEl.getAttribute('data-smart404-only') === '1';
     var url = ajaxurl + '?action=fw_si_analytics_fetch&nonce=' + encodeURIComponent(nonce) + '&range=' + encodeURIComponent(range);
-    if (!smart404Only) url += '&include_smart404=' + (includeSmart404 ? '1' : '0');
+    if (!smart404Only) url += '&sources=' + encodeURIComponent(sourcesVal);
     if (smart404Only) url += '&source=smart404';
     var loading = panelEl.querySelector('.fw-si-analytics-loading');
     var content = panelEl.querySelector('.fw-si-analytics-content');
@@ -5112,6 +5168,7 @@ document.addEventListener('DOMContentLoaded', function () {
         delete panelEl.fwSiAnalyticsCache;
         panelEl.fwSiAnalyticsPager = {};
         fwSiAnalyticsSetHourTabVisible(panelEl, range, false);
+        fwSiAnalyticsRenderSummary(panelEl, null);
         return;
       }
       var d = data.data;
@@ -5156,6 +5213,7 @@ document.addEventListener('DOMContentLoaded', function () {
         totalsWord: totalsWord,
         smart404Only: smart404Only
       };
+      fwSiAnalyticsRenderSummary(panelEl, smart404Only ? null : d);
       fwSiAnalyticsRenderAllDataTables(panelEl);
     };
     xhr.send();
@@ -5224,9 +5282,9 @@ document.addEventListener('DOMContentLoaded', function () {
           fwSiAnalyticsLoad(panel);
         });
       }
-      var includeCb = panel.querySelector('.fw-si-analytics-include-smart404');
-      if (includeCb) {
-        includeCb.addEventListener('change', function () {
+      var sourcesSel = panel.querySelector('select.fw-si-analytics-sources');
+      if (sourcesSel) {
+        sourcesSel.addEventListener('change', function () {
           if (panel.getAttribute('data-analytics-disabled') === '1') return;
           fwSiAnalyticsLoad(panel);
         });
@@ -6714,7 +6772,8 @@ document.addEventListener('DOMContentLoaded', function () {
           '</div>' +
           '<div class="fw-si-search-embed-row__actions"></div>';
         row.querySelector('.fw-si-search-embed-row__name').textContent = e.label || e.id;
-        row.querySelector('.fw-si-search-embed-row__scope').textContent = scopeSummary(e);
+        row.querySelector('.fw-si-search-embed-row__scope').textContent =
+          scopeSummary(e) + ' · ' + (e.live === 'off' ? i18n.liveOff || 'Predictive Search Off' : e.live === 'words' ? i18n.liveWords || 'Predictive Search: Word Suggestions Only' : i18n.liveFull || 'Predictive Search: Full');
         row.querySelector('.fw-si-search-embed-row__sc').textContent = shortcodeFor(e.id);
         var actions = row.querySelector('.fw-si-search-embed-row__actions');
         var copyBtn = document.createElement('button');
@@ -7039,6 +7098,7 @@ document.addEventListener('DOMContentLoaded', function () {
         product_cat_ids: includeProducts ? getCheckedCats() : [],
         placeholder: (qs('fw-si-embed-placeholder') && qs('fw-si-embed-placeholder').value.trim()) || '',
         button_label: (qs('fw-si-embed-button') && qs('fw-si-embed-button').value.trim()) || '',
+        live: qs('fw-si-embed-live') ? qs('fw-si-embed-live').value || 'off' : 'off',
       };
     }
     function loadIntoForm(e, isEdit) {
@@ -7064,6 +7124,10 @@ document.addEventListener('DOMContentLoaded', function () {
       }
       if (qs('fw-si-embed-button')) {
         qs('fw-si-embed-button').value = e.button_label || '';
+      }
+      if (qs('fw-si-embed-live')) {
+        // Embeds saved before levels existed have no value (or "on"): they keep full.
+        qs('fw-si-embed-live').value = e.live === 'off' || e.live === 'words' ? e.live : 'full';
       }
       if (qs('fw-si-embed-all')) {
         qs('fw-si-embed-all').checked = !!e.include_all;
@@ -7107,6 +7171,7 @@ document.addEventListener('DOMContentLoaded', function () {
           product_cat_ids: [],
           placeholder: '',
           button_label: '',
+          live: 'off',
         },
         false
       );
@@ -7434,5 +7499,226 @@ function fwSiOpenCrawlInclusion() {
     }
 
     fwSiOpenCrawlInclusion();
+  });
+})();
+
+// All Tab Results panel (SERP > Layout and the Predictive Search override): mode, reorder, lock.
+(function () {
+  var i18n = (window.fwSiData && fwSiData.allTab) ? fwSiData.allTab : {};
+
+  function panelLocked(panel) {
+    // Settings Lock (and read-only edit sessions) disable the move buttons; drag follows them.
+    var btn = panel.querySelector('.fw-si-all-tab__move');
+    return !!(btn && btn.disabled);
+  }
+
+  function announce(panel, row) {
+    var status = panel.querySelector('.fw-si-all-tab__status');
+    if (!status || !row) {
+      return;
+    }
+    var rows = panel.querySelectorAll('.fw-si-all-tab__row');
+    var pos = 0;
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i] === row) {
+        pos = i + 1;
+      }
+    }
+    var msg = i18n.moved || '%1$s: position %2$d of %3$d';
+    status.textContent = msg
+      .replace('%1$s', row.getAttribute('data-label') || '')
+      .replace('%2$d', String(pos))
+      .replace('%3$d', String(rows.length));
+  }
+
+  function initPanel(panel) {
+    if (panel.getAttribute('data-fw-si-all-tab-ready') === '1') {
+      return;
+    }
+    panel.setAttribute('data-fw-si-all-tab-ready', '1');
+    var tbody = panel.querySelector('.fw-si-all-tab__rows');
+
+    panel.addEventListener('change', function (event) {
+      var t = event.target;
+      if (t && t.type === 'radio' && /\[mode\]$/.test(t.name || '') && t.checked) {
+        panel.setAttribute('data-mode', t.value === 'group' ? 'group' : 'score');
+      }
+    });
+
+    panel.addEventListener('click', function (event) {
+      var btn = event.target && event.target.closest ? event.target.closest('.fw-si-all-tab__move') : null;
+      if (!btn || btn.disabled) {
+        return;
+      }
+      event.preventDefault();
+      var row = btn.closest('.fw-si-all-tab__row');
+      if (!row) {
+        return;
+      }
+      if (btn.getAttribute('data-dir') === 'up') {
+        var prev = row.previousElementSibling;
+        if (prev) {
+          row.parentNode.insertBefore(row, prev);
+        }
+      } else {
+        var next = row.nextElementSibling;
+        if (next) {
+          row.parentNode.insertBefore(next, row);
+        }
+      }
+      btn.focus();
+      announce(panel, row);
+    });
+
+    if (tbody && window.jQuery && jQuery.fn && jQuery.fn.sortable) {
+      var $tbody = jQuery(tbody);
+      $tbody.sortable({
+        items: '> tr',
+        handle: '.fw-si-all-tab__handle',
+        axis: 'y',
+        containment: 'parent',
+        tolerance: 'pointer',
+        helper: function (e, tr) {
+          var $orig = tr.children();
+          var $helper = tr.clone();
+          $helper.children().each(function (index) {
+            jQuery(this).width($orig.eq(index).width());
+          });
+          return $helper;
+        },
+        update: function (e, ui) {
+          announce(panel, ui.item && ui.item[0]);
+        }
+      });
+      // Re-check the lock right before every drag (it can change without a page load).
+      tbody.addEventListener('mousedown', function () {
+        $tbody.sortable('option', 'disabled', panelLocked(panel));
+      }, true);
+      tbody.addEventListener('touchstart', function () {
+        $tbody.sortable('option', 'disabled', panelLocked(panel));
+      }, true);
+    }
+  }
+
+  function initAll() {
+    var panels = document.querySelectorAll('[data-fw-si-all-tab="1"]');
+    for (var i = 0; i < panels.length; i++) {
+      initPanel(panels[i]);
+    }
+  }
+
+  // Predictive Search: "Same as results page" hides the dropdown's own panel.
+  document.addEventListener('change', function (event) {
+    var box = event.target;
+    if (!box || box.id !== 'fw-si-live-all-same') {
+      return;
+    }
+    var own = document.getElementById('fw-si-live-all-panel');
+    if (own) {
+      own.hidden = !!box.checked;
+    }
+  });
+
+  // By-score help links to Ranking > Multipliers.
+  document.addEventListener('click', function (event) {
+    var link = event.target && event.target.closest ? event.target.closest('.fw-si-open-ranking-multipliers') : null;
+    if (!link) {
+      return;
+    }
+    event.preventDefault();
+    var drawer = document.getElementById('lock-drawer');
+    var rankTab = drawer ? drawer.querySelector('#lock-drawer-tabs a[data-subtab="ranking-settings"]') : null;
+    if (rankTab) {
+      rankTab.click();
+    }
+    var multTab = document.querySelector('.fw-si-subtab-panel[data-subtab="ranking-settings"] a[data-subtab="ranking-multipliers"]');
+    if (multTab) {
+      multTab.click();
+    }
+    var target = document.querySelector('.fw-si-subtab-panel[data-subtab="ranking-multipliers"]');
+    if (target && target.scrollIntoView) {
+      target.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    }
+  });
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initAll);
+  } else {
+    initAll();
+  }
+})();
+
+// SERP > Live Search: settings below the master checkbox only apply while it is on.
+(function () {
+  document.addEventListener('change', function (event) {
+    var box = event.target;
+    if (!box || box.id !== 'fw-si-live-enabled') return;
+    var panel = document.getElementById('fw-si-live-search-panel');
+    if (!panel) return;
+    var rows = panel.querySelectorAll('.fw-si-live-dependent');
+    for (var i = 0; i < rows.length; i++) {
+      rows[i].style.display = box.checked ? '' : 'none';
+    }
+  });
+
+  // Currently suggested: the x adds that search to Blocked words; it stops showing once settings are saved.
+  document.addEventListener('click', function (event) {
+    var btn = event.target && event.target.closest ? event.target.closest('.fw-si-live-past-block') : null;
+    if (!btn || btn.disabled) return;
+    event.preventDefault();
+    var area = document.getElementById('fw-si-live-blocked');
+    var q = btn.getAttribute('data-q') || '';
+    if (!area || !q) return;
+    var lines = area.value.split(/\r?\n/);
+    var has = false;
+    for (var i = 0; i < lines.length; i++) {
+      if (lines[i].replace(/^\s+|\s+$/g, '').toLowerCase() === q.toLowerCase()) {
+        has = true;
+        break;
+      }
+    }
+    if (!has) {
+      area.value = area.value.replace(/\s+$/, '') + (area.value.replace(/\s+$/, '') ? '\n' : '') + q;
+      area.dispatchEvent(new Event('input', { bubbles: true }));
+      area.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    var chip = btn.closest('.fw-si-live-past-chip');
+    if (chip) chip.className += ' is-blocked';
+    btn.disabled = true;
+    var note = document.getElementById('fw-si-live-past-save-note');
+    if (note) note.hidden = false;
+  });
+
+  // Built-in offensive words: x allows a word (kept as an exception, so list updates still apply); the arrow blocks it again.
+  document.addEventListener('click', function (event) {
+    var btn = event.target && event.target.closest ? event.target.closest('.fw-si-live-builtin-toggle') : null;
+    if (!btn || btn.disabled) return;
+    event.preventDefault();
+    var field = document.getElementById('fw-si-live-allowed');
+    var word = btn.getAttribute('data-word') || '';
+    if (!field || !word) return;
+    var list = field.value ? field.value.split('\n') : [];
+    var idx = list.indexOf(word);
+    var chip = btn.closest('.fw-si-live-builtin-chip');
+    if (idx === -1) {
+      list.push(word);
+      if (chip) chip.className += ' is-blocked';
+      btn.innerHTML = '&#8634;';
+      btn.setAttribute('aria-label', btn.getAttribute('data-restore-label') || '');
+    } else {
+      list.splice(idx, 1);
+      if (chip) chip.className = chip.className.replace(/\s*is-blocked/g, '');
+      btn.innerHTML = '&times;';
+      btn.setAttribute('aria-label', btn.getAttribute('data-remove-label') || '');
+    }
+    field.value = list.join('\n');
+    field.dispatchEvent(new Event('change', { bubbles: true }));
+    var chips = document.querySelectorAll('.fw-si-live-builtin-chip.is-blocked');
+    var info = document.getElementById('fw-si-live-builtin-removed');
+    if (info) {
+      info.hidden = chips.length === 0;
+      var count = info.querySelector('.fw-si-live-builtin-count');
+      if (count) count.textContent = String(chips.length);
+    }
   });
 })();

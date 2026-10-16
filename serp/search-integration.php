@@ -391,6 +391,14 @@ add_filter( 'the_posts', function ( array $posts, WP_Query $query ): array {
   }
 
   $apply_rc = function_exists( 'fw_si_use_funnelwon_serp_template' ) && fw_si_use_funnelwon_serp_template();
+  // fw_si_redirect_search_to_page() sends this request to the Search page, which runs (and bills) the search.
+  // Searching here as well would bill the visitor twice for one search.
+  if ( $apply_rc && ! fw_si_is_request_on_search_page_path()
+    && ! wp_doing_ajax() && ! ( defined( 'REST_REQUEST' ) && REST_REQUEST )
+    && ! ( function_exists( 'is_customize_preview' ) && is_customize_preview() )
+    && function_exists( 'fw_si_get_search_page_id' ) && fw_si_get_search_page_id() > 0 ) {
+    return $posts;
+  }
   $payload  = fw_si_get_search_results(
     $search_query,
     [
@@ -406,6 +414,10 @@ add_filter( 'the_posts', function ( array $posts, WP_Query $query ): array {
 
   $is_junk = function_exists( 'fw_si_is_junk_query' ) && fw_si_is_junk_query( $search_query );
   $usage_counted = is_array( $payload ) && ! empty( $payload['_fw_usage_counted'] );
+  // Continued from live search: the API counted the session already, but this is still the visitor's search.
+  if ( ! $usage_counted && is_array( $payload ) && function_exists( 'fw_si_live_claim_serp_session' ) ) {
+    $usage_counted = fw_si_live_claim_serp_session( $search_query );
+  }
   if ( ! $is_junk && $usage_counted && function_exists( 'fw_si_analytics_record_search' ) ) {
     $total_returned = is_array( $payload['all'] ?? null ) ? count( $payload['all'] ) : 0;
     if ( function_exists( 'fw_si_analytics_debug_log' ) && fw_si_analytics_debug_log() ) {

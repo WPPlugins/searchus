@@ -48,6 +48,7 @@ function fw_si_remote_setup_forbidden_map() {
 		'fw_si_caption_tracks_map'         => true,
 		'fw_si_hero_image_map'             => true,
 		'fw_si_crawl_queue'                => true,
+		'fw_si_crawl_awaiting'             => true,
 		'fw_si_crawl_recent'               => true,
 		'fw_si_crawl_last_run'             => true,
 		'fw_si_index_meta'                 => true,

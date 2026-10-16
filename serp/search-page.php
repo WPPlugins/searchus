@@ -244,6 +244,10 @@ function fw_si_redirect_search_to_page(): void {
 	}
 	$redirect       = $request_scheme . '://' . $request_host . $search_page_path;
 	$redirect       = add_query_arg( array( 's' => $s, 'view' => $view ), $redirect );
+	$live_session   = function_exists( 'fw_si_public_query_string' ) ? fw_si_public_query_string( 'fw_ls', '' ) : '';
+	if ( preg_match( '/^[A-Za-z0-9_-]{8,64}$/', $live_session ) ) {
+		$redirect = add_query_arg( 'fw_ls', $live_session, $redirect );
+	}
 
 	wp_safe_redirect( $redirect, 302 );
 	exit;

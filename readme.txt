@@ -3,22 +3,25 @@ Contributors: funnelwon
 Tags: site search, wordpress search, woocommerce search, internal search, product search
 Requires at least: 5.9
 Tested up to: 7.1
-Stable tag: 2.0.21
+Stable tag: 3.0.0
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 Author: FunnelWon
 Author URI: https://searchus.io
 
-Site search for WordPress and WooCommerce — ranked results, product filters, Buy Now from search, and Smart 404 recovery.
+Site search for WordPress and WooCommerce — live AJAX predictive search, ranked results, product filters, Buy Now and Smart 404 recovery.
 
 == Description ==
 
 Replace WordPress’s default search with a powerful site search plugin for WordPress and WooCommerce. SearchUs helps visitors quickly find pages, posts, WooCommerce products, images, videos, PDFs, documents, audio, and other media with fast, relevance-ranked results.
 
-SearchUs delivers a better search experience with customizable results, search intent, synonyms, Smart 404 recovery, and flexible search pages. WooCommerce shoppers can filter products, select variations, and buy from search results—helping them find what they need faster with fewer clicks.
+SearchUs delivers a better search experience with Predictive Search as visitors type, customizable results, search intent, synonyms, Smart 404 recovery, and flexible search pages. WooCommerce shoppers can filter products, select variations, and buy from search results—helping them find what they need faster with fewer clicks.
 
 **Key Features**
+
+**Predictive Search (live AJAX search as you type)**
+Results and word suggestions load live in a dropdown as visitors type, without reloading the page—in your theme’s header search, search icons, Search Embeds, and on the results page. Results are grouped into All, Images, and Shopping tabs; products show their image, price, and an Add to Cart or Buy Now button so shoppers can buy without leaving the page. Word suggestions come from your own index and can include popular searches from other visitors, with your own blocked words and a built-in offensive-word filter. A whole typing session counts as one search, suggesting words never counts, and pressing Enter or “See all results” continues to the full results page without counting twice. Works with the keyboard and screen readers, and is off until you turn it on under SERP → Predictive Search.
 
 **Better WordPress Search**
 Replace WordPress’s built-in search with fast, relevance-ranked site search across pages, posts, WooCommerce products, images, videos, PDFs, documents, audio, and other indexed content. Show results on a dedicated search page with tabs such as All, Products, Images, Videos, Documents, and Audio; choose list or grid layouts while keeping your site’s header and footer.
@@ -30,7 +33,7 @@ Turn product search into a shopping experience. Index your catalog, let customer
 Place search boxes anywhere with a shortcode and choose exactly what visitors can search—products, pages, posts, images, videos, documents, audio, selected categories, or your entire site. Ideal for shop pages, landing pages, and page builders.
 
 **Search Analytics & Content Gaps**
-See what visitors are searching for—including queries that return zero results—so you can improve your site instead of guessing. Spot missing products or pages to create, decide which synonym maps to add, and focus ranking and content work where shoppers actually look. Analytics stay on your WordPress site when enabled.
+See what visitors are searching for—including queries that return zero results—so you can improve your site instead of guessing. Spot missing products or pages to create, decide which synonym maps to add, and focus ranking and content work where shoppers actually look. Analytics are on by default, stay on your WordPress site and can be turned off any time.
 
 **Search Intent & Synonyms**
 Understand what visitors mean—not just what they type. Built-in intent and synonym matching help connect searches like “lead gen” with content about “lead generation.”
@@ -64,7 +67,7 @@ Choose which post types, products, and media types to index. Configure layouts, 
 
 Requires PHP 7.4 or later.
 
-After license activation, SearchUs securely communicates with the FunnelWon service for indexing, search queries, licensing, and plan usage. Free plans include “Search powered by FunnelWon” attribution where applicable. Paid plans can remove attribution based on license level. SearchUs does not include third-party advertising or behavioral tracking.
+After license activation, SearchUs securely communicates with the FunnelWon service for indexing, search queries, licensing, and plan usage. Free plans include a “Site Search by SearchUs.io” attribution link where applicable. Paid plans can remove attribution based on license level. SearchUs does not include third-party advertising or behavioral tracking.
 
 == External services ==
 
@@ -75,19 +78,20 @@ This plugin connects to **FunnelWon SearchUs** (hosted API and account dashboard
 * **License activation / validation** – When you enter or refresh an API key (and on periodic checks the plugin performs).
 * **Indexing** – When you run a full reindex, delta/index push, or auto-crawl sends content to build or update the remote index.
 * **Visitor search** – After activation, each real visitor search counts toward the monthly search allowance (unless blocked locally as junk; see below). The service ranks a search when this site does not already have that result saved. A repeat search can be answered from the saved result on the site and still counts.
+* **Predictive Search (if turned on)** – While a visitor types, the text typed so far is sent after a short pause to show preview results, with a random typing-session ID so the whole session counts as one search. The ID lives only in the open page (no cookie) and is not linked to the visitor. Word suggestions come from a word list the site downloads from the service after each index update; suggesting words sends nothing.
 * **Usage and configuration** – When the admin loads usage, reindex eligibility, or optional cloud settings backup/sync features you use.
 
 **What is sent (summary)**
 
 * Site URL, API key, plugin version, site identifier, and technical headers needed for authentication and plan routing.
 * Content and metadata you enable for indexing (titles, body areas, headings, product fields, media alt text, filenames, etc.).
-* Visitor **search query text** for live search (not used for third-party advertising).
+* Visitor **search query text**, including text typed into Predictive Search (not used for third-party advertising).
 * Aggregated usage for quotas (e.g. query counts, indexed URL counts, reindex allowance).
 
 **What stays on your server**
 
-* Optional **SearchUs analytics** (if enabled) is stored in your WordPress database only.
-* **Query guard** (`core/query-guard.php`) evaluates queries locally and **does not** send obvious bot/scanner probes to the API or third parties.
+* **SearchUs analytics** (on by default, can be turned off) is stored in your WordPress database only.
+* **Query guard** (`core/query-guard.php`) evaluates queries locally and **does not** send obvious bot/scanner probes to the API or third parties. Searches from crawlers, monitors and scripts (recognised by their user agent) are not sent or counted either.
 * A **search result cache** (transients) may store a recent result on the site for speed. A later search for the same text can use that saved result. It still counts as a visitor search. The cache is not shared with advertisers.
 
 **Legal**
@@ -112,7 +116,7 @@ If you contact support, we may ask you to share **diagnostic details** so we can
 * **Site identity and licensing:** your site URL (and any staging/dev URLs your license allows), **API key** if you enter one, **plugin version**, and related technical fields so we can validate the license, apply plan limits, and route API requests.
 * **Indexing:** text and metadata from the content types you enable (e.g. titles, excerpts, body areas, headings, product fields, image alt text, file names)—only what is needed to build and update the search index.
 * **Search:** each **visitor search** counts toward the plan’s monthly search allowance once license activation is complete. The service ranks the search when the site does not already have that result saved. A repeat can be answered from the saved result on the site and still counts. Until an API key is stored after activation, front-end `?s=` search uses WordPress’s built-in search and is not sent to SearchUs. Queries are not used for third-party advertising.
-* **Optional in-plugin analytics (if you turn it on):** aggregated search and click metrics stored **on your WordPress site** in its database, as described in settings. A **first-party cookie** may be used for deduplication. This analytics data is **not** sent to FunnelWon for advertising; it stays on your server unless a future feature clearly says otherwise.
+* **In-plugin analytics (on by default, can be turned off in the Analytics tab):** aggregated search and click counts stored **on your WordPress site** in its database. No cookies are used and nothing personal is stored. This data is **not** sent to FunnelWon; it stays on your server and is used for the Analytics tab and popular search suggestions (both can be turned off).
 
 **What we do not do**
 
@@ -159,6 +163,7 @@ The plugin bundles **Driver.js** (https://github.com/kamranahmedse/driver.js) un
 9. Results page, Videos tab: video results from indexed video content.
 10. Results, video pop-up: in-place playback for a video result.
 11. Results page, shopping tab: product-focused results when products are indexed (e.g. WooCommerce), respecting your ranking settings.
+12. Predictive Search: word suggestions and live result previews (All, Images, Shopping tabs) in a dropdown as visitors type, with Add to Cart on products.
 
 == Frequently Asked Questions ==
 
@@ -232,6 +237,35 @@ In most cases, yes. **After license activation**, the plugin adds a dedicated se
 When reporting issues, include WordPress version, PHP version, active theme, and (if asked) a paste of **Tools → Site Health → Info**—see the Privacy section.
 
 == Changelog ==
+
+= 3.0.0 =
+* New: Predictive Search. Suggestions and result previews appear while visitors type in your header and navigation search (including search icons and mobile menus) by default. Other search boxes on the page and each Search Embed can be set to Off, Word suggestions only, or Full, and the results-page box has its own setting. Turn it on under SERP → Predictive Search.
+* Word suggestions come from your own index, finish partly typed words, and never count as searches. Optional popular searches suggest what other visitors searched for.
+* Result previews show All, Images, and Shopping tabs. Products show image, price, and an Add to Cart or Buy Now button with its own destination setting. Shopping previews put products that match the color and size you typed ahead of partial matches.
+* “See all results” stays visible while the preview list scrolls, with a fade when more results are below.
+* A typing session counts as one search. Continuing to the results page with Enter or “See all results” is not counted again.
+* Choose how many results and how many word suggestions appear, and what the results-page search box shows.
+* Blocked words and a built-in offensive-word filter keep unwanted suggestions out of the dropdown. Search results are never filtered.
+* Analytics shows Predictive Search sessions, dropdown click rate, and how many sessions went on to the results page.
+* Works with the keyboard and screen readers; buttons are sized for phones.
+* Searches from crawlers, monitors and scripts are no longer sent to the service or counted, and searches made only of very common words (such as “and” or “the”) are not counted.
+* Free plans can now tune ranking: page, post, product and media multipliers, the homepage boost, and intent settings all apply on every plan.
+* On free plans that are over the monthly search allowance, the Predictive Search credit appears above the search box instead of at the bottom of the dropdown.
+* External and affiliate products show their own buy button, using the button text you set.
+* Unpublishing, making private, trashing, or deleting an item removes it from search right away, including searches visitors already made.
+* Republishing an unpublished item puts it back in search immediately, even when the content did not change.
+* Background indexing finishes while Settings Lock is on.
+* Pages stay in the crawl queue, marked “Sent – waiting for confirmation”, until the service confirms they are indexed.
+* New or republished pages show up in searches that were already cached.
+* Reordering and injection rules apply when the search contains every word of the rule (synonyms count). When several rules match, the one matching the most words wins.
+* A full reindex keeps running in the background after you leave the settings page, then refreshes cached searches.
+* New: All Tab Results under SERP → Layout. Choose which types appear in the All tab (pages, posts, products, images, PDFs, documents, videos, audio) and the most of each type it shows.
+* The All tab can mix results by relevance (Display by score) or show one block per type in an order you drag or set with the arrow buttons (Display by group).
+* Media files are no longer mixed into the All tab by default; they stay in their own Images, Videos, Documents and Audio tabs, which always show every match.
+* When nothing ticked matches but another tab has results, the All tab links to them (for example “No pages found. See 12 images”) instead of showing an empty page.
+* All Tab Results also apply to Smart 404 suggestions and to your theme’s search page. Your previous Max Results Per Type values carry over.
+* Predictive Search can use the results page’s All tab settings (“Same as results page”, on by default) or its own types, order and maximums.
+* Removed the Result Grouping checkbox; Display by group replaces it.
 
 = 2.0.21 =
 * Improved Setup Walkthrough
@@ -330,6 +364,9 @@ When reporting issues, include WordPress version, PHP version, active theme, and
 * WordPress.org compliance: all plugin settings available on every plan; plan limits (indexed URLs, monthly queries, reindex allowance, attribution) enforced by the SearchUs API only. Readme and External services documentation updated accordingly.
 
 == Upgrade Notice ==
+
+= 3.0.0 =
+Adds Predictive Search: live AJAX search that shows suggestions and results in a dropdown as visitors type, without reloading the page. Off until you turn it on under SERP → Predictive Search. No reindex required.
 
 = 2.0.12 =
 After creating an account in the plugin, enter the 6-digit email code on that screen to verify. No reindex required.

@@ -68,6 +68,56 @@ if ( ! defined( 'FW_SI_OPTION_QUERY_CACHE_KEY_TO_DOCS' ) ) {
 	define( 'FW_SI_OPTION_QUERY_CACHE_KEY_TO_DOCS', 'fw_si_query_cache_key_to_docs' );
 }
 
+/** Option: cache_key => time cleared, for cached searches cleared after an index change. */
+if ( ! defined( 'FW_SI_OPTION_QUERY_CACHE_REFRESH' ) ) {
+	define( 'FW_SI_OPTION_QUERY_CACHE_REFRESH', 'fw_si_query_cache_refresh' );
+}
+
+/**
+ * Remember cached searches cleared after an index change. The next run of each tells the API it
+ * replaces a cached result, so it is counted like a cached repeat and does not wake the database.
+ *
+ * @param array $cache_keys Transient keys that were cleared.
+ */
+function fw_si_query_cache_mark_refresh( array $cache_keys ) {
+	if ( empty( $cache_keys ) ) {
+		return;
+	}
+	$marks = get_option( FW_SI_OPTION_QUERY_CACHE_REFRESH, [] );
+	$marks = is_array( $marks ) ? $marks : [];
+	$now   = time();
+	foreach ( $cache_keys as $key ) {
+		$marks[ (string) $key ] = $now;
+	}
+	foreach ( $marks as $key => $at ) {
+		if ( (int) $at < $now - DAY_IN_SECONDS ) {
+			unset( $marks[ $key ] );
+		}
+	}
+	if ( count( $marks ) > 500 ) {
+		arsort( $marks );
+		$marks = array_slice( $marks, 0, 500, true );
+	}
+	update_option( FW_SI_OPTION_QUERY_CACHE_REFRESH, $marks, false );
+}
+
+/**
+ * True (once) when this search was cleared after an index change and is being run again.
+ *
+ * @param string $cache_key Transient key.
+ * @return bool
+ */
+function fw_si_query_cache_take_refresh( $cache_key ) {
+	$marks = get_option( FW_SI_OPTION_QUERY_CACHE_REFRESH, [] );
+	if ( ! is_array( $marks ) || ! isset( $marks[ (string) $cache_key ] ) ) {
+		return false;
+	}
+	$fresh = (int) $marks[ (string) $cache_key ] >= time() - DAY_IN_SECONDS;
+	unset( $marks[ (string) $cache_key ] );
+	update_option( FW_SI_OPTION_QUERY_CACHE_REFRESH, $marks, false );
+	return $fresh;
+}
+
 /**
  * Extract document IDs from API payload for selective invalidation.
  * Prefer titles/urls (keyed by doc ID). Fallback: keys of 'all' when they look like doc IDs (not 0-indexed).
@@ -160,7 +210,7 @@ function fw_si_query_cache_invalidate_for_doc_ids( array $doc_ids ) {
 	if ( ! is_array( $key_to_docs ) ) {
 		$key_to_docs = [];
 	}
-	$changed = false;
+	$cleared = [];
 	foreach ( $key_to_docs as $cache_key => $cached_doc_ids ) {
 		if ( ! is_array( $cached_doc_ids ) ) {
 			continue;
@@ -180,13 +230,14 @@ function fw_si_query_cache_invalidate_for_doc_ids( array $doc_ids ) {
 			unset( $map[ $cache_key ] );
 		}
 		unset( $key_to_docs[ $cache_key ] );
-		$changed = true;
+		$cleared[] = $cache_key;
 	}
-	if ( $changed ) {
+	if ( $cleared ) {
 		if ( is_array( $map ) ) {
 			update_option( FW_SI_OPTION_QUERY_CACHE_MAP, $map, false );
 		}
 		update_option( FW_SI_OPTION_QUERY_CACHE_KEY_TO_DOCS, $key_to_docs, false );
+		fw_si_query_cache_mark_refresh( $cleared );
 	}
 }
 
@@ -208,7 +259,7 @@ function fw_si_get_query_cache_key( $query ) {
 	$search_loc = function_exists( 'fw_si_get_effective_search_content_locale' )
 		? fw_si_get_effective_search_content_locale()
 		: 'en';
-	return 'fw_si_query_' . md5( $site_id . "\0" . $query . "\0" . $tier . "\0" . $search_loc );
+	return 'fw_si_query_' . md5( $site_id . "\0" . $query . "\0" . $tier . "\0" . $search_loc . "\0" );
 }
 
 /**
@@ -330,14 +381,167 @@ function fw_si_query_cache_tokens_for_query( $query, $index = null ) {
 }
 
 /**
- * Get tokens associated with a post. Index is on API; no token_map in plugin. Returns empty.
+ * Words a page was sent with (title, zones, excerpt, keywords, meta such as SKU, URL path), folded like search.
  *
- * @param int $post_id Post ID (content). Also checks media:attachment:$post_id.
- * @return array List of token strings (empty).
+ * @param array $items From fw_si_index_to_api_items().
+ * @return array List of token strings.
+ */
+function fw_si_query_cache_tokens_for_items( array $items ) {
+	if ( ! function_exists( 'fw_si_tokenize' ) ) {
+		return [];
+	}
+	$texts = [];
+	$add = function ( $value ) use ( &$add, &$texts ) {
+		if ( is_array( $value ) ) {
+			foreach ( $value as $v ) {
+				$add( $v );
+			}
+		} elseif ( is_string( $value ) && $value !== '' ) {
+			$texts[] = $value;
+		}
+	};
+	foreach ( $items as $item ) {
+		if ( ! is_array( $item ) ) {
+			continue;
+		}
+		$add( $item['title'] ?? '' );
+		$add( $item['excerpt'] ?? '' );
+		$add( $item['raw_zones'] ?? [] );
+		if ( isset( $item['keywords'] ) && is_array( $item['keywords'] ) ) {
+			foreach ( $item['keywords'] as $k => $v ) {
+				$add( is_string( $k ) ? $k : $v );
+			}
+		}
+		foreach ( (array) ( $item['meta'] ?? [] ) as $k => $v ) {
+			// Image and icon URLs only add upload-path words that every page shares.
+			if ( preg_match( '/image|favicon|poster|thumb|icon/i', (string) $k ) ) {
+				continue;
+			}
+			if ( is_string( $v ) && preg_match( '#^https?://#i', $v ) ) {
+				$v = (string) wp_parse_url( $v, PHP_URL_PATH );
+			}
+			$add( $v );
+		}
+	}
+	if ( empty( $texts ) ) {
+		return [];
+	}
+	return array_values( array_unique( array_map( 'strval', fw_si_tokenize( implode( ' ', $texts ) ) ) ) );
+}
+
+function fw_si_query_cache_page_tokens_key( $post_id ) {
+	return 'fw_si_crawl_tokens_' . (int) $post_id;
+}
+
+/**
+ * Keep a sent page's words until the API confirms it (the confirm step has no items to rebuild from).
+ */
+function fw_si_query_cache_remember_page_tokens( $post_id, array $tokens ) {
+	if ( (int) $post_id <= 0 || empty( $tokens ) ) {
+		return;
+	}
+	set_transient( fw_si_query_cache_page_tokens_key( $post_id ), array_values( $tokens ), 30 * DAY_IN_SECONDS );
+}
+
+/**
+ * Words of a sent page: those kept at send time, else title, excerpt, slug, content and SKU from the post.
+ *
+ * @param int $post_id Post ID.
+ * @return array List of token strings.
  */
 function fw_si_query_cache_tokens_for_post( $post_id ) {
-	// Intentionally unused: index is on API; no token_map in plugin.
-	return [];
+	$post_id = (int) $post_id;
+	$stored = get_transient( fw_si_query_cache_page_tokens_key( $post_id ) );
+	if ( is_array( $stored ) && ! empty( $stored ) ) {
+		return $stored;
+	}
+	$post = get_post( $post_id );
+	if ( ! $post ) {
+		return [];
+	}
+	return fw_si_query_cache_tokens_for_items( [ [
+		'title'     => (string) $post->post_title,
+		'excerpt'   => (string) $post->post_excerpt,
+		'raw_zones' => [ str_replace( '-', ' ', (string) $post->post_name ), wp_strip_all_tags( strip_shortcodes( (string) $post->post_content ) ) ],
+		'meta'      => [ 'sku' => (string) get_post_meta( $post_id, '_sku', true ) ],
+	] ] );
+}
+
+/**
+ * Clear cached searches a new, returning or changed page can now appear in.
+ * A search matches when any of its words (stop words skipped, synonyms expanded) is one of the page's words.
+ * Searches cached while the page was missing have no doc ID to find them by.
+ * Runs from cron/admin only. Above the cap every cached search is cleared instead.
+ *
+ * @param array $page_tokens From fw_si_query_cache_tokens_for_items() or fw_si_query_cache_tokens_for_post().
+ * @return int Cached searches cleared.
+ */
+function fw_si_query_cache_invalidate_for_page_tokens( array $page_tokens ) {
+	if ( empty( $page_tokens ) || ! function_exists( 'fw_si_tokenize' ) ) {
+		return 0;
+	}
+	$map = get_option( FW_SI_OPTION_QUERY_CACHE_MAP, [] );
+	if ( ! is_array( $map ) || empty( $map ) ) {
+		return 0;
+	}
+	$max = (int) apply_filters( 'fw_si_query_cache_page_match_max', 2000 );
+	if ( $max > 0 && count( $map ) > $max && function_exists( 'fw_si_clear_api_query_cache' ) ) {
+		if ( function_exists( 'fw_si_plugin_diagnostic_log' ) ) {
+			fw_si_plugin_diagnostic_log( '[FW_SI] Query cache: ' . count( $map ) . ' cached searches is over ' . $max . ', cleared all after a page was indexed.' );
+		}
+		fw_si_clear_api_query_cache();
+		return count( $map );
+	}
+	$page_set  = array_flip( array_map( 'strval', $page_tokens ) );
+	$stop      = function_exists( 'fw_si_live_stop_words' ) ? array_flip( fw_si_live_stop_words() ) : [];
+	$expansion = function_exists( 'fw_si_build_synonym_expansion_map' ) ? fw_si_build_synonym_expansion_map() : [];
+	$key_to_docs = get_option( FW_SI_OPTION_QUERY_CACHE_KEY_TO_DOCS, [] );
+	if ( ! is_array( $key_to_docs ) ) {
+		$key_to_docs = [];
+	}
+	$cleared = 0;
+	$cleared_keys = [];
+	foreach ( $map as $cache_key => $query ) {
+		$match = false;
+		foreach ( fw_si_tokenize( (string) $query ) as $t ) {
+			$t = (string) $t;
+			if ( isset( $stop[ $t ] ) ) {
+				continue;
+			}
+			$forms = isset( $expansion[ $t ] ) && is_array( $expansion[ $t ] ) ? $expansion[ $t ] : [];
+			$forms[] = $t;
+			foreach ( $forms as $f ) {
+				if ( isset( $page_set[ (string) $f ] ) ) {
+					$match = true;
+					break 2;
+				}
+			}
+		}
+		if ( ! $match ) {
+			continue;
+		}
+		delete_transient( $cache_key );
+		unset( $map[ $cache_key ], $key_to_docs[ $cache_key ] );
+		$cleared++;
+		$cleared_keys[] = $cache_key;
+	}
+	if ( $cleared > 0 ) {
+		update_option( FW_SI_OPTION_QUERY_CACHE_MAP, $map, false );
+		update_option( FW_SI_OPTION_QUERY_CACHE_KEY_TO_DOCS, $key_to_docs, false );
+		fw_si_query_cache_mark_refresh( $cleared_keys );
+	}
+	return $cleared;
+}
+
+/**
+ * The API confirmed a sent page: clear the cached searches it matches, then drop its kept words.
+ *
+ * @return int Cached searches cleared.
+ */
+function fw_si_query_cache_invalidate_for_post( $post_id ) {
+	$cleared = fw_si_query_cache_invalidate_for_page_tokens( fw_si_query_cache_tokens_for_post( $post_id ) );
+	delete_transient( fw_si_query_cache_page_tokens_key( $post_id ) );
+	return $cleared;
 }
 
 /**

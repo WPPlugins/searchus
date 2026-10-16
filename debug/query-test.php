@@ -94,9 +94,9 @@ add_action( 'init', function () {
     $payload = fw_si_get_search_results( '*', $payload_options );
   }
 
-  $grouped = function_exists( 'fw_si_config' ) && fw_si_config( 'serp_group_results', false );
+  $all_tab = function_exists( 'fw_si_get_all_tab_settings' ) ? fw_si_get_all_tab_settings( 'serp' ) : [ 'mode' => 'score', 'types' => [] ];
   echo esc_html( 'Query: ' . $query . "\n" );
-  echo "SERP GROUPING: " . ( $grouped ? "Grouped" : "Flat" ) . " (config: serp_group_results = " . ( $grouped ? "true" : "false" ) . ")\n";
+  echo esc_html( 'ALL TAB: ' . ( $all_tab['mode'] === 'group' ? 'By group' : 'By score' ) . ' (types: ' . implode( ', ', $all_tab['types'] ) . ")\n" );
   echo "---------------------------------\n\n";
   echo "API OUTPUT (SERP payload — POST /v1/query + plugin enrichments — what the SERP uses):\n\n";
   echo wp_json_encode( $payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE ) . "\n";

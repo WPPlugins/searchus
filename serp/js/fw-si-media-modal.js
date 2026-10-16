@@ -515,6 +515,26 @@
         closeModal();
       }
     });
+
+    openRequestedMedia();
+  }
+
+  /**
+   * ?fw_media=<attachment id> (sent by live search): open that result's viewer as if it was clicked.
+   * The parameter is then dropped from the address so a refresh doesn't reopen it.
+   */
+  function openRequestedMedia() {
+    var match = /[?&]fw_media=(\d+)/.exec(window.location.search);
+    if (!match) return;
+    if (window.history && window.history.replaceState) {
+      var cleaned = window.location.search.replace(/([?&])fw_media=\d+&?/, '$1').replace(/[?&]$/, '');
+      window.history.replaceState(null, '', window.location.pathname + cleaned + window.location.hash);
+    }
+    var article = document.getElementById('post-' + match[1]);
+    var opener = article ? article.querySelector('.fw-si-media-open') : null;
+    if (opener) {
+      opener.click();
+    }
   }
 
   if (document.readyState === 'loading') {

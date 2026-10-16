@@ -212,7 +212,9 @@ function fw_si_get_crawl_enqueue_decision( $post_id, $post = null, int $sitemap_
 
   $post_meta = is_array( $index_meta_cache[ $post_id ] ?? null ) ? $index_meta_cache[ $post_id ] : [];
   // Re-published after removal: always queue (fingerprint check is for "already in index, unchanged" only).
-  if ( ( $post_meta['last_action'] ?? '' ) === 'removed' ) {
+  // A removal still waiting for confirmation counts too: the old fingerprint is only cleared once it is confirmed.
+  if ( ( $post_meta['last_action'] ?? '' ) === 'removed'
+    || ( function_exists( 'fw_si_crawl_is_awaiting_same' ) && fw_si_crawl_is_awaiting_same( $post_id, '', 'remove' ) ) ) {
     $decision_cache[ $cache_key ] = [ 'should_queue' => true, 'fingerprint' => '', 'reason' => 're_published_after_removal' ];
     return $decision_cache[ $cache_key ];
   }
@@ -662,8 +664,9 @@ function fw_si_run_next_crawl_item( $is_manual = false ) {
  * @param bool $skip_content_gate If true, skip fingerprint/unchanged gate.
  * @param bool $prepend           If true, add to front of queue (for removals so they run next).
  * @param bool $commit_now        If true, the next crawl writes this page immediately (a person just saved it).
+ * @param bool $is_removal        If true, the item is being deleted (still published at queue time).
  */
-function fw_si_queue_post_for_crawl( $post_id, $skip_content_gate = false, $prepend = false, $commit_now = false ) {
+function fw_si_queue_post_for_crawl( $post_id, $skip_content_gate = false, $prepend = false, $commit_now = false, $is_removal = false ) {
 
   if ( ! empty( $GLOBALS['fw_si_inline_crawl_processed'][ $post_id ] ) ) {
     return;
@@ -702,7 +705,10 @@ function fw_si_queue_post_for_crawl( $post_id, $skip_content_gate = false, $prep
   if ( ! empty( $GLOBALS['fw_si_creating_search_page'] ) ) {
     return;
   }
-  $post_url = get_permalink( $post_id );
+  // Exclusion gates adds/updates only. Removals always go through: a non-public post's
+  // permalink can resolve to "/" (?p=ID), which matches the default homepage exclusion.
+  $is_removal = $is_removal || $post->post_status !== 'publish';
+  $post_url   = $is_removal ? '' : get_permalink( $post_id );
   if ( is_string( $post_url ) && $post_url !== '' && fw_si_is_crawl_url_excluded( $post_url ) ) {
     if ( function_exists( 'fw_si_debug_plugin_log_enabled' ) && fw_si_debug_plugin_log_enabled() ) {
       fw_si_plugin_diagnostic_log( '[FW_SI] queue_post_for_crawl: skipped by URL exclusion post_id=' . $post_id . ' path=' . wp_parse_url( $post_url, PHP_URL_PATH ) );
@@ -728,6 +734,12 @@ function fw_si_queue_post_for_crawl( $post_id, $skip_content_gate = false, $prep
     } ) );
   }
 
+  // Already sent and waiting for confirmation: a background re-queue would only send it again.
+  if ( ! $commit_now && ! $is_removal && function_exists( 'fw_si_crawl_is_awaiting_same' )
+    && fw_si_crawl_is_awaiting_same( $post_id, fw_si_build_post_content_fingerprint( $post_id, $post ), 'index' ) ) {
+    return;
+  }
+
   if ( ! $skip_content_gate ) {
     $decision = fw_si_get_crawl_enqueue_decision( $post_id, $post, 0 );
     if ( ! $decision['should_queue'] ) {
@@ -740,7 +752,7 @@ function fw_si_queue_post_for_crawl( $post_id, $skip_content_gate = false, $prep
 
   // 8.4: Index URL cap — when at or over cap, do not enqueue *new* URLs.
   // Already-indexed posts must still be allowed through so content updates get re-crawled.
-  if ( $post->post_status === 'publish' && function_exists( 'fw_si_get_url_cap' ) && function_exists( 'fw_si_get_indexed_url_count' ) ) {
+  if ( ! $is_removal && $post->post_status === 'publish' && function_exists( 'fw_si_get_url_cap' ) && function_exists( 'fw_si_get_indexed_url_count' ) ) {
     $url_cap = fw_si_get_url_cap();
     $indexed_count = fw_si_get_indexed_url_count();
     if ( $url_cap > 0 && $indexed_count >= $url_cap ) {
@@ -1003,6 +1015,31 @@ function fw_si_handle_status_transition( $new, $old, $post ) {
 }
 
 /**
+ * Permanent delete of a still-published post (force delete skips the trash, so no status transition fires).
+ * Queue the removal; the next tick runs after the post row is gone and removes it by ID.
+ */
+add_action( 'before_delete_post', 'fw_si_handle_before_delete_post', 10, 2 );
+
+function fw_si_handle_before_delete_post( $post_id, $post = null ) {
+
+  $post = $post instanceof WP_Post ? $post : get_post( $post_id );
+  if ( ! $post || $post->post_status !== 'publish' ) {
+    return;
+  }
+  if ( wp_is_post_revision( $post->ID ) || wp_is_post_autosave( $post->ID ) ) {
+    return;
+  }
+  $allowed = fw_si_config( 'index_post_types', [ 'post', 'page' ] );
+  if ( ! in_array( $post->post_type, $allowed, true ) ) {
+    return;
+  }
+
+  fw_si_queue_post_for_crawl( $post->ID, true, true, false, true );
+  fw_si_schedule_fast_tick();
+  $GLOBALS['fw_si_inline_crawl_processed'][ $post->ID ] = true;
+}
+
+/**
  * Deterministic kick when crawl is re-enabled.
  */
 add_action( 'update_option_fw_si_crawl_enabled', function ( $old, $new ) {
@@ -1024,6 +1061,11 @@ add_action( 'fw_si_crawl_tick', function () {
 
   if ( function_exists( 'fw_si_use_wp_default_search' ) && fw_si_use_wp_default_search() ) {
     return;
+  }
+
+  // Confirmations that are due run even when nothing is left to send.
+  if ( function_exists( 'fw_si_process_crawl_confirmations' ) ) {
+    fw_si_process_crawl_confirmations();
   }
 
   $queue = fw_si_get_crawl_queue();

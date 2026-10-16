@@ -1,0 +1,1714 @@
+/**
+ * SearchUs live search (B.20). ES5.
+ *
+ * Visible theme search boxes and Search Embeds get a dropdown attached under the box itself.
+ * Search icons (and boxes that are hidden or off-screen when focused) open an overlay with its
+ * own input. The results-page box gets an inline dropdown whose contents follow the
+ * "On the results page" setting.
+ *
+ * Words: matched against the site word list (no searches counted).
+ * Previews: after a pause, one request per settled query; one typing session = one search.
+ */
+(function () {
+	'use strict';
+
+	var cfg = window.fwSiLive;
+	if (!cfg || !cfg.ajaxUrl || !document.querySelector) {
+		return;
+	}
+	var T = cfg.i18n || {};
+	/** Predictive Search level: off | words (word suggestions only) | full (suggestions and previews); '' when unknown. */
+	function levelOf(v) {
+		return v === 'off' || v === 'words' || v === 'full' ? v : '';
+	}
+	var HEADER_LEVEL = levelOf(cfg.headerLevel) || 'full';
+	var BODY_LEVEL = levelOf(cfg.bodyLevel) || 'off';
+	var HEADER_SELECTOR = String(cfg.headerSelector || '').replace(/^\s+|\s+$/g, '');
+	// A box focused this soon after a click in the header (e.g. a search icon opening a popup elsewhere in the page) is header search.
+	var HEADER_CLICK_MS = 2500;
+	// wp_localize_script sends numbers as strings, and "0" is truthy.
+	var ON_SERP = parseInt(cfg.onSerp, 10) === 1;
+	var ANALYTICS = parseInt(cfg.analytics, 10) === 1;
+	var MIN_WORD_CHARS = 3;
+	var MIN_PREVIEW_CHARS = 3;
+	var PREVIEW_PAUSE_MS = 500;
+	// Only one word left: a short pause still skips letters typed in quick succession ("blu" while typing "blue").
+	var SURE_PAUSE_MS = 150;
+	// With no clear word yet, show the top suggestion's results after this long without typing.
+	var HOLD_FALLBACK_MS = 3000;
+	var MAX_SUGGESTIONS = Math.max(1, Math.min(8, parseInt(cfg.suggestCount, 10) || 4));
+	// One letter into a later word ("red s"): only past searches are suggested, at most this many.
+	var MAX_EARLY_PHRASES = 3;
+
+	/* ---------- word list ---------- */
+
+	var words = null; // { mode: 'local'|'server', rows: [], phrases: [], partial: only the most common words }
+	var wordsLoading = false;
+	var wordsWaiters = [];
+
+	function loadWords(done) {
+		if (words) { done(); return; }
+		wordsWaiters.push(done);
+		if (wordsLoading) { return; }
+		wordsLoading = true;
+		var storeKey = 'fwSiLiveWords:' + (cfg.wordsUrl.split('v=')[1] || '');
+		try {
+			var stored = window.localStorage && window.localStorage.getItem(storeKey);
+			if (stored) {
+				words = JSON.parse(stored);
+				flushWaiters();
+				return;
+			}
+		} catch (e) {}
+		request(cfg.wordsUrl, function (data) {
+			if (data && data.mode === 'local') {
+				words = { mode: 'local', rows: data.words || [], phrases: data.phrases || [], scopes: data.scopes || null, partial: !!data.partial };
+				try {
+					clearOldWordStores();
+					window.localStorage.setItem(storeKey, JSON.stringify(words));
+				} catch (e) {}
+			} else {
+				words = { mode: 'server', rows: [], phrases: [] };
+			}
+			flushWaiters();
+		}, function () {
+			words = { mode: 'server', rows: [], phrases: [] };
+			flushWaiters();
+		});
+	}
+
+	function clearOldWordStores() {
+		var ls = window.localStorage;
+		for (var i = ls.length - 1; i >= 0; i--) {
+			var k = ls.key(i);
+			if (k && k.indexOf('fwSiLiveWords:') === 0) { ls.removeItem(k); }
+		}
+	}
+
+	function flushWaiters() {
+		wordsLoading = false;
+		var list = wordsWaiters;
+		wordsWaiters = [];
+		for (var i = 0; i < list.length; i++) { list[i](); }
+	}
+
+	function fold(s) {
+		s = String(s || '').toLowerCase();
+		if (s.normalize) {
+			s = s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').normalize('NFC');
+		}
+		return s.replace(/\u03c2/g, '\u03c3');
+	}
+
+	var COLS = { page: 2, post: 3, product: 4, media: 5, other: 6 };
+	// Per-box count columns (limited Search Embeds) follow the type columns.
+	var SCOPE_COL0 = 7;
+
+	/**
+	 * How a box limits suggestions: { cols } type columns (no limits, or a word list without box columns),
+	 * { col } its own count column, or { none: true } a limited box the word list has no column for.
+	 */
+	function scopeLimit(scope, cols) {
+		var keys = cfg.scopeKeys || {};
+		if (!cols || !cols.length) { return { cols: [] }; }
+		if (!words || !words.scopes || !scope || !keys[scope]) { return { cols: cols }; }
+		for (var i = 0; i < words.scopes.length; i++) {
+			if (words.scopes[i] === keys[scope]) { return { col: SCOPE_COL0 + i, colIndex: i }; }
+		}
+		return { none: true };
+	}
+
+	function rowInScope(row, limit) {
+		if (limit.col) { return row[limit.col] > 0; }
+		var cols = limit.cols;
+		if (!cols || !cols.length) { return true; }
+		for (var i = 0; i < cols.length; i++) {
+			if (row[COLS[cols[i]]] > 0) { return true; }
+		}
+		return false;
+	}
+
+	/** A past search in a limited box: every word of it exists inside the box's limits (checked by the server). */
+	function phraseInScope(phrase, limit) {
+		if (!limit.col) { return true; }
+		var allowed = phrase[2] || [];
+		for (var i = 0; i < allowed.length; i++) {
+			if (allowed[i] === limit.colIndex) { return true; }
+		}
+		return false;
+	}
+
+	/** Enough typed to suggest words: 3 letters, or 2 when it is a later word. */
+	function wordKeyReady(typed) {
+		var parts = typed.replace(/\s+/g, ' ').replace(/^\s+/, '').toLowerCase().split(' ');
+		var key = fold(parts.pop());
+		return key.length >= MIN_WORD_CHARS || (parts.length > 0 && key.length >= 2);
+	}
+
+	/** Suggestions for typed text: past searches first, then word completions of the last word. */
+	function localSuggestions(typed, live) {
+		var clean = typed.replace(/\s+/g, ' ').replace(/^\s+/, '');
+		var lower = clean.toLowerCase();
+		var parts = lower.split(' ');
+		var last = parts.pop();
+		var lead = parts.length ? parts.join(' ') + ' ' : '';
+		var key = fold(last);
+		var out = [];
+		var seen = {};
+		var limit = scopeLimit(live.scope, live.cols);
+		var early = !wordKeyReady(typed);
+		if (limit.none || (early && !(key.length && lead.length > MIN_WORD_CHARS))) { return out; }
+		var phraseMax = early ? Math.min(MAX_EARLY_PHRASES, MAX_SUGGESTIONS) : MAX_SUGGESTIONS;
+		var i;
+		for (i = 0; i < words.phrases.length && out.length < phraseMax; i++) {
+			var p = String(words.phrases[i][0]);
+			if (p.indexOf(lower) === 0 && p !== lower && !seen[p] && phraseInScope(words.phrases[i], limit)) {
+				seen[p] = 1;
+				out.push(p);
+			}
+		}
+		out.phrases = out.length;
+		if (early) { return out; }
+		// Short numbers ("size 10") are never index words; only 3+ digits may be a SKU being typed.
+		if (/^\d{1,2}$/.test(key)) { return out; }
+		for (i = 0; i < words.rows.length && out.length < MAX_SUGGESTIONS; i++) {
+			var row = words.rows[i];
+			var w = String(row[0]);
+			if (w.indexOf(key) !== 0 || w === key || !rowInScope(row, limit)) { continue; }
+			var s = lead + (row[1] ? String(row[1]) : w);
+			if (!seen[s]) {
+				seen[s] = 1;
+				out.push(s);
+			}
+		}
+		return out;
+	}
+
+	/**
+	 * The last word can only become one site word ("shoe" -> shoes), so results need no typing pause.
+	 * Needs the full word list: with only the most common words, a rarer longer word may exist.
+	 */
+	function oneWordLeft(q, live) {
+		if (!words || words.mode !== 'local' || words.partial || !words.rows.length) { return false; }
+		var key = fold(q.toLowerCase().split(' ').pop());
+		var limit = scopeLimit(live.scope, live.cols);
+		if (key.length < MIN_PREVIEW_CHARS || limit.none) { return false; }
+		var found = 0;
+		var i;
+		for (i = 0; i < words.rows.length; i++) {
+			if (String(words.rows[i][0]).indexOf(key) === 0 && rowInScope(words.rows[i], limit) && ++found > 1) { return false; }
+		}
+		if (found === 1) { return true; }
+		// Stored words are singular ("shoes" is kept as "shoe"): a typed plural with nothing longer is a whole word.
+		var bases = {};
+		bases[key.replace(/ies$/, 'y')] = 1;
+		bases[key.replace(/es$/, '')] = 1;
+		bases[key.replace(/s$/, '')] = 1;
+		delete bases[key];
+		for (i = 0; i < words.rows.length; i++) {
+			if (bases[String(words.rows[i][0])] && rowInScope(words.rows[i], limit)) { return true; }
+		}
+		return false;
+	}
+
+	/** Some word in the browser list starts with the last typed word (in scope). */
+	function knownStart(v, live) {
+		var key = fold(v.toLowerCase().split(' ').pop());
+		var limit = scopeLimit(live.scope, live.cols);
+		for (var i = 0; i < words.rows.length; i++) {
+			if (String(words.rows[i][0]).indexOf(key) === 0 && rowInScope(words.rows[i], limit)) { return true; }
+		}
+		return false;
+	}
+
+	var stopSet = {};
+	(function () {
+		var list = cfg.stopWords || [];
+		for (var i = 0; i < list.length; i++) { stopSet[String(list[i]).toLowerCase()] = 1; }
+	})();
+
+	function onlyStopWords(q) {
+		var parts = q.toLowerCase().split(/\s+/);
+		for (var i = 0; i < parts.length; i++) {
+			if (parts[i] !== '' && !stopSet[parts[i]]) { return false; }
+		}
+		return true;
+	}
+
+	/* ---------- network ---------- */
+
+	function request(url, ok, fail) {
+		var xhr = new XMLHttpRequest();
+		xhr.open('GET', url, true);
+		// Live preview must never reuse a stale GET from disk/bfcache after the index changes.
+		try { xhr.setRequestHeader('Cache-Control', 'no-cache'); } catch (eHdr) {}
+		try { xhr.setRequestHeader('Pragma', 'no-cache'); } catch (ePragma) {}
+		xhr.onreadystatechange = function () {
+			if (xhr.readyState !== 4) { return; }
+			if (xhr.status >= 200 && xhr.status < 300) {
+				var data = null;
+				try { data = JSON.parse(xhr.responseText); } catch (e) {}
+				if (data && data.success) { ok(data.data); return; }
+			}
+			if (fail && xhr.status !== 0) { fail(); }
+		};
+		xhr.send();
+		return xhr;
+	}
+
+	function qs(params) {
+		var out = [];
+		for (var k in params) {
+			if (Object.prototype.hasOwnProperty.call(params, k) && params[k] !== '' && params[k] !== null) {
+				out.push(encodeURIComponent(k) + '=' + encodeURIComponent(params[k]));
+			}
+		}
+		return out.join('&');
+	}
+
+	/**
+	 * Tell Analytics how a typing session ended (click | abandon | cart | cartend). The server already knows
+	 * what was searched; sessions that continue to the results page are recorded there, so they send nothing.
+	 */
+	function sendSessionEnd(session, outcome, url, product) {
+		if (!ANALYTICS || !session || !outcome) { return; }
+		var body = qs({ action: 'fw_si_live_end', session: session, outcome: outcome, url: url || '', product: product || '' });
+		if (navigator.sendBeacon) {
+			try {
+				if (navigator.sendBeacon(cfg.ajaxUrl, new Blob([body], { type: 'application/x-www-form-urlencoded' }))) { return; }
+			} catch (e) {}
+		}
+		var xhr = new XMLHttpRequest();
+		xhr.open('POST', cfg.ajaxUrl, true);
+		xhr.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded; charset=UTF-8');
+		xhr.send(body);
+	}
+
+	function newSessionId() {
+		var chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
+		var out = '';
+		var buf = null;
+		if (window.crypto && window.crypto.getRandomValues) {
+			buf = new Uint8Array(20);
+			window.crypto.getRandomValues(buf);
+		}
+		for (var i = 0; i < 20; i++) {
+			out += chars.charAt((buf ? buf[i] : Math.floor(Math.random() * 256)) % chars.length);
+		}
+		return out;
+	}
+
+	function esc(s) {
+		return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+			return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+		});
+	}
+
+	function fmt(str, val) {
+		return String(str || '').replace('%s', val);
+	}
+
+	/** Media opens on the results page (its tab) with the media viewer already showing that file. */
+	function mediaUrl(r, tabs) {
+		for (var i = 0; i < tabs.length; i++) {
+			if (tabs[i].id === r.view && tabs[i].see_all_url) {
+				var base = tabs[i].see_all_url;
+				return base + (base.indexOf('?') === -1 ? '?' : '&') + 'fw_media=' + encodeURIComponent(r.id);
+			}
+		}
+		return r.url;
+	}
+
+	function resultRow(r, tabs) {
+		var isProduct = r.kind === 'product';
+		var meta = isProduct && !r.in_stock ? '<em class="fw-si-live__oos">' + esc(T.outOfStock) + '</em>' : '';
+		var href = r.kind === 'media' && r.view ? mediaUrl(r, tabs || []) : r.url;
+		var thumb = r.image
+			? '<img class="fw-si-live__thumb" src="' + esc(r.image) + '" alt="" loading="lazy" />'
+			: '<span class="fw-si-live__thumb fw-si-live__thumb--empty"></span>';
+		var matrix = isProduct && r.var_matrix && r.var_matrix.variations && r.var_matrix.variations.length
+			? r.var_matrix
+			: null;
+		var varsHtml = matrix ? varFieldsHtml(matrix) : '';
+		var actions = isProduct ? productActions(r, !!matrix) : '';
+		if (!actions && !varsHtml) {
+			return '<li><a class="fw-si-live__item fw-si-live__result" href="' + esc(href) + '">' +
+				thumb +
+				'<span class="fw-si-live__text"><span class="fw-si-live__title">' + esc(r.title) + '</span>' +
+				(meta ? '<span class="fw-si-live__meta">' + meta + '</span>' : '') + '</span></a></li>';
+		}
+		// Thumb | (title + vars under it) so dropdowns sit tight under the title, not below the whole thumb row.
+		var main = '<div class="fw-si-live__product-main">' +
+			'<a class="fw-si-live__thumb-link" href="' + esc(href) + '" tabindex="-1" aria-hidden="true">' + thumb + '</a>' +
+			'<div class="fw-si-live__product-col">' +
+			'<a class="fw-si-live__item fw-si-live__result" href="' + esc(href) + '"><span class="fw-si-live__title">' + esc(r.title) + '</span></a>' +
+			(meta ? '<span class="fw-si-live__meta">' + meta + '</span>' : '') +
+			varsHtml +
+			'</div></div>';
+		var attrs = matrix ? ' class="fw-si-live__row--product" data-fw-si-live-variable="1" data-fw-si-variations="' + esc(JSON.stringify(matrix)) + '"' : ' class="fw-si-live__row--product"';
+		return '<li' + attrs + '>' + main + (actions ? '<div class="fw-si-live__actions">' + actions + '</div>' : '') + '</li>';
+	}
+
+	function withPrice(label, r) {
+		return r.price ? label + ' ' + r.price : label;
+	}
+
+	/** Option text: "Color: Red" so the closed select needs no external label. */
+	function varOptionLabel(attrLabel, valueLabel) {
+		var a = String(attrLabel || '').replace(/^\s+|\s+$/g, '');
+		var v = String(valueLabel || '').replace(/^\s+|\s+$/g, '');
+		if (!a) { return v; }
+		if (!v) { return a; }
+		return a + ': ' + v;
+	}
+
+	/** Compact Color / Size selects under the title (same matrix as the results page). */
+	function varFieldsHtml(matrix) {
+		var attrs = matrix.attributes || [];
+		var vars = matrix.variations || [];
+		var pre = matrix.preselect || {};
+		var optionsByAttr = {};
+		var i, j, key, slug, labs, attrLabel;
+		for (i = 0; i < vars.length; i++) {
+			if (!vars[i] || !vars[i].attrs) { continue; }
+			labs = vars[i].labels || {};
+			for (key in vars[i].attrs) {
+				if (!Object.prototype.hasOwnProperty.call(vars[i].attrs, key)) { continue; }
+				slug = String(vars[i].attrs[key] || '');
+				if (!slug) { continue; }
+				if (!optionsByAttr[key]) { optionsByAttr[key] = {}; }
+				if (!optionsByAttr[key][slug]) {
+					optionsByAttr[key][slug] = labs[key] ? String(labs[key]) : slug;
+				}
+			}
+		}
+		var html = '<div class="fw-si-live__vars">';
+		for (i = 0; i < attrs.length; i++) {
+			key = attrs[i] && attrs[i].key ? String(attrs[i].key) : '';
+			if (!key || !optionsByAttr[key]) { continue; }
+			attrLabel = attrs[i].label ? String(attrs[i].label) : key;
+			var selected = pre[key] ? String(pre[key]) : '';
+			var pid = matrix.product_id || 0;
+			var fieldId = 'fw-si-live-var-' + pid + '-' + key.replace(/[^a-zA-Z0-9_-]/g, '');
+			var placeholder = fmt(T.selectAttr || 'Select %s', attrLabel);
+			html += '<label class="fw-si-live__var" for="' + esc(fieldId) + '">';
+			html += '<span class="fw-si-live__var-label">' + esc(attrLabel) + '</span>';
+			html += '<select class="fw-si-live__var-select" id="' + esc(fieldId) + '" data-attr-key="' + esc(key) + '" data-attr-label="' + esc(attrLabel) + '" aria-label="' + esc(attrLabel) + '">';
+			html += '<option value="">' + esc(placeholder) + '</option>';
+			var slugs = Object.keys(optionsByAttr[key]).sort(function (a, b) {
+				return optionsByAttr[key][a].localeCompare(optionsByAttr[key][b], undefined, { numeric: true, sensitivity: 'base' });
+			});
+			for (j = 0; j < slugs.length; j++) {
+				html += '<option value="' + esc(slugs[j]) + '"' + (selected === slugs[j] ? ' selected' : '') + '>' +
+					esc(varOptionLabel(attrLabel, optionsByAttr[key][slugs[j]])) + '</option>';
+			}
+			html += '</select></label>';
+		}
+		html += '</div>';
+		return html;
+	}
+
+	function productActions(r, hasVars) {
+		var dest = hasVars && r.var_matrix && r.var_matrix.dest === 'cart' ? 'cart' : 'checkout';
+		var buyCls = 'fw-si-live__btn fw-si-live__btn--primary' + (hasVars ? ' fw-si-live__var-buy' : '');
+		if (hasVars) {
+			// Price sits above the button; JS updates both when dropdowns change.
+			var priceHtml = '<span class="fw-si-live__var-price" aria-live="polite"></span>';
+			if (dest === 'cart' && cfg.wc && cfg.wc.addUrl) {
+				var cartReady = r.cta === 'cart' && r.add_id;
+				return priceHtml + '<button type="button" class="' + buyCls + (cartReady ? '' : ' is-choose') + '" data-buy-label="' + esc(T.addToCart) + '" data-choose-label="' + esc(T.options) + '"' +
+					(cartReady ? ' data-add-to-cart="' + esc(r.add_id) + '" data-label="' + esc(T.addToCart) + '"' : ' disabled') + '>' +
+					esc(cartReady ? T.addToCart : T.options) + '</button>';
+			}
+			var buyReady = r.cta === 'buy' && r.buy_url;
+			return priceHtml + '<a class="' + buyCls + (buyReady ? '' : ' is-choose') + '" href="' + esc(buyReady ? r.buy_url : (r.cta_url || r.url)) + '" data-buy-label="' + esc(T.buyNow) + '" data-choose-label="' + esc(T.options) + '"' +
+				(buyReady ? '' : ' aria-disabled="true"') + '>' + esc(buyReady ? T.buyNow : T.options) + '</a>';
+		}
+		// Same price-above / mobile price-right layout as variables (price span + label-only button).
+		var simplePrice = r.price ? '<span class="fw-si-live__var-price">' + esc(r.price) + '</span>' : '';
+		if (r.cta === 'buy') {
+			return simplePrice + '<a class="' + buyCls + '" href="' + esc(r.buy_url) + '">' + esc(T.buyNow) + '</a>';
+		}
+		if (r.cta === 'cart' && cfg.wc && cfg.wc.addUrl) {
+			return simplePrice + '<button type="button" class="' + buyCls + '" data-add-to-cart="' + esc(r.add_id) + '" data-label="' + esc(T.addToCart) + '">' + esc(T.addToCart) + '</button>';
+		}
+		if (r.cta === 'options') {
+			return '<a class="' + buyCls + '" href="' + esc(r.cta_url) + '">' + esc(T.options) + '</a>';
+		}
+		if (r.cta === 'external') {
+			return '<a class="fw-si-live__btn fw-si-live__btn--primary" href="' + esc(r.cta_url) + '" target="_blank" rel="noopener">' + esc(withPrice(r.cta_label || T.buyNow, r)) + '</a>';
+		}
+		return '';
+	}
+
+	/* ---------- variable product dropdowns (compact; same two-way rules as SERP) ---------- */
+
+	function liveVarParse(root) {
+		var raw = root.getAttribute('data-fw-si-variations') || '';
+		if (!raw) { return null; }
+		try { return JSON.parse(raw); } catch (e) { return null; }
+	}
+
+	function liveVarSelections(root) {
+		var out = {};
+		var sels = root.querySelectorAll('.fw-si-live__var-select');
+		for (var i = 0; i < sels.length; i++) {
+			var key = sels[i].getAttribute('data-attr-key') || '';
+			if (key) { out[key] = String(sels[i].value || ''); }
+		}
+		return out;
+	}
+
+	function liveVarMatches(vAttrs, selections, ignoreKey) {
+		if (!vAttrs) { return false; }
+		for (var k in selections) {
+			if (!Object.prototype.hasOwnProperty.call(selections, k) || (ignoreKey && k === ignoreKey)) { continue; }
+			if (!selections[k]) { continue; }
+			if (String(vAttrs[k] || '') !== selections[k]) { return false; }
+		}
+		return true;
+	}
+
+	function liveVarEligible(matrix, selections, ignoreKey) {
+		var list = (matrix && matrix.variations) || [];
+		var out = [];
+		for (var i = 0; i < list.length; i++) {
+			if (liveVarMatches(list[i].attrs || {}, selections, ignoreKey)) { out.push(list[i]); }
+		}
+		return out;
+	}
+
+	function liveVarOptionMap(vars, attrKey) {
+		var map = {};
+		for (var i = 0; i < vars.length; i++) {
+			var slug = String((vars[i].attrs || {})[attrKey] || '');
+			if (slug && !map[slug]) {
+				map[slug] = String((vars[i].labels || {})[attrKey] || slug);
+			}
+		}
+		return map;
+	}
+
+	function liveVarAttrLabel(sel, matrix, attrKey) {
+		var fromSel = sel.getAttribute('data-attr-label') || '';
+		if (fromSel) { return fromSel; }
+		var attrs = (matrix && matrix.attributes) || [];
+		for (var i = 0; i < attrs.length; i++) {
+			if (attrs[i] && attrs[i].key === attrKey) {
+				return attrs[i].label ? String(attrs[i].label) : attrKey;
+			}
+		}
+		return attrKey || 'option';
+	}
+
+	/** Size each select to the longest option text (native selects do not hug content). */
+	function liveVarSizeSelect(sel) {
+		if (!sel || !sel.options || !sel.options.length) { return; }
+		var cs = window.getComputedStyle(sel);
+		var probe = document.createElement('span');
+		probe.setAttribute('aria-hidden', 'true');
+		probe.style.cssText = 'position:absolute;left:-9999px;top:0;visibility:hidden;white-space:nowrap;' +
+			'font-family:' + cs.fontFamily + ';font-size:' + cs.fontSize + ';font-weight:' + cs.fontWeight + ';' +
+			'font-style:' + cs.fontStyle + ';letter-spacing:' + cs.letterSpacing + ';';
+		document.body.appendChild(probe);
+		var max = 0;
+		var i;
+		for (i = 0; i < sel.options.length; i++) {
+			probe.textContent = sel.options[i].textContent || '';
+			if (probe.offsetWidth > max) { max = probe.offsetWidth; }
+		}
+		document.body.removeChild(probe);
+		// Extra room for the custom caret.
+		sel.style.width = Math.ceil(max + 36) + 'px';
+	}
+
+	function liveVarRebuildSelect(sel, optionMap, keepValue, matrix, attrKey) {
+		var labelText = liveVarAttrLabel(sel, matrix, attrKey);
+		var placeholder = sel.querySelector('option[value=""]');
+		var placeholderText = placeholder ? placeholder.textContent : fmt(T.selectAttr || 'Select %s', labelText);
+		var current = keepValue || sel.value || '';
+		sel.innerHTML = '';
+		var empty = document.createElement('option');
+		empty.value = '';
+		empty.textContent = placeholderText;
+		sel.appendChild(empty);
+		var keys = Object.keys(optionMap).sort(function (a, b) {
+			return optionMap[a].localeCompare(optionMap[b], undefined, { numeric: true, sensitivity: 'base' });
+		});
+		for (var i = 0; i < keys.length; i++) {
+			var opt = document.createElement('option');
+			opt.value = keys[i];
+			opt.textContent = varOptionLabel(labelText, optionMap[keys[i]]);
+			sel.appendChild(opt);
+		}
+		sel.value = current && optionMap[current] ? current : '';
+		liveVarSizeSelect(sel);
+	}
+
+	function liveVarExact(matrix, selections) {
+		var attrs = (matrix && matrix.attributes) || [];
+		for (var i = 0; i < attrs.length; i++) {
+			if (!attrs[i] || !attrs[i].key || !selections[attrs[i].key]) { return null; }
+		}
+		var vars = (matrix && matrix.variations) || [];
+		for (var j = 0; j < vars.length; j++) {
+			if (liveVarMatches(vars[j].attrs || {}, selections, null)) { return vars[j]; }
+		}
+		return null;
+	}
+
+	/**
+	 * Apply search preselect only (e.g. Color: Red from "red shoes size 7").
+	 * Do not invent a fallback size/color — leave "Select Size" when that size is unavailable.
+	 */
+	function liveVarApplyPreselect(matrix, selections) {
+		var attrs = (matrix && matrix.attributes) || [];
+		var out = {};
+		var i, key;
+		for (i = 0; i < attrs.length; i++) {
+			key = attrs[i] && attrs[i].key ? attrs[i].key : '';
+			if (key) { out[key] = selections[key] ? String(selections[key]) : ''; }
+		}
+		var pre = (matrix && matrix.preselect) || {};
+		for (key in pre) {
+			if (Object.prototype.hasOwnProperty.call(pre, key) && pre[key] && !out[key]) {
+				out[key] = String(pre[key]);
+			}
+		}
+		// Drop values that are not in stock with the other chosen attrs (e.g. size 7 with red).
+		for (i = 0; i < attrs.length; i++) {
+			key = attrs[i] && attrs[i].key ? attrs[i].key : '';
+			if (!key || !out[key]) { continue; }
+			var map = liveVarOptionMap(liveVarEligible(matrix, out, key), key);
+			if (!map[out[key]]) { out[key] = ''; }
+		}
+		return out;
+	}
+
+	function liveVarPriceRangeText(eligible) {
+		var minP = null;
+		var maxP = null;
+		var minText = '';
+		var maxText = '';
+		for (var i = 0; i < eligible.length; i++) {
+			var p = eligible[i].price;
+			var t = String(eligible[i].price_text || '');
+			if (p === null || p === undefined || p === '' || !t) { continue; }
+			p = Number(p);
+			if (isNaN(p)) { continue; }
+			if (minP === null || p < minP) { minP = p; minText = t; }
+			if (maxP === null || p > maxP) { maxP = p; maxText = t; }
+		}
+		if (minP === null) { return ''; }
+		if (maxP === null || Math.abs(maxP - minP) < 0.001) { return minText; }
+		return minText + ' – ' + maxText;
+	}
+
+	function liveVarSetPrice(root, text) {
+		var el = root.querySelector('.fw-si-live__var-price');
+		if (!el) { return; }
+		el.textContent = text || '';
+		el.style.display = text ? '' : 'none';
+	}
+
+	function liveVarSetBuy(root, matrix, match, selections) {
+		var btn = root.querySelector('.fw-si-live__var-buy');
+		if (!btn) { return; }
+		var buyLabel = btn.getAttribute('data-buy-label') || T.buyNow || 'Buy Now';
+		var chooseLabel = btn.getAttribute('data-choose-label') || T.options || 'Select Options';
+		var dest = (matrix && matrix.dest) || 'checkout';
+		var eligible = liveVarEligible(matrix, selections || {}, null);
+		if (match) {
+			liveVarSetPrice(root, String(match.price_text || ''));
+			btn.classList.remove('is-choose');
+			btn.removeAttribute('aria-disabled');
+			btn.textContent = buyLabel;
+			if (dest === 'cart' && match.id) {
+				btn.setAttribute('data-add-to-cart', String(match.id));
+				btn.setAttribute('data-label', buyLabel);
+				btn.disabled = false;
+			} else if (match.buy_url) {
+				btn.href = match.buy_url;
+			}
+			if (match.image) {
+				var img = root.querySelector('.fw-si-live__thumb');
+				if (img && img.tagName === 'IMG') {
+					img.src = match.image;
+					if (img.getAttribute('srcset')) { img.removeAttribute('srcset'); }
+				}
+			}
+		} else {
+			liveVarSetPrice(root, liveVarPriceRangeText(eligible.length ? eligible : ((matrix && matrix.variations) || [])));
+			btn.classList.add('is-choose');
+			btn.setAttribute('aria-disabled', 'true');
+			btn.textContent = chooseLabel;
+			btn.removeAttribute('data-add-to-cart');
+			if (btn.tagName === 'BUTTON') {
+				btn.disabled = true;
+			} else {
+				var productLink = root.querySelector('a.fw-si-live__result');
+				btn.href = productLink ? productLink.href : '#';
+			}
+		}
+	}
+
+	function liveVarApplySelections(root, matrix, selections) {
+		var attrs = (matrix && matrix.attributes) || [];
+		for (var i = 0; i < attrs.length; i++) {
+			var key = attrs[i] && attrs[i].key;
+			if (!key) { continue; }
+			var sel = root.querySelector('.fw-si-live__var-select[data-attr-key="' + key.replace(/"/g, '') + '"]');
+			if (sel) { sel.value = selections[key] ? String(selections[key]) : ''; }
+		}
+	}
+
+	function liveVarRefresh(root, applyPreselect) {
+		var matrix = liveVarParse(root);
+		if (!matrix || !matrix.variations) { return; }
+		var selections = liveVarSelections(root);
+		if (applyPreselect) {
+			selections = liveVarApplyPreselect(matrix, selections);
+			liveVarApplySelections(root, matrix, selections);
+		}
+		var attrs = matrix.attributes || [];
+		for (var i = 0; i < attrs.length; i++) {
+			var key = attrs[i] && attrs[i].key;
+			if (!key) { continue; }
+			var sel = root.querySelector('.fw-si-live__var-select[data-attr-key="' + key.replace(/"/g, '') + '"]');
+			if (!sel) { continue; }
+			liveVarRebuildSelect(sel, liveVarOptionMap(liveVarEligible(matrix, selections, key), key), selections[key] || '', matrix, key);
+		}
+		selections = liveVarSelections(root);
+		liveVarSetBuy(root, matrix, liveVarExact(matrix, selections), selections);
+	}
+
+	function liveVarInit(root) {
+		if (!root || root.getAttribute('data-fw-si-live-var-ready') === '1') { return; }
+		root.setAttribute('data-fw-si-live-var-ready', '1');
+		var sels = root.querySelectorAll('.fw-si-live__var-select');
+		for (var i = 0; i < sels.length; i++) {
+			sels[i].addEventListener('change', function () { liveVarRefresh(root, false); });
+			sels[i].addEventListener('click', function (e) { e.stopPropagation(); });
+			sels[i].addEventListener('mousedown', function (e) { e.stopPropagation(); });
+		}
+		// First paint only: honor search preselect; never invent a substitute size/color.
+		liveVarRefresh(root, true);
+	}
+
+	function liveVarInitAll(scope) {
+		var roots = (scope || document).querySelectorAll('[data-fw-si-live-variable]');
+		for (var i = 0; i < roots.length; i++) { liveVarInit(roots[i]); }
+	}
+
+	/** WooCommerce's own add-to-cart request, so the visitor stays in the overlay. */
+	function addToCart(btn, live) {
+		if (btn.disabled || !cfg.wc) { return; }
+		var productId = btn.getAttribute('data-add-to-cart');
+		btn.disabled = true;
+		btn.textContent = T.adding;
+		var xhr = new XMLHttpRequest();
+		xhr.open('POST', cfg.wc.addUrl, true);
+		xhr.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded; charset=UTF-8');
+		xhr.onreadystatechange = function () {
+			if (xhr.readyState !== 4) { return; }
+			var data = null;
+			try { data = JSON.parse(xhr.responseText); } catch (e) {}
+			if (!data || data.error) {
+				// WooCommerce sends the product URL when it needs the visitor to choose something first.
+				if (data && data.product_url) { window.location.href = data.product_url; return; }
+				btn.disabled = false;
+				btn.textContent = btn.getAttribute('data-label') || T.addToCart;
+				return;
+			}
+			if (window.jQuery) {
+				window.jQuery(document.body).trigger('added_to_cart', [data.fragments, data.cart_hash, window.jQuery(btn)]);
+				// WooCommerce appends its own unstyled "View cart" link beside the button; ours replaces it.
+				var wcView = btn.parentNode.querySelector('a.added_to_cart:not(.fw-si-live__view-cart)');
+				if (wcView) { wcView.parentNode.removeChild(wcView); }
+			}
+			if (cfg.wc.redirectToCart && cfg.wc.cartUrl) {
+				if (live) { live.endSession('cartend', '', productId); }
+				window.location.href = cfg.wc.cartUrl;
+				return;
+			}
+			if (live) { sendSessionEnd(live.session, 'cart', '', productId); }
+			btn.textContent = T.added;
+			btn.classList.add('is-added');
+			if (cfg.wc.cartUrl && !btn.parentNode.querySelector('.fw-si-live__view-cart')) {
+				var view = document.createElement('a');
+				view.className = 'fw-si-live__btn fw-si-live__view-cart';
+				view.href = cfg.wc.cartUrl;
+				view.textContent = T.viewCart;
+				btn.parentNode.insertBefore(view, btn.nextSibling);
+			}
+		};
+		xhr.send('product_id=' + encodeURIComponent(productId) + '&quantity=1');
+	}
+
+	/* ---------- controller (one per open overlay / inline box) ---------- */
+
+	var visitCache = {}; // scope|q -> preview response, for this page view
+	var limitReached = false;
+	var allLives = [];
+
+	function Live(opts) {
+		this.input = opts.input;
+		this.panel = opts.panel;
+		this.scope = opts.scope || '';
+		this.cols = opts.cols || [];
+		this.previews = opts.previews;
+		this.onNavigate = opts.onNavigate;
+		this.session = '';
+		this.lastValue = '';
+		this.timer = null;
+		this.xhr = null;
+		this.wordXhr = null;
+		this.items = [];
+		this.active = -1;
+		this.preview = null;
+		this.suggestions = [];
+		this.phraseCount = 0;
+		this.serverQ = '';
+		this.tab = 'all';
+		// Screen readers: the field announces the list it controls and the highlighted row.
+		this.uid = 'fw-si-live-' + (allLives.length + 1);
+		var body = this.panel.querySelector('.fw-si-live__body');
+		if (body) { body.id = this.uid + '-list'; }
+		this.input.setAttribute('role', 'combobox');
+		this.input.setAttribute('aria-autocomplete', 'list');
+		this.input.setAttribute('aria-expanded', 'false');
+		if (body) { this.input.setAttribute('aria-controls', body.id); }
+		var self = this;
+		var scroll = this.panel.querySelector('.fw-si-live__scroll');
+		if (scroll) {
+			scroll.addEventListener('scroll', function () { self.syncScrollFade(); }, { passive: true });
+		}
+		this.input.addEventListener('input', function () { self.onInput(); });
+		this.input.addEventListener('keydown', function (e) { self.onKey(e); });
+		this.panel.addEventListener('mousedown', function (e) {
+			// Keep focus in the input while clicking rows/links so the float does not close on blur.
+			// Must NOT preventDefault on <select> — native menus need mousedown to open.
+			var tag = e.target && e.target.tagName ? e.target.tagName : '';
+			var inVars = e.target.closest && e.target.closest('.fw-si-live__vars');
+			if (tag !== 'INPUT' && tag !== 'SELECT' && tag !== 'OPTION' && !inVars) {
+				e.preventDefault();
+			}
+			// A word that searches right away acts on press, so nothing on the page (blur, a value reset) can get in first.
+			var word = e.target.closest ? e.target.closest('.fw-si-live__word') : null;
+			if (word && e.button === 0 && (!self.previews || limitReached)) {
+				self.pressedWord = word;
+				self.activate(word);
+			}
+		});
+		this.panel.addEventListener('click', function (e) { self.onClick(e); });
+		allLives.push(this);
+	}
+
+	Live.prototype.ensureSession = function () {
+		if (!this.session) { this.session = newSessionId(); }
+		return this.session;
+	};
+
+	/** outcome: click | abandon | cartend for Analytics; omit when the session continues to the results page. */
+	Live.prototype.endSession = function (outcome, url, product) {
+		sendSessionEnd(this.session, outcome, url, product);
+		this.session = '';
+		this.tab = 'all';
+	};
+
+	Live.prototype.onInput = function () {
+		var v = this.input.value;
+		var prev = this.lastValue;
+		// New typing session: field cleared, or text replaced in one go with nothing kept from the start.
+		if (v === '' || (prev !== '' && v !== '' && v.charAt(0).toLowerCase() !== prev.charAt(0).toLowerCase())) {
+			this.endSession('abandon');
+		}
+		this.lastValue = v;
+		this.update();
+	};
+
+	Live.prototype.update = function () {
+		var self = this;
+		var v = this.input.value.replace(/^\s+/, '');
+		var typed = v.replace(/\s+$/, '');
+		// One letter after earlier words ("red s"): searched as typed, since it may be a variation ("hoody s" = size S).
+		// When that finds nothing, the earlier words' results show instead, with a "keep typing" note.
+		this.waitLetter = /\s[^\s\d]$/.test(typed);
+		this.letterFallback = false;
+		clearTimeout(this.timer);
+		clearTimeout(this.holdTimer);
+		if (this.xhr) { this.xhr.abort(); this.xhr = null; }
+		if (v.replace(/\s+$/, '') === '') {
+			this.suggestions = [];
+			this.preview = null;
+			this.render();
+			return;
+		}
+		loadWords(function () {
+			if (words.mode === 'local') {
+				self.suggestions = localSuggestions(v, self);
+				self.phraseCount = self.suggestions.phrases || 0;
+				self.render();
+				// Only the most common words are here: a word they don't cover may still be on the site.
+				if (words.partial && !self.suggestions.length && !knownStart(v, self)) { self.serverSuggest(v); }
+			} else {
+				self.serverSuggest(v);
+			}
+		});
+		if (!this.previews || limitReached) { return; }
+		var q = typed;
+		if (q.length < MIN_PREVIEW_CHARS) {
+			this.preview = null;
+			this.render();
+			return;
+		}
+		// Stop words still go to the API when they may be the start of a site word ("the" -> "theoretical"),
+		// since the last word is completed there. A space after them, or no site word that continues
+		// them, means nothing can match: show the "too common" note without a (billed) request.
+		if (onlyStopWords(q) && (/\s$/.test(v) || (words && words.mode === 'local' && words.rows.length && !localSuggestions(q, this).length))) {
+			this.preview = { q: q, total: 0, tabs: [] };
+			this.render();
+			return;
+		}
+		// Drop any empty-state message so it never shows the new text.
+		if (this.preview && !(this.preview.tabs && this.preview.tabs.length)) {
+			this.preview = null;
+			this.render();
+		}
+		// previewVersion changes when the index/word list changes so a long-lived tab cannot keep pre-index rankings.
+		var key = (cfg.previewVersion || '') + '|' + this.scope + '|' + q.toLowerCase();
+		if (visitCache[key]) {
+			this.preview = visitCache[key];
+			this.render();
+			this.letterLead(this.preview, typed);
+			return;
+		}
+		this.timer = setTimeout(function () { self.fetchPreview(q, key, typed); }, oneWordLeft(q, this) ? SURE_PAUSE_MS : PREVIEW_PAUSE_MS);
+	};
+
+	/** One letter after earlier words found nothing ("red x"): show the earlier words' results instead. */
+	Live.prototype.letterLead = function (data, typed) {
+		if (!this.waitLetter || !data || data.hold || data.limit_reached || (data.tabs && data.tabs.length)) { return; }
+		var lead = typed.replace(/\s+\S$/, '');
+		if (lead.length < MIN_PREVIEW_CHARS) { return; }
+		var leadKey = (cfg.previewVersion || '') + '|' + this.scope + '|' + lead.toLowerCase();
+		this.letterFallback = true;
+		if (visitCache[leadKey]) {
+			this.preview = visitCache[leadKey];
+			this.render();
+			return;
+		}
+		this.fetchPreview(lead, leadKey, typed);
+	};
+
+	Live.prototype.serverSuggest = function (v) {
+		var self = this;
+		if (this.wordXhr) { this.wordXhr.abort(); this.wordXhr = null; }
+		this.serverQ = v;
+		if (!wordKeyReady(v)) {
+			this.suggestions = [];
+			this.render();
+			return;
+		}
+		this.wordXhr = request(cfg.ajaxUrl + '?' + qs({ action: 'fw_si_live_words', q: v, scope: this.scope }), function (data) {
+			if (self.serverQ !== v) { return; }
+			var list = (data && data.suggestions) || [];
+			self.suggestions = [];
+			self.phraseCount = (data && data.phrase_count) || 0;
+			for (var i = 0; i < list.length; i++) { self.suggestions.push(String(list[i])); }
+			self.render();
+		});
+	};
+
+	/** "typed" is the box text the results are for; it differs from "q" when showing the top suggestion after a hold. */
+	Live.prototype.fetchPreview = function (q, key, typed) {
+		var self = this;
+		typed = typed || q;
+		var url = cfg.ajaxUrl + '?' + qs({
+			action: 'fw_si_live_preview',
+			q: q,
+			session: this.ensureSession(),
+			scope: this.scope,
+			v: cfg.previewVersion || '',
+			_: String(Date.now())
+		});
+		this.xhr = request(url, function (data) {
+			self.xhr = null;
+			if (data && data.limit_reached) {
+				limitReached = true;
+			} else if (data && !data.hold) {
+				visitCache[key] = data;
+			}
+			if (self.input.value.replace(/^\s+|\s+$/g, '') === typed) {
+				self.preview = data;
+				self.render();
+				if (q === typed) { self.letterLead(data, typed); }
+				// No clear word yet: if they stop typing, show results for the top suggestion.
+				var top = data && data.hold && data.words && data.words.length ? String(data.words[0]) : '';
+				if (top) {
+					clearTimeout(self.holdTimer);
+					self.holdTimer = setTimeout(function () {
+						if (self.input.value.replace(/^\s+|\s+$/g, '') === typed) { self.fetchPreview(top, key, typed); }
+					}, HOLD_FALLBACK_MS);
+				}
+			}
+		});
+	};
+
+	Live.prototype.resultsUrl = function (q) {
+		var base = cfg.resultsUrl;
+		var params = { s: q, fw_scope: this.scope };
+		if (this.session) { params.fw_ls = this.session; }
+		return base + (base.indexOf('?') === -1 ? '?' : '&') + qs(params);
+	};
+
+	Live.prototype.go = function (url) {
+		// Links carrying the session (See all, media) continue to the results page, which records them.
+		this.endSession(/[?&]fw_ls=/.test(url) ? '' : 'click', url);
+		if (this.onNavigate) { this.onNavigate(); }
+		window.location.href = url;
+	};
+
+	Live.prototype.submit = function () {
+		var q = this.input.value.replace(/^\s+|\s+$/g, '');
+		if (q === '') { return; }
+		this.go(this.resultsUrl(q));
+	};
+
+	/**
+	 * Past searches first, then the word completions the previews ranked (most matches with the earlier
+	 * words; words sharing none are left out). Until the previews arrive, the word list's own order is shown.
+	 * The word list cannot tell which words share a result ("hoody redline"): a checked empty list drops them.
+	 */
+	Live.prototype.mergedSuggestions = function () {
+		var base = this.suggestions;
+		var p = this.preview;
+		var v = this.input.value.replace(/^\s+|\s+$/g, '').toLowerCase();
+		if (!base.length || !p || String(p.q || '').toLowerCase() !== v) { return base; }
+		if (!(p.words && p.words.length) && !p.words_checked) { return base; }
+		var n = Math.min(this.phraseCount || 0, base.length);
+		var out = base.slice(0, n);
+		var seen = {};
+		var i;
+		for (i = 0; i < out.length; i++) { seen[out[i]] = 1; }
+		var rest = p.words || [];
+		for (i = 0; i < rest.length && out.length < MAX_SUGGESTIONS; i++) {
+			var s = String(rest[i]);
+			if (!seen[s]) {
+				seen[s] = 1;
+				out.push(s);
+			}
+		}
+		return out;
+	};
+
+	Live.prototype.render = function () {
+		var html = '';
+		var seeAllHtml = '';
+		var v = this.input.value.replace(/^\s+|\s+$/g, '');
+		var i;
+		var list = this.mergedSuggestions();
+		var p = this.preview;
+		var tabs = (p && p.tabs) || [];
+		var showingResults = tabs.length && !(limitReached && this.previews);
+		// A suggestion that is the search already shown adds nothing.
+		if (showingResults) {
+			var shown = String(p.search_q || v).replace(/^\s+|\s+$/g, '').toLowerCase();
+			var kept = [];
+			for (i = 0; i < list.length; i++) {
+				if (String(list[i]).replace(/^\s+|\s+$/g, '').toLowerCase() !== shown) { kept.push(list[i]); }
+			}
+			list = kept;
+		}
+		var wordsHtml = '';
+		if (list.length) {
+			wordsHtml = '<div class="fw-si-live__words fw-si-live__words--suggest' + (showingResults ? ' fw-si-live__words--other' : '') + '"><span class="fw-si-live__words-label">' +
+				esc(showingResults ? T.otherSuggestedWords : T.suggestedWords) + '</span> ';
+			for (i = 0; i < list.length; i++) {
+				var s = list[i];
+				wordsHtml += (i ? '<span class="fw-si-live__words-sep">, </span>' : '') +
+					'<a href="#" class="fw-si-live__item fw-si-live__word" data-fill="' + esc(s) + '">' + esc(s) + '</a>';
+			}
+			wordsHtml += '</div>';
+		}
+		html += wordsHtml;
+		var tabsHtml = '';
+		if (limitReached && this.previews) {
+			html += '<div class="fw-si-live__note">' + esc(T.limit) + '</div>';
+		} else if (tabs.length) {
+			var tab = tabs[0];
+			for (i = 0; i < tabs.length; i++) {
+				if (tabs[i].id === this.tab) { tab = tabs[i]; }
+			}
+			var searchedFor = p.search_q || v;
+			if (this.letterFallback) {
+				html += '<div class="fw-si-live__note">' + esc(T.keepTypingLetter) + '</div>';
+			}
+			if (searchedFor) {
+				html += '<div class="fw-si-live__words fw-si-live__words--showing"><span class="fw-si-live__words-label">' + esc(T.showingFor) + '</span> ' +
+					'<span class="fw-si-live__searched">' + esc(searchedFor) + '</span></div>';
+			}
+			html += '<div class="fw-si-live__section"><ul class="fw-si-live__list">';
+			for (i = 0; i < tab.items.length; i++) { html += resultRow(tab.items[i], tabs); }
+			html += '</ul></div>';
+			// Kept outside the scrolling list so it stays visible above branding.
+			seeAllHtml = '<a href="' + esc(tab.see_all_url) + '" class="fw-si-live__item fw-si-live__all" data-see-all="1">' +
+				esc(fmt(T.seeAll, tab.count)) + ' &rarr;</a>';
+			if (tabs.length > 1) {
+				tabsHtml = '<div class="fw-si-live__tabs" role="tablist" aria-label="' + esc(T.tabs) + '">';
+				for (i = 0; i < tabs.length; i++) {
+					var on = tabs[i].id === tab.id;
+					tabsHtml += '<button type="button" role="tab" class="fw-si-live__tab' + (on ? ' is-active' : '') + '" aria-selected="' + (on ? 'true' : 'false') + '" data-tab="' + esc(tabs[i].id) + '">' +
+						esc(tabs[i].label) + '</button>';
+				}
+				tabsHtml += '</div>';
+			}
+		} else if (p && p.hold && this.previews && String(p.q || '').toLowerCase() === v.toLowerCase()) {
+			html += '<div class="fw-si-live__note">' + esc(T.keepTyping) + '</div>';
+		} else if (p && this.waitLetter && this.previews) {
+			html += '<div class="fw-si-live__note">' + esc(T.keepTypingLetter) + '</div>';
+		} else if (p && !p.hold && this.previews && v.length >= MIN_PREVIEW_CHARS) {
+			html += '<div class="fw-si-live__note">' + esc(fmt(onlyStopWords(v) ? T.tooCommon : T.noResults, v)) + '</div>';
+		}
+		var body = this.panel.querySelector('.fw-si-live__body') || this.panel;
+		var seeAllSlot = this.panel.querySelector('.fw-si-live__see-all');
+		var tabBar = this.panel.querySelector('.fw-si-live__tabbar');
+		if (tabBar) {
+			tabBar.innerHTML = tabsHtml;
+		} else {
+			html = tabsHtml + html;
+		}
+		if (seeAllSlot) {
+			body.innerHTML = html;
+			seeAllSlot.innerHTML = seeAllHtml;
+			this.items = this.panel.querySelectorAll('.fw-si-live__body .fw-si-live__item, .fw-si-live__see-all .fw-si-live__item');
+		} else {
+			body.innerHTML = html + seeAllHtml;
+			this.items = body.querySelectorAll('.fw-si-live__item');
+		}
+		for (i = 0; i < this.items.length; i++) { this.items[i].id = this.uid + '-item-' + i; }
+		this.active = -1;
+		this.panel.setAttribute('data-has-content', (html || seeAllHtml) ? '1' : '0');
+		this.input.setAttribute('aria-expanded', (html || seeAllHtml) ? 'true' : 'false');
+		this.input.removeAttribute('aria-activedescendant');
+		liveVarInitAll(body);
+		this.syncScrollFade();
+		if (this.onRender) { this.onRender(); }
+	};
+
+	/** Soft fade at the bottom of the result list when more rows are scrolled out of view. */
+	Live.prototype.syncScrollFade = function () {
+		var scroll = this.panel.querySelector('.fw-si-live__scroll');
+		if (!scroll) { return; }
+		var canScroll = scroll.scrollHeight > scroll.clientHeight + 4;
+		var atEnd = scroll.scrollTop + scroll.clientHeight >= scroll.scrollHeight - 4;
+		scroll.classList.toggle('has-more', canScroll && !atEnd);
+	};
+
+	Live.prototype.setActive = function (i) {
+		if (!this.items.length) { return; }
+		if (this.active >= 0 && this.items[this.active]) {
+			this.items[this.active].classList.remove('is-active');
+		}
+		this.active = (i + this.items.length) % this.items.length;
+		var el = this.items[this.active];
+		el.classList.add('is-active');
+		this.input.setAttribute('aria-activedescendant', el.id);
+		if (el.scrollIntoView) { el.scrollIntoView({ block: 'nearest' }); }
+	};
+
+	Live.prototype.activate = function (el) {
+		if (el.getAttribute('data-fill') !== null) {
+			this.input.value = el.getAttribute('data-fill');
+			this.lastValue = this.input.value;
+			// Words-only mode (results page) or paused previews: filling alone shows nothing new, so search now.
+			if (!this.previews || limitReached) {
+				this.submit();
+				return;
+			}
+			this.input.focus();
+			this.update();
+			return;
+		}
+		this.go(el.getAttribute('href'));
+	};
+
+	Live.prototype.onKey = function (e) {
+		var k = e.key || e.keyCode;
+		if (k === 'ArrowDown' || k === 40) {
+			e.preventDefault();
+			this.setActive(this.active + 1);
+		} else if (k === 'ArrowUp' || k === 38) {
+			e.preventDefault();
+			this.setActive(this.active - 1);
+		} else if (k === 'Enter' || k === 13) {
+			e.preventDefault();
+			if (this.active >= 0 && this.items[this.active]) {
+				this.activate(this.items[this.active]);
+			} else {
+				this.submit();
+			}
+		}
+	};
+
+	Live.prototype.onClick = function (e) {
+		var el = e.target;
+		// Variation dropdowns: changing options must not activate the product row.
+		if (el.closest && el.closest('.fw-si-live__vars')) {
+			return;
+		}
+		var addBtn = el.closest ? el.closest('[data-add-to-cart]') : null;
+		if (addBtn) {
+			e.preventDefault();
+			addToCart(addBtn, this);
+			return;
+		}
+		// Buy Now / Select options / vendor links navigate normally; record them as result clicks.
+		var btnLink = el.closest ? el.closest('a.fw-si-live__btn') : null;
+		if (btnLink && btnLink.href) {
+			if (btnLink.getAttribute('aria-disabled') === 'true') {
+				e.preventDefault();
+				return;
+			}
+			// View cart after adding: the add was already recorded; the session just ends.
+			if (btnLink.classList.contains('fw-si-live__view-cart')) {
+				this.endSession('abandon');
+			} else {
+				this.endSession('click', btnLink.href);
+			}
+			return;
+		}
+		while (el && el !== this.panel && !(el.classList && (el.classList.contains('fw-si-live__item') || el.classList.contains('fw-si-live__tab')))) {
+			el = el.parentNode;
+		}
+		if (!el || el === this.panel) { return; }
+		e.preventDefault();
+		if (el === this.pressedWord) { return; }
+		if (el.classList.contains('fw-si-live__tab')) {
+			// Every tab's top results came with the same response: switching never sends another search.
+			this.tab = el.getAttribute('data-tab') || 'all';
+			this.render();
+			this.input.focus();
+			return;
+		}
+		this.activate(el);
+	};
+
+	/* ---------- overlay for theme boxes and embeds ---------- */
+
+	var overlay = null;
+
+	function buildOverlay() {
+		// Credit from the service; it also decides the spot (above the input once a free site is over its monthly searches).
+		var brand = cfg.branding ? '<span class="fw-si-live__brand">' + cfg.branding + '</span>' : '';
+		var brandTop = brand !== '' && cfg.brandingPlace === 'above_input';
+		var root = document.createElement('div');
+		root.className = 'fw-si-live-overlay';
+		root.setAttribute('role', 'dialog');
+		root.setAttribute('aria-modal', 'true');
+		root.setAttribute('aria-label', T.search || '');
+		root.innerHTML =
+			'<div class="fw-si-live-overlay__backdrop"></div>' +
+			'<div class="fw-si-live-overlay__panel fw-si-live">' +
+			'<div class="fw-si-live-overlay__box">' +
+			(brandTop ? '<div class="fw-si-live__footer fw-si-live__footer--top">' + brand + '</div>' : '') +
+			'<div class="fw-si-live__bar">' +
+			// Same field as the results-page search box: clear on the left, search icon on the right.
+			'<div class="fw-si-live__field">' +
+			'<span class="fw-si-live__field-left">' +
+			'<button type="button" class="fw-si-live__clear" aria-label="' + esc(T.clearSearch) + '" title="' + esc(T.clear) + '">' +
+			'<svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true"><path d="M13.5 4.5L4.5 13.5M4.5 4.5l9 9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>' +
+			'</button>' +
+			'<span class="fw-si-live__divider" aria-hidden="true">|</span>' +
+			'</span>' +
+			'<input type="search" class="fw-si-live__input" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="' + esc(T.search) + '" />' +
+			'<button type="button" class="fw-si-live__submit" aria-label="' + esc(T.search) + '">' +
+			'<svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M9 16A7 7 0 1 0 9 2a7 7 0 0 0 0 14zM18 18l-4.35-4.35" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>' +
+			'</button>' +
+			'</div>' +
+			'<button type="button" class="fw-si-live__close" aria-label="' + esc(T.close) + '" title="' + esc(T.close) + '">' +
+			'<svg width="16" height="16" viewBox="0 0 18 18" fill="none" aria-hidden="true"><path d="M14 4L4 14M4 4l10 10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>' +
+			'</button>' +
+			'</div>' +
+			'<div class="fw-si-live__tabbar"></div>' +
+			'<div class="fw-si-live__scroll">' +
+			'<div class="fw-si-live__body"></div>' +
+			'<div class="fw-si-live__fade" aria-hidden="true"></div>' +
+			'</div>' +
+			'<div class="fw-si-live__see-all"></div>' +
+			(brand !== '' && !brandTop ? '<div class="fw-si-live__footer">' + brand + '</div>' : '') +
+			'</div>' +
+			'</div>';
+		document.body.appendChild(root);
+		var input = root.querySelector('.fw-si-live__input');
+		input.setAttribute('placeholder', T.placeholder || '');
+		var panel = root.querySelector('.fw-si-live-overlay__panel');
+		var live = new Live({ input: input, panel: panel, previews: true, onNavigate: function () {} });
+		root.querySelector('.fw-si-live-overlay__backdrop').addEventListener('click', closeOverlay);
+		root.querySelector('.fw-si-live__close').addEventListener('click', closeOverlay);
+		var field = root.querySelector('.fw-si-live__field');
+		var syncClear = function () { field.classList.toggle('has-value', input.value !== ''); };
+		root.querySelector('.fw-si-live__clear').addEventListener('click', function () {
+			input.value = '';
+			live.onInput();
+			syncClear();
+			input.focus();
+		});
+		root.querySelector('.fw-si-live__submit').addEventListener('click', function () { live.submit(); });
+		input.addEventListener('input', syncClear);
+		input.addEventListener('keydown', function (e) {
+			if (e.key === 'Escape' || e.keyCode === 27) { closeOverlay(); }
+		});
+		overlay = { root: root, input: input, live: live, source: null, syncClear: syncClear };
+		return overlay;
+	}
+
+	function openOverlay(sourceInput, level) {
+		var o = overlay || buildOverlay();
+		var form = sourceInput ? sourceInput.form : null;
+		var scopeField = form ? form.querySelector('input[name="fw_scope"]') : null;
+		o.source = sourceInput;
+		o.live.scope = scopeField ? scopeField.value : '';
+		o.live.cols = scopeColumns(o.live.scope);
+		o.live.endSession('abandon');
+		// Word suggestions only: never request result previews (nothing counted).
+		o.live.previews = level !== 'words';
+		o.live.preview = null;
+		o.input.setAttribute('placeholder', (sourceInput && sourceInput.placeholder) || T.placeholder || '');
+		o.input.value = sourceInput ? sourceInput.value : '';
+		o.live.lastValue = o.input.value;
+		o.syncClear();
+		o.root.classList.add('is-open');
+		document.documentElement.classList.add('fw-si-live-locked');
+		o.themeLayer = sourceInput ? themeSearchLayer(sourceInput) : null;
+		if (o.themeLayer) { o.themeLayer.classList.add('fw-si-live-theme-hidden'); }
+		if (sourceInput) { sourceInput.blur(); }
+		o.input.focus();
+		o.live.update();
+	}
+
+	function closeOverlay() {
+		if (!overlay) { return; }
+		overlay.root.classList.remove('is-open');
+		document.documentElement.classList.remove('fw-si-live-locked');
+		if (overlay.source) { overlay.source.value = overlay.input.value; }
+		overlay.live.endSession('abandon');
+		closeThemeLayer(overlay.themeLayer);
+		overlay.themeLayer = null;
+	}
+
+	// Themes like Hoshi open their own full-screen search layer; the field inside it is what
+	// triggers our overlay, so hide that layer behind ours instead of stacking two searches.
+	function themeSearchLayer(el) {
+		var vw = window.innerWidth || document.documentElement.clientWidth;
+		var vh = window.innerHeight || document.documentElement.clientHeight;
+		var node = el.parentElement;
+		while (node && node !== document.body) {
+			var cs = window.getComputedStyle(node);
+			if (cs.position === 'fixed') {
+				var r = node.getBoundingClientRect();
+				var shown = cs.visibility !== 'hidden' && cs.display !== 'none' && parseFloat(cs.opacity) > 0;
+				return (shown && r.width >= vw * 0.8 && r.height >= vh * 0.8) ? node : null;
+			}
+			node = node.parentElement;
+		}
+		return null;
+	}
+
+	function closeThemeLayer(layer) {
+		if (!layer) { return; }
+		var closer = layer.querySelector('a[class*="close"], button[class*="close"]') ||
+			layer.querySelector('[class*="close"] a, [class*="close"] button, [class*="close"]');
+		if (closer) { closer.click(); }
+		// Keep it hidden until the theme's own fade-out finishes, so it doesn't flash back.
+		setTimeout(function () { layer.classList.remove('fw-si-live-theme-hidden'); }, closer ? 600 : 0);
+	}
+
+	function scopeColumns(scope) {
+		var map = cfg.scopes || {};
+		return scope && map[scope] ? map[scope] : [];
+	}
+
+	/* ---------- inline dropdown under a box (results page, theme boxes, Search Embeds) ---------- */
+
+	var FLOAT_GAP = 4;
+	var FLOAT_MARGIN = 8;
+	var FLOAT_FLIP_SLACK = 40;
+	var FLOAT_CRAMPED = 160;
+
+	function viewportSize() {
+		return {
+			w: document.documentElement.clientWidth || window.innerWidth,
+			h: window.innerHeight || document.documentElement.clientHeight
+		};
+	}
+
+	/** A box the visitor can see, so the dropdown can sit under it (hidden/off-screen boxes use the overlay). */
+	function boxOnScreen(input) {
+		var r = input.getBoundingClientRect();
+		var vp = viewportSize();
+		return r.width > 0 && r.height > 0 && r.right > 0 && r.left < vp.w && r.bottom > 0 && r.top < vp.h;
+	}
+
+	/**
+	 * Geometry for anchoring the float: Search Embed row (input + button), or input + nearby submit.
+	 * Falls back to the input alone.
+	 */
+	function floatAnchorRect(input) {
+		var embedRow = input.closest ? input.closest('.fw-si-search-embed__row') : null;
+		if (embedRow) { return embedRow.getBoundingClientRect(); }
+		var ir = input.getBoundingClientRect();
+		var form = input.form;
+		if (!form) { return ir; }
+		var submit = form.querySelector('button[type="submit"], input[type="submit"], button.fw-si-search-embed__submit');
+		if (!submit || submit === input) { return ir; }
+		var sr = submit.getBoundingClientRect();
+		if (sr.width <= 0 || sr.height <= 0) { return ir; }
+		// Same control strip (not a submit buried elsewhere in a tall form).
+		if (Math.abs(ir.top - sr.top) > 48 && Math.abs(ir.bottom - sr.bottom) > 48) { return ir; }
+		var left = Math.min(ir.left, sr.left);
+		var right = Math.max(ir.right, sr.right);
+		var top = Math.min(ir.top, sr.top);
+		var bottom = Math.max(ir.bottom, sr.bottom);
+		return { left: left, right: right, top: top, bottom: bottom, width: right - left, height: bottom - top };
+	}
+
+	/**
+	 * Fixed-position dropdown under (or above) the box, re-measured on render, scroll and resize.
+	 * state.up: opened upward. Goes back under the box as soon as it fits there (or there is more room
+	 * below). Turns upward on open, scroll and resize; while typing only when the space below is cramped,
+	 * so a growing list doesn't jump.
+	 */
+	function placeFloating(input, panel, state, moved) {
+		var r = floatAnchorRect(input);
+		var vp = viewportSize();
+		var maxW = vp.w - FLOAT_MARGIN * 2;
+		// Match the search control width (input + Search button when present).
+		var width = r.width;
+		if (vp.w <= 640 && width < 240) { width = maxW; }
+		width = Math.min(width, maxW);
+		var left = Math.max(FLOAT_MARGIN, Math.min(r.left, vp.w - FLOAT_MARGIN - width));
+		var below = vp.h - r.bottom - FLOAT_GAP - FLOAT_MARGIN;
+		var above = r.top - FLOAT_GAP - FLOAT_MARGIN;
+		var scroller = panel.querySelector('.fw-si-live__scroll');
+		var keepScroll = scroller ? scroller.scrollTop : 0;
+		panel.style.width = width + 'px';
+		panel.style.left = left + 'px';
+		// Measuring with maxHeight:none expands the panel and clears the list scroller — restore after.
+		panel.style.maxHeight = 'none';
+		var need = panel.scrollHeight;
+		if (state.up) {
+			if (need <= below || below >= above) { state.up = false; }
+		} else if (need > below && above > below + FLOAT_FLIP_SLACK && (moved || below < FLOAT_CRAMPED)) {
+			state.up = true;
+		}
+		panel.style.maxHeight = Math.max(80, state.up ? above : below) + 'px';
+		panel.style.top = state.up ? 'auto' : (r.bottom + FLOAT_GAP) + 'px';
+		panel.style.bottom = state.up ? (vp.h - r.top + FLOAT_GAP) + 'px' : 'auto';
+		if (scroller && keepScroll) { scroller.scrollTop = keepScroll; }
+	}
+
+	/**
+	 * opts.floating: theme box or Search Embed (dropdown appended to <body>, positioned under the box,
+	 * with the service credit). Without it: the results-page box (dropdown inside its own wrapper).
+	 * opts.level: 'words' | 'full' for floating boxes. Returns a function that opens the dropdown.
+	 */
+	var closeOpenFloat = null;
+	function attachInline(input, opts) {
+		opts = opts || {};
+		if (input.getAttribute('data-fw-si-live')) { return null; }
+		input.setAttribute('data-fw-si-live', 'inline');
+		var floating = !!opts.floating;
+		var panel = document.createElement('div');
+		if (floating) {
+			var brand = cfg.branding ? '<span class="fw-si-live__brand">' + cfg.branding + '</span>' : '';
+			var brandTop = brand !== '' && cfg.brandingPlace === 'above_input';
+			panel.className = 'fw-si-live fw-si-live--inline fw-si-live--float';
+			panel.innerHTML = (brandTop ? '<div class="fw-si-live__footer fw-si-live__footer--top">' + brand + '</div>' : '') +
+				'<div class="fw-si-live__scroll">' +
+				'<div class="fw-si-live__body"></div>' +
+				'<div class="fw-si-live__fade" aria-hidden="true"></div>' +
+				'</div>' +
+				'<div class="fw-si-live__see-all"></div>' +
+				(brand !== '' && !brandTop ? '<div class="fw-si-live__footer">' + brand + '</div>' : '');
+			document.body.appendChild(panel);
+			// The browser's own autofill list would cover the dropdown.
+			input.setAttribute('autocomplete', 'off');
+		} else {
+			var box = input.closest ? input.closest('.fw-si-serp-search-box') || input.parentNode : input.parentNode;
+			panel.className = 'fw-si-live fw-si-live--inline';
+			panel.innerHTML = '<div class="fw-si-live__scroll">' +
+				'<div class="fw-si-live__body"></div>' +
+				'<div class="fw-si-live__fade" aria-hidden="true"></div>' +
+				'</div>' +
+				'<div class="fw-si-live__see-all"></div>';
+			box.style.position = box.style.position || 'relative';
+			box.appendChild(panel);
+		}
+		var form = input.form;
+		var scopeField = form ? form.querySelector('input[name="fw_scope"]') : null;
+		var live = new Live({
+			input: input,
+			panel: panel,
+			scope: scopeField ? scopeField.value : '',
+			previews: floating ? opts.level !== 'words' : cfg.serpMode === 'full'
+		});
+		live.cols = scopeColumns(live.scope);
+		var state = { up: false };
+		var isOpen = function () { return panel.classList.contains('is-open'); };
+		var place = function (moved) {
+			if (!floating || !isOpen() || panel.getAttribute('data-has-content') !== '1') { return; }
+			placeFloating(input, panel, state, !!moved);
+		};
+		var open = function () {
+			// The theme or results page may change the value without an input event (e.g. its own clear button).
+			if (input.value !== live.lastValue) { live.onInput(); }
+			if (floating) {
+				// Only one box's dropdown at a time.
+				if (closeOpenFloat && closeOpenFloat !== close) { closeOpenFloat(); }
+				closeOpenFloat = close;
+			}
+			panel.classList.add('is-open');
+			input.setAttribute('aria-expanded', panel.getAttribute('data-has-content') === '1' ? 'true' : 'false');
+			place(true);
+		};
+		var close = function () {
+			panel.classList.remove('is-open');
+			input.setAttribute('aria-expanded', 'false');
+			input.removeAttribute('aria-activedescendant');
+			state.up = false;
+		};
+		if (floating) {
+			// Enter and word clicks go to the SearchUs results page (Live default); the form's own button keeps the session.
+			live.onRender = function () {
+				// A reply can land after the dropdown closed.
+				if (!isOpen()) { input.setAttribute('aria-expanded', 'false'); return; }
+				place();
+				live.syncScrollFade();
+			};
+			if (form) {
+				form.addEventListener('submit', function () {
+					if (!live.session) { return; }
+					var hidden = form.querySelector('input[name="fw_ls"]') || document.createElement('input');
+					hidden.type = 'hidden';
+					hidden.name = 'fw_ls';
+					hidden.value = live.session;
+					form.appendChild(hidden);
+					live.endSession();
+				});
+			}
+			input.addEventListener('input', function () {
+				if (!isOpen()) { open(); }
+			});
+			input.addEventListener('keydown', function (e) {
+				var k = e.key || e.keyCode;
+				if ((k === 'Escape' || k === 27) && isOpen()) {
+					// Close only; a search field would otherwise also clear its text.
+					e.preventDefault();
+					close();
+				} else if ((k === 'ArrowDown' || k === 40) && !isOpen()) {
+					open();
+				}
+			});
+			var follow = function (e) {
+				if (!isOpen()) { return; }
+				// Scrolling the result list must not re-place the panel (that was snapping scrollTop to 0).
+				if (e && e.target && panel.contains(e.target)) { return; }
+				var r = input.getBoundingClientRect();
+				if (r.bottom < 0 || r.top > viewportSize().h) { close(); return; }
+				place(true);
+			};
+			// Capture: scrolling inside any container (sticky headers, drawers) moves the box too.
+			window.addEventListener('scroll', follow, true);
+			window.addEventListener('resize', follow);
+			document.addEventListener('mousedown', function (e) {
+				if (!isOpen() || e.target === input || panel.contains(e.target)) { return; }
+				// Native <select> menus paint outside the panel; keep open while a panel select is active.
+				var ae = document.activeElement;
+				if (ae && panel.contains(ae) && (ae.tagName === 'SELECT' || (ae.closest && ae.closest('.fw-si-live__vars')))) {
+					return;
+				}
+				close();
+			}, true);
+		} else {
+			live.submit = function () {
+				if (!form) { return; }
+				if (input.value.replace(/^\s+|\s+$/g, '') === '') { return; }
+				if (live.session) {
+					var hidden = form.querySelector('input[name="fw_ls"]') || document.createElement('input');
+					hidden.type = 'hidden';
+					hidden.name = 'fw_ls';
+					hidden.value = live.session;
+					form.appendChild(hidden);
+				}
+				live.endSession();
+				form.submit();
+			};
+		}
+		input.addEventListener('focus', open);
+		input.addEventListener('blur', function () {
+			setTimeout(function () {
+				// Floating: focus may have come straight back, or only the window lost focus.
+				if (floating && document.activeElement === input) { return; }
+				// Keep open while using Color/Size selects (or any control) inside the panel.
+				if (floating && panel.contains(document.activeElement)) { return; }
+				close();
+			}, 150);
+		});
+		return open;
+	}
+
+	/* ---------- wiring ---------- */
+
+	// Header, navigation and mobile/off-canvas menus, plus header search popups some themes
+	// render outside the header (Astra, Kadence, Blocksy, Botiga).
+	var HEADER_AREAS = 'header, nav, [role="banner"], [role="navigation"], #masthead, .site-header, .main-navigation, ' +
+		'.mobile-menu, .mobile-navigation, [class*="offcanvas"], [class*="off-canvas"], [class*="side-menu"], .menu-drawer, #mobile-menu, #mobile-drawer, ' +
+		'.ast-mobile-popup-drawer, .ct-panel, .botiga-offcanvas-menu, ' +
+		'.ast-search-box, #search-drawer, #search-modal, .header-search-form';
+	var FOOTER_AREAS = 'footer, [role="contentinfo"], #colophon, .site-footer';
+	// Inside content, or page/post title areas: <header> / <nav> there is not site header.
+	var NOT_SITE_HEADER = 'main, article, [role="main"], .page-header, .entry-header, .archive-header, .woocommerce-page-header, .woocommerce-products-header';
+	var lastHeaderClick = 0;
+
+	function closestIn(el, sel) {
+		if (!el || !el.closest) { return null; }
+		try { return el.closest(sel); } catch (e) { return null; }
+	}
+
+	function inCustomHeader(el) {
+		return HEADER_SELECTOR !== '' && !!closestIn(el, HEADER_SELECTOR);
+	}
+
+	function inHeaderArea(el) {
+		var area = closestIn(el, HEADER_AREAS);
+		while (area) {
+			// <body>/<html> carry theme layout classes (e.g. "…-side-menu-slide…") that the class* matches would catch.
+			if (area !== document.body && area !== document.documentElement &&
+				!((area.tagName === 'HEADER' || area.tagName === 'NAV') && closestIn(area, NOT_SITE_HEADER))) {
+				return true;
+			}
+			area = closestIn(area.parentElement, HEADER_AREAS);
+		}
+		return false;
+	}
+
+	function isHeaderBox(el) {
+		if (inCustomHeader(el)) { return true; }
+		if (lastHeaderClick && new Date().getTime() - lastHeaderClick < HEADER_CLICK_MS) { return true; }
+		if (closestIn(el, FOOTER_AREAS)) { return false; }
+		return inHeaderArea(el);
+	}
+
+	/** Level for a focused field: 'off' for anything Predictive Search should leave alone. */
+	function levelFor(el) {
+		if (!el || el.tagName !== 'INPUT') { return 'off'; }
+		// "inline": already has the results-page dropdown. "off": a Search Embed with live search turned off.
+		var mark = el.getAttribute('data-fw-si-live');
+		if (mark === 'inline' || mark === 'off') { return 'off'; }
+		if (el.classList.contains('fw-si-live__input')) { return 'off'; }
+		if (el.classList.contains('fw-si-search-embed__input')) {
+			// Embed markup without a level (e.g. a page cached before levels existed) always had full.
+			return levelOf(el.getAttribute('data-fw-si-live-level')) || 'full';
+		}
+		if (el.name !== 's' || !el.form || closestIn(el, '#wpadminbar')) { return 'off'; }
+		return isHeaderBox(el) ? HEADER_LEVEL : BODY_LEVEL;
+	}
+
+	function isSearchInput(el) {
+		return levelFor(el) !== 'off';
+	}
+
+	// A theme's "open search" icon/button (e.g. a header magnifier). Detected by markup, not by
+	// theme name, so the theme's own search popup never gets a chance to open.
+	function searchTrigger(target) {
+		var el = target && target.closest ? target.closest('a, button, [role="button"]') : null;
+		if (!el || el.form || el.type === 'submit') { return null; }
+		if (el.closest('.fw-si-live-overlay, .fw-si-live--inline, #wpadminbar')) { return null; }
+		if (el.tagName === 'A') {
+			var href = el.getAttribute('href') || '';
+			if (href !== '' && href.charAt(0) !== '#' && href.indexOf('javascript:') !== 0) { return null; }
+		}
+		var sig = [el.getAttribute('class'), el.id, el.getAttribute('aria-label'), el.getAttribute('title')].join(' ');
+		var icon = el.querySelector('[class*="search"]');
+		if (icon) { sig += ' ' + icon.getAttribute('class'); }
+		if (!/search/i.test(sig) || /close/i.test(sig)) { return null; }
+		return el;
+	}
+
+	function searchInputNear(el) {
+		var node = el.parentElement;
+		for (var depth = 0; node && depth < 6; depth++, node = node.parentElement) {
+			var found = node.querySelectorAll('input');
+			for (var i = 0; i < found.length; i++) { if (isSearchInput(found[i])) { return found[i]; } }
+		}
+		var all = document.querySelectorAll('input[name="s"]');
+		for (var j = 0; j < all.length; j++) { if (isSearchInput(all[j])) { return all[j]; } }
+		return null;
+	}
+
+	function init() {
+		if (ON_SERP && cfg.serpMode !== 'off') {
+			var serpInputs = document.querySelectorAll('.fw-si-serp-search-input');
+			for (var i = 0; i < serpInputs.length; i++) { attachInline(serpInputs[i]); }
+		} else if (ON_SERP) {
+			var off = document.querySelectorAll('.fw-si-serp-search-input');
+			for (var j = 0; j < off.length; j++) { off[j].setAttribute('data-fw-si-live', 'inline'); }
+		}
+		// Capture phase so the overlay opens before a theme's own focus handlers run.
+		document.addEventListener('focusin', function (e) {
+			var level = levelFor(e.target);
+			if (level === 'off') { return; }
+			// Themes often focus their own search field again after opening it; keep typing in the overlay.
+			if (overlay && overlay.root.classList.contains('is-open')) {
+				e.target.blur();
+				overlay.input.focus();
+				return;
+			}
+			// A box the visitor can see keeps working as itself, with the dropdown under it.
+			if (boxOnScreen(e.target)) {
+				var openInline = attachInline(e.target, { floating: true, level: level });
+				if (openInline) { openInline(); }
+				return;
+			}
+			openOverlay(e.target, level);
+		}, true);
+		// Window capture runs before any theme click handler (direct or delegated).
+		window.addEventListener('click', function (e) {
+			var clicked = closestIn(e.target, 'a, button, [role="button"]');
+			var inHeader = !!clicked && (inCustomHeader(clicked) || inHeaderArea(clicked));
+			if (inHeader) { lastHeaderClick = new Date().getTime(); }
+			var trigger = searchTrigger(e.target);
+			if (!trigger) { return; }
+			// Header icons follow Header search; any other search icon follows Body search boxes.
+			var level = inHeader ? HEADER_LEVEL : BODY_LEVEL;
+			if (level === 'off') { return; }
+			e.preventDefault();
+			e.stopImmediatePropagation();
+			e.stopPropagation();
+			if (!(overlay && overlay.root.classList.contains('is-open'))) { openOverlay(searchInputNear(trigger), level); }
+		}, true);
+		document.addEventListener('keydown', function (e) {
+			if ((e.key === 'Escape' || e.keyCode === 27) && overlay && overlay.root.classList.contains('is-open')) {
+				closeOverlay();
+			}
+		});
+		window.addEventListener('focus', function () {
+			if (overlay && overlay.root.classList.contains('is-open') && document.activeElement !== overlay.input) {
+				overlay.input.focus();
+			}
+		});
+		// Leaving the page (or closing the tab) with previews still showing ends that session.
+		window.addEventListener('pagehide', function () {
+			for (var k = 0; k < allLives.length; k++) {
+				if (allLives[k].session) { allLives[k].endSession('abandon'); }
+			}
+		});
+	}
+
+	if (document.readyState === 'loading') {
+		document.addEventListener('DOMContentLoaded', init);
+	} else {
+		init();
+	}
+})();

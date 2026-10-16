@@ -52,6 +52,52 @@ function fw_si_prepare_content_block_dom( string $html ): ?DOMDocument {
 }
 
 /**
+ * Tags whose text must not run into the next element's text ("Hall 100</dd><dt>Hours" → "Hall 100 Hours").
+ * Inline tags (span, strong, a…) are left out so "Funnel<strong>Won</strong>" stays one word.
+ */
+const FW_SI_BLOCK_TEXT_TAGS = [
+  'address', 'article', 'aside', 'blockquote', 'br', 'caption', 'dd', 'details', 'div', 'dl', 'dt',
+  'fieldset', 'figcaption', 'figure', 'footer', 'form', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header',
+  'hr', 'legend', 'li', 'main', 'nav', 'ol', 'option', 'p', 'pre', 'section', 'summary', 'table',
+  'tbody', 'td', 'tfoot', 'th', 'thead', 'tr', 'ul',
+];
+
+/**
+ * Text of a DOM node, with a space where block, list, table, and definition elements meet.
+ *
+ * @param DOMNode $node Node.
+ * @return string
+ */
+function fw_si_dom_block_text( DOMNode $node ): string {
+  if ( $node->nodeType === XML_TEXT_NODE || $node->nodeType === XML_CDATA_SECTION_NODE ) {
+    return (string) $node->nodeValue;
+  }
+  if ( ! $node->hasChildNodes() ) {
+    return ( $node->nodeType === XML_ELEMENT_NODE && in_array( strtolower( $node->nodeName ), FW_SI_BLOCK_TEXT_TAGS, true ) ) ? ' ' : '';
+  }
+  $out = '';
+  foreach ( $node->childNodes as $child ) {
+    if ( $child->nodeType === XML_ELEMENT_NODE && in_array( strtolower( $child->nodeName ), FW_SI_BLOCK_TEXT_TAGS, true ) ) {
+      $out .= ' ' . fw_si_dom_block_text( $child ) . ' ';
+    } elseif ( $child->nodeType === XML_TEXT_NODE || $child->nodeType === XML_CDATA_SECTION_NODE || $child->nodeType === XML_ELEMENT_NODE ) {
+      $out .= fw_si_dom_block_text( $child );
+    }
+  }
+  return $out;
+}
+
+/**
+ * wp_strip_all_tags() with a space where block, list, table, and definition elements meet.
+ *
+ * @param string $html HTML fragment.
+ * @return string
+ */
+function fw_si_strip_tags_block_spaced( string $html ): string {
+  $pattern = '#<(?=/?(?:' . implode( '|', FW_SI_BLOCK_TEXT_TAGS ) . ')\b)#i';
+  return wp_strip_all_tags( (string) preg_replace( $pattern, ' <', $html ) );
+}
+
+/**
  * Extract raw text by zone only (no tokenization, no scoring). Used to send raw zones to the search service.
  *
  * @param int|mixed        $post_id          Post ID.
@@ -108,14 +154,14 @@ function fw_si_extract_raw_zones_from_post( $post_id, $head = null, $post = null
     if ( $dom !== null ) {
       $h1_text = [];
       foreach ( $dom->getElementsByTagName( 'h1' ) as $n ) {
-        $h1_text[] = trim( $n->textContent ?? '' );
+        $h1_text[] = trim( fw_si_dom_block_text( $n ) );
       }
       if ( ! empty( $h1_text ) ) {
         $zones['h1'] = implode( ' ', array_filter( $h1_text ) );
       }
       $h2_text = [];
       foreach ( $dom->getElementsByTagName( 'h2' ) as $n ) {
-        $h2_text[] = trim( $n->textContent ?? '' );
+        $h2_text[] = trim( fw_si_dom_block_text( $n ) );
       }
       if ( ! empty( $h2_text ) ) {
         $zones['h2'] = implode( ' ', array_filter( $h2_text ) );
@@ -123,7 +169,7 @@ function fw_si_extract_raw_zones_from_post( $post_id, $head = null, $post = null
       $h3plus_text = [];
       foreach ( [ 'h3', 'h4', 'h5', 'h6' ] as $tag ) {
         foreach ( $dom->getElementsByTagName( $tag ) as $n ) {
-          $h3plus_text[] = trim( $n->textContent ?? '' );
+          $h3plus_text[] = trim( fw_si_dom_block_text( $n ) );
         }
       }
       if ( ! empty( $h3plus_text ) ) {
@@ -131,7 +177,7 @@ function fw_si_extract_raw_zones_from_post( $post_id, $head = null, $post = null
       }
       $body_el = $dom->getElementsByTagName( 'body' )->item( 0 );
       if ( $body_el ) {
-        $body_text = trim( $body_el->textContent ?? '' );
+        $body_text = trim( fw_si_dom_block_text( $body_el ) );
         if ( $body_text !== '' ) {
           $zones['body'] = $body_text;
         }
@@ -288,9 +334,9 @@ function fw_si_collect_product_searchable_fields( int $post_id ): array {
     $skus[] = $parent_barcode;
   }
 
-  $short = trim( wp_strip_all_tags( (string) $product->get_short_description() ) );
+  $short = trim( fw_si_strip_tags_block_spaced( (string) $product->get_short_description() ) );
   if ( $short !== '' && function_exists( 'fw_si_decode_extracted_text' ) ) {
-    $short = trim( wp_strip_all_tags( fw_si_decode_extracted_text( $short ) ) );
+    $short = trim( fw_si_strip_tags_block_spaced( fw_si_decode_extracted_text( $short ) ) );
   }
 
   // Global + custom product attributes on this product only.
@@ -916,14 +962,14 @@ function fw_si_extract_keywords_from_post( $post_id, $head = null ) {
 
   // H1
   foreach ( $dom->getElementsByTagName( 'h1' ) as $n ) {
-    foreach ( fw_si_tokenize( $n->textContent ) as $t ) {
+    foreach ( fw_si_tokenize( fw_si_dom_block_text( $n ) ) as $t ) {
       $raw_h1[ $t ] = ( $raw_h1[ $t ] ?? 0 ) + 1;
     }
   }
 
   // H2
   foreach ( $dom->getElementsByTagName( 'h2' ) as $n ) {
-    foreach ( fw_si_tokenize( $n->textContent ) as $t ) {
+    foreach ( fw_si_tokenize( fw_si_dom_block_text( $n ) ) as $t ) {
       $raw_h2[ $t ] = ( $raw_h2[ $t ] ?? 0 ) + 1;
     }
   }
@@ -931,7 +977,7 @@ function fw_si_extract_keywords_from_post( $post_id, $head = null ) {
   // H3+
   foreach ( [ 'h3', 'h4', 'h5', 'h6' ] as $tag ) {
     foreach ( $dom->getElementsByTagName( $tag ) as $n ) {
-      foreach ( fw_si_tokenize( $n->textContent ) as $t ) {
+      foreach ( fw_si_tokenize( fw_si_dom_block_text( $n ) ) as $t ) {
         $raw_h3plus[ $t ] = ( $raw_h3plus[ $t ] ?? 0 ) + 1;
       }
     }
@@ -943,7 +989,7 @@ function fw_si_extract_keywords_from_post( $post_id, $head = null ) {
         $body_text     = '';
         $body_el       = $dom->getElementsByTagName( 'body' )->item( 0 );
         if ( $body_el ) {
-          $body_text = trim( $body_el->textContent ?? '' );
+          $body_text = trim( fw_si_dom_block_text( $body_el ) );
           if ( $body_text !== '' ) {
             foreach ( fw_si_tokenize( $body_text ) as $t ) {
               $body_hits[ $t ] = ( $body_hits[ $t ] ?? 0 ) + 1;

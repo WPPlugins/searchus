@@ -31,6 +31,39 @@ add_action(
 );
 
 /**
+ * One-time notice after Analytics was switched on for an existing install.
+ */
+add_action( 'admin_notices', function (): void {
+	if ( get_option( 'fw_si_analytics_default_on_notice', '' ) !== '1' || ! current_user_can( 'manage_options' ) ) {
+		return;
+	}
+	// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only page check for where the notice shows.
+	$page = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : '';
+	if ( $page !== 'searchus' ) {
+		return;
+	}
+	$dismiss = wp_nonce_url( admin_url( 'admin-post.php?action=fw_si_dismiss_analytics_on_notice' ), 'fw_si_dismiss_analytics_on_notice' );
+	echo '<div class="notice notice-info"><p>';
+	esc_html_e( 'SearchUs Analytics is now on. Search counts are stored in this site’s database only and are never sent to SearchUs. They power the Analytics tab and popular search suggestions. You can turn Analytics off any time in the Analytics tab.', 'searchus' );
+	echo ' <a href="' . esc_url( $dismiss ) . '">' . esc_html__( 'Dismiss', 'searchus' ) . '</a>';
+	echo '</p></div>';
+} );
+
+add_action(
+	'admin_post_fw_si_dismiss_analytics_on_notice',
+	function (): void {
+		check_admin_referer( 'fw_si_dismiss_analytics_on_notice' );
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'Forbidden', 'searchus' ) );
+		}
+		delete_option( 'fw_si_analytics_default_on_notice' );
+		$ref = wp_get_referer();
+		wp_safe_redirect( $ref ? $ref : admin_url( 'admin.php?page=searchus' ) );
+		exit;
+	}
+);
+
+/**
  * Register analytics options (allowed to save when settings form is submitted).
  */
 add_action( 'admin_init', function (): void {
@@ -54,7 +87,7 @@ add_action( 'admin_init', function (): void {
 			}
 			return $out;
 		},
-		'default' => '0',
+		'default' => '1',
 	] );
 	register_setting( 'fw_si_settings', FW_SI_OPTION_ANALYTICS_RETENTION_DAYS, [
 		'type'              => 'integer',
@@ -190,13 +223,20 @@ function fw_si_analytics_date_range( string $range, int $retention_days ): array
  *
  * @param array<string, array{query:string,broken_path:string,searches:int,results:int,clicks:int,zeros:int}> $by_key
  * @param array<int, array<string, mixed>> $rows
+ * @param array<string, array{searches:int,clicks:int}> $source_totals Optional per-source searches/clicks.
  */
-function fw_si_analytics_stats_merge_rows( array &$by_key, array $rows ): void {
+function fw_si_analytics_stats_merge_rows( array &$by_key, array $rows, array &$source_totals = [] ): void {
 	foreach ( $rows as $row ) {
 		$q = (string) ( $row['query'] ?? '' );
 		if ( $q === '' ) {
 			continue;
 		}
+		$src = (string) ( $row['source'] ?? '' );
+		if ( ! isset( $source_totals[ $src ] ) ) {
+			$source_totals[ $src ] = [ 'searches' => 0, 'clicks' => 0 ];
+		}
+		$source_totals[ $src ]['searches'] += (int) ( $row['searches'] ?? 0 );
+		$source_totals[ $src ]['clicks']   += (int) ( $row['clicks'] ?? 0 );
 		$bp  = (string) ( $row['broken_path'] ?? '' );
 		$key = $q . "\x1e" . $bp;
 		if ( ! isset( $by_key[ $key ] ) ) {
@@ -221,8 +261,8 @@ function fw_si_analytics_stats_merge_rows( array &$by_key, array $rows ): void {
  *
  * @param string      $date_from    Y-m-d.
  * @param string      $date_to      Y-m-d.
- * @param string|null $source_filter 'search', 'smart404', or null for both.
- * @return array{ top_searches: array, zero_result_queries: array, recovered_result_queries: array, ctr_by_url: array, searches_by_local_hour: int[], aggregate_totals: array<string,int> }
+ * @param string|string[]|null $source_filter 'search', 'live', 'smart404', a list of those, or null for all.
+ * @return array{ top_searches: array, zero_result_queries: array, recovered_result_queries: array, ctr_by_url: array, searches_by_local_hour: int[], aggregate_totals: array<string,int>, live_summary: array<string,int> }
  */
 function fw_si_analytics_get_stats( string $date_from, string $date_to, $source_filter ): array {
 	$empty_agg = static function (): array {
@@ -233,6 +273,7 @@ function fw_si_analytics_get_stats( string $date_from, string $date_to, $source_
 			'recovered'                  => 0,
 			'zero_queries_searches'      => 0,
 			'recovered_queries_searches' => 0,
+			'carts'                      => 0,
 		];
 	};
 	$debug = function_exists( 'fw_si_analytics_debug_log' ) && fw_si_analytics_debug_log();
@@ -247,6 +288,7 @@ function fw_si_analytics_get_stats( string $date_from, string $date_to, $source_
 			'ctr_by_url'               => [],
 			'searches_by_local_hour'   => array_fill( 0, 24, 0 ),
 			'aggregate_totals'         => $empty_agg(),
+			'live_summary'             => [],
 		];
 	}
 	if ( function_exists( 'fw_si_analytics_table_exists' ) && ! fw_si_analytics_table_exists() && function_exists( 'fw_si_analytics_install_tables' ) ) {
@@ -255,7 +297,7 @@ function fw_si_analytics_get_stats( string $date_from, string $date_to, $source_
 	global $wpdb;
 	$table = $wpdb->prefix . FW_SI_ANALYTICS_TABLE_QUERY_STATS;
 	if ( $debug ) {
-		$sf_dbg = $source_filter === null ? 'null' : (string) $source_filter;
+		$sf_dbg = $source_filter === null ? 'null' : implode( ',', (array) $source_filter );
 		fw_si_plugin_diagnostic_log( '[FW_SI_ANALYTICS] get_stats table=' . $table . ' date_from=' . $date_from . ' date_to=' . $date_to . ' source_filter=' . $sf_dbg );
 	}
 	$today       = fw_si_analytics_local_date_start_of_today_minus_days( 0 );
@@ -267,61 +309,47 @@ function fw_si_analytics_get_stats( string $date_from, string $date_to, $source_
 	$daily_to    = min( $date_to, $daily_cap );
 
 	$by_key = [];
+	// One source, a list of sources, or null for every source.
+	$sources       = $source_filter === null ? [] : array_values( array_intersect( (array) $source_filter, [ 'search', 'live', 'smart404' ] ) );
+	// Fixed three-slot IN list (padded by repeating) keeps every query fully prepared.
+	$src_in        = array_pad( $sources ? $sources : [ 'search', 'live', 'smart404' ], 3, $sources ? $sources[0] : 'search' );
+	$smart404_only = $sources === [ 'smart404' ];
+	$source_totals = [];
 
 	if ( $hourly_from <= $hourly_to && defined( 'FW_SI_ANALYTICS_TABLE_QUERY_STATS_HOURLY' ) ) {
 		$hour_table = $wpdb->prefix . FW_SI_ANALYTICS_TABLE_QUERY_STATS_HOURLY;
-		if ( $source_filter === 'search' || $source_filter === 'smart404' ) {
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Analytics custom hourly table.
-			$h_rows = $wpdb->get_results(
-				$wpdb->prepare(
-					'SELECT query, broken_path, source, SUM(search_count) AS searches, SUM(total_results_returned) AS results, SUM(click_count) AS clicks, SUM(zero_results_count) AS zeros FROM `' . esc_sql( $hour_table ) . '` WHERE stat_local_date >= %s AND stat_local_date <= %s AND source = %s GROUP BY query, broken_path, source',
-					$hourly_from,
-					$hourly_to,
-					$source_filter
-				),
-				ARRAY_A
-			);
-		} else {
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-			$h_rows = $wpdb->get_results(
-				$wpdb->prepare(
-					'SELECT query, broken_path, source, SUM(search_count) AS searches, SUM(total_results_returned) AS results, SUM(click_count) AS clicks, SUM(zero_results_count) AS zeros FROM `' . esc_sql( $hour_table ) . '` WHERE stat_local_date >= %s AND stat_local_date <= %s GROUP BY query, broken_path, source',
-					$hourly_from,
-					$hourly_to
-				),
-				ARRAY_A
-			);
-		}
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Analytics custom hourly table.
+		$h_rows = $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT query, broken_path, source, SUM(search_count) AS searches, SUM(total_results_returned) AS results, SUM(click_count) AS clicks, SUM(zero_results_count) AS zeros FROM `' . esc_sql( $hour_table ) . '` WHERE stat_local_date >= %s AND stat_local_date <= %s AND source IN (%s, %s, %s) GROUP BY query, broken_path, source',
+				$hourly_from,
+				$hourly_to,
+				$src_in[0],
+				$src_in[1],
+				$src_in[2]
+			),
+			ARRAY_A
+		);
 		if ( is_array( $h_rows ) ) {
-			fw_si_analytics_stats_merge_rows( $by_key, $h_rows );
+			fw_si_analytics_stats_merge_rows( $by_key, $h_rows, $source_totals );
 		}
 	}
 
 	if ( $daily_from <= $daily_to ) {
-		if ( $source_filter === 'search' || $source_filter === 'smart404' ) {
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Analytics custom daily table.
-			$d_rows = $wpdb->get_results(
-				$wpdb->prepare(
-					'SELECT query, broken_path, source, SUM(search_count) AS searches, SUM(total_results_returned) AS results, SUM(click_count) AS clicks, SUM(zero_results_count) AS zeros FROM `' . esc_sql( $table ) . '` WHERE stat_date >= %s AND stat_date <= %s AND source = %s GROUP BY query, broken_path, source',
-					$daily_from,
-					$daily_to,
-					$source_filter
-				),
-				ARRAY_A
-			);
-		} else {
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-			$d_rows = $wpdb->get_results(
-				$wpdb->prepare(
-					'SELECT query, broken_path, source, SUM(search_count) AS searches, SUM(total_results_returned) AS results, SUM(click_count) AS clicks, SUM(zero_results_count) AS zeros FROM `' . esc_sql( $table ) . '` WHERE stat_date >= %s AND stat_date <= %s GROUP BY query, broken_path, source',
-					$daily_from,
-					$daily_to
-				),
-				ARRAY_A
-			);
-		}
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Analytics custom daily table.
+		$d_rows = $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT query, broken_path, source, SUM(search_count) AS searches, SUM(total_results_returned) AS results, SUM(click_count) AS clicks, SUM(zero_results_count) AS zeros FROM `' . esc_sql( $table ) . '` WHERE stat_date >= %s AND stat_date <= %s AND source IN (%s, %s, %s) GROUP BY query, broken_path, source',
+				$daily_from,
+				$daily_to,
+				$src_in[0],
+				$src_in[1],
+				$src_in[2]
+			),
+			ARRAY_A
+		);
 		if ( is_array( $d_rows ) ) {
-			fw_si_analytics_stats_merge_rows( $by_key, $d_rows );
+			fw_si_analytics_stats_merge_rows( $by_key, $d_rows, $source_totals );
 		}
 	}
 
@@ -369,7 +397,7 @@ function fw_si_analytics_get_stats( string $date_from, string $date_to, $source_
 
 	$zero_result_queries      = [];
 	$recovered_result_queries = [];
-	if ( $source_filter !== 'smart404' ) {
+	if ( ! $smart404_only ) {
 		foreach ( $by_key as $row ) {
 			if ( (int) $row['zeros'] > 0 ) {
 				$zero_result_queries[] = [
@@ -390,12 +418,30 @@ function fw_si_analytics_get_stats( string $date_from, string $date_to, $source_
 
 	$ctr_by_url  = [];
 	$url_clicks  = [];
-	$accum_click = static function ( array &$bucket, array $rows ): void {
+	// Event marker counts: carts per query key, and per source (went to results page / added to cart).
+	$markers     = [ 'carts_by_key' => [], 'by_source' => [] ];
+	$accum_click = static function ( array &$bucket, array &$markers, array $rows ): void {
 		foreach ( $rows as $urow ) {
 			$uq   = (string) ( $urow['query'] ?? '' );
 			$ubp  = (string) ( $urow['broken_path'] ?? '' );
 			$uurl = (string) ( $urow['click_url'] ?? '' );
 			if ( $uq === '' || $uurl === '' ) {
+				continue;
+			}
+			// Event markers (went to results page, added to cart) are not result clicks.
+			if ( strpos( $uurl, '#searchus-' ) !== false ) {
+				$usrc = (string) ( $urow['source'] ?? '' );
+				$un   = (int) ( $urow['url_clicks'] ?? 0 );
+				if ( ! isset( $markers['by_source'][ $usrc ] ) ) {
+					$markers['by_source'][ $usrc ] = [ 'serp' => 0, 'cart' => 0 ];
+				}
+				if ( defined( 'FW_SI_ANALYTICS_MARKER_ADD_TO_CART' ) && strpos( $uurl, FW_SI_ANALYTICS_MARKER_ADD_TO_CART ) !== false ) {
+					$markers['by_source'][ $usrc ]['cart'] += $un;
+					$mk                                     = $uq . "\x1e" . $ubp;
+					$markers['carts_by_key'][ $mk ]         = ( $markers['carts_by_key'][ $mk ] ?? 0 ) + $un;
+				} elseif ( defined( 'FW_SI_ANALYTICS_MARKER_RESULTS_PAGE' ) && strpos( $uurl, FW_SI_ANALYTICS_MARKER_RESULTS_PAGE ) !== false ) {
+					$markers['by_source'][ $usrc ]['serp'] += $un;
+				}
 				continue;
 			}
 			$uk = $uq . "\x1e" . $ubp . "\x1e" . $uurl;
@@ -413,60 +459,57 @@ function fw_si_analytics_get_stats( string $date_from, string $date_to, $source_
 
 	if ( $hourly_from <= $hourly_to && defined( 'FW_SI_ANALYTICS_TABLE_CLICK_URL_HOURLY' ) ) {
 		$ch_table = $wpdb->prefix . FW_SI_ANALYTICS_TABLE_CLICK_URL_HOURLY;
-		if ( $source_filter === 'search' || $source_filter === 'smart404' ) {
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Analytics click URL hourly table.
-			$c_rows = $wpdb->get_results(
-				$wpdb->prepare(
-					'SELECT query, broken_path, click_url, SUM(click_count) AS url_clicks FROM `' . esc_sql( $ch_table ) . '` WHERE stat_local_date >= %s AND stat_local_date <= %s AND source = %s GROUP BY query, broken_path, click_url',
-					$hourly_from,
-					$hourly_to,
-					$source_filter
-				),
-				ARRAY_A
-			);
-		} else {
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-			$c_rows = $wpdb->get_results(
-				$wpdb->prepare(
-					'SELECT query, broken_path, click_url, SUM(click_count) AS url_clicks FROM `' . esc_sql( $ch_table ) . '` WHERE stat_local_date >= %s AND stat_local_date <= %s GROUP BY query, broken_path, click_url',
-					$hourly_from,
-					$hourly_to
-				),
-				ARRAY_A
-			);
-		}
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Analytics click URL hourly table.
+		$c_rows = $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT query, broken_path, source, click_url, SUM(click_count) AS url_clicks FROM `' . esc_sql( $ch_table ) . '` WHERE stat_local_date >= %s AND stat_local_date <= %s AND source IN (%s, %s, %s) GROUP BY query, broken_path, source, click_url',
+				$hourly_from,
+				$hourly_to,
+				$src_in[0],
+				$src_in[1],
+				$src_in[2]
+			),
+			ARRAY_A
+		);
 		if ( is_array( $c_rows ) ) {
-			$accum_click( $url_clicks, $c_rows );
+			$accum_click( $url_clicks, $markers, $c_rows );
 		}
 	}
 
 	if ( $daily_from <= $daily_to && defined( 'FW_SI_ANALYTICS_TABLE_CLICK_URL' ) ) {
 		$click_table = $wpdb->prefix . FW_SI_ANALYTICS_TABLE_CLICK_URL;
-		if ( $source_filter === 'search' || $source_filter === 'smart404' ) {
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Analytics click URL daily table.
-			$c2_rows = $wpdb->get_results(
-				$wpdb->prepare(
-					'SELECT query, broken_path, click_url, SUM(click_count) AS url_clicks FROM `' . esc_sql( $click_table ) . '` WHERE stat_date >= %s AND stat_date <= %s AND source = %s GROUP BY query, broken_path, click_url',
-					$daily_from,
-					$daily_to,
-					$source_filter
-				),
-				ARRAY_A
-			);
-		} else {
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-			$c2_rows = $wpdb->get_results(
-				$wpdb->prepare(
-					'SELECT query, broken_path, click_url, SUM(click_count) AS url_clicks FROM `' . esc_sql( $click_table ) . '` WHERE stat_date >= %s AND stat_date <= %s GROUP BY query, broken_path, click_url',
-					$daily_from,
-					$daily_to
-				),
-				ARRAY_A
-			);
-		}
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Analytics click URL daily table.
+		$c2_rows = $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT query, broken_path, source, click_url, SUM(click_count) AS url_clicks FROM `' . esc_sql( $click_table ) . '` WHERE stat_date >= %s AND stat_date <= %s AND source IN (%s, %s, %s) GROUP BY query, broken_path, source, click_url',
+				$daily_from,
+				$daily_to,
+				$src_in[0],
+				$src_in[1],
+				$src_in[2]
+			),
+			ARRAY_A
+		);
 		if ( is_array( $c2_rows ) ) {
-			$accum_click( $url_clicks, $c2_rows );
+			$accum_click( $url_clicks, $markers, $c2_rows );
 		}
+	}
+
+	foreach ( $top_searches as $ti => $ts_row ) {
+		$top_searches[ $ti ]['carts'] = (int) ( $markers['carts_by_key'][ $ts_row['query'] . "\x1e" . $ts_row['broken_path'] ] ?? 0 );
+	}
+	$aggregate_totals['carts'] = (int) array_sum( $markers['carts_by_key'] );
+
+	// Live sessions = sessions that ended in the dropdown (live search rows) + sessions that went on to the results page.
+	$live_summary = [];
+	if ( ! $sources || in_array( 'live', $sources, true ) ) {
+		$live_dropdown = (int) ( $source_totals['live']['searches'] ?? 0 );
+		$live_to_serp  = (int) ( $markers['by_source']['live']['serp'] ?? 0 );
+		$live_summary  = [
+			'sessions'        => $live_dropdown + $live_to_serp,
+			'dropdown_clicks' => (int) ( $source_totals['live']['clicks'] ?? 0 ),
+			'to_results_page' => $live_to_serp,
+		];
 	}
 
 	usort(
@@ -489,7 +532,7 @@ function fw_si_analytics_get_stats( string $date_from, string $date_to, $source_
 			'clicks'      => $url_clicks_i,
 			'ctr'         => $ctr,
 		];
-		if ( $source_filter === 'smart404' ) {
+		if ( $smart404_only ) {
 			$zeros     = isset( $by_key[ $lookup ] ) ? (int) $by_key[ $lookup ]['zeros'] : 0;
 			$recovered = max( 0, $searches - $zeros );
 			$row['recovered']     = $recovered;
@@ -503,7 +546,7 @@ function fw_si_analytics_get_stats( string $date_from, string $date_to, $source_
 	 * while aggregate_totals / top_searches still show recovery attempts — UI looked like “Totals only”.
 	 * Mirror top_searches into ctr_by_url (empty click_url) so detail rows match the first two tabs.
 	 */
-	if ( $source_filter === 'smart404' && count( $ctr_by_url ) === 0 && count( $top_searches ) > 0 ) {
+	if ( $smart404_only && count( $ctr_by_url ) === 0 && count( $top_searches ) > 0 ) {
 		foreach ( $top_searches as $ts ) {
 			$searches  = (int) $ts['searches'];
 			$zeros     = (int) $ts['zeros'];
@@ -526,7 +569,7 @@ function fw_si_analytics_get_stats( string $date_from, string $date_to, $source_
 	 * Main SERP (and combined) CTR rows normally come from click_url aggregates only. With searches
 	 * but no per-URL click rows yet, ctr_by_url was empty while totals still showed searches.
 	 */
-	if ( $source_filter !== 'smart404' && count( $ctr_by_url ) === 0 && count( $top_searches ) > 0 ) {
+	if ( ! $smart404_only && count( $ctr_by_url ) === 0 && count( $top_searches ) > 0 ) {
 		foreach ( $top_searches as $ts ) {
 			$searches = (int) $ts['searches'];
 			$clicks   = (int) $ts['clicks'];
@@ -544,28 +587,18 @@ function fw_si_analytics_get_stats( string $date_from, string $date_to, $source_
 	$searches_by_local_hour = array_fill( 0, 24, 0 );
 	if ( $hourly_from <= $hourly_to && defined( 'FW_SI_ANALYTICS_TABLE_QUERY_STATS_HOURLY' ) ) {
 		$hour_table = $wpdb->prefix . FW_SI_ANALYTICS_TABLE_QUERY_STATS_HOURLY;
-		if ( $source_filter === 'search' || $source_filter === 'smart404' ) {
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-			$hutc = $wpdb->get_results(
-				$wpdb->prepare(
-					'SELECT hour_start_utc, SUM(search_count) AS sc FROM `' . esc_sql( $hour_table ) . '` WHERE stat_local_date >= %s AND stat_local_date <= %s AND source = %s GROUP BY hour_start_utc',
-					$hourly_from,
-					$hourly_to,
-					$source_filter
-				),
-				ARRAY_A
-			);
-		} else {
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-			$hutc = $wpdb->get_results(
-				$wpdb->prepare(
-					'SELECT hour_start_utc, SUM(search_count) AS sc FROM `' . esc_sql( $hour_table ) . '` WHERE stat_local_date >= %s AND stat_local_date <= %s GROUP BY hour_start_utc',
-					$hourly_from,
-					$hourly_to
-				),
-				ARRAY_A
-			);
-		}
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$hutc = $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT hour_start_utc, SUM(search_count) AS sc FROM `' . esc_sql( $hour_table ) . '` WHERE stat_local_date >= %s AND stat_local_date <= %s AND source IN (%s, %s, %s) GROUP BY hour_start_utc',
+				$hourly_from,
+				$hourly_to,
+				$src_in[0],
+				$src_in[1],
+				$src_in[2]
+			),
+			ARRAY_A
+		);
 		if ( is_array( $hutc ) ) {
 			try {
 				$utz   = fw_si_analytics_effective_timezone();
@@ -595,6 +628,7 @@ function fw_si_analytics_get_stats( string $date_from, string $date_to, $source_
 		'ctr_by_url'               => $ctr_by_url,
 		'searches_by_local_hour'   => array_values( $searches_by_local_hour ),
 		'aggregate_totals'         => $aggregate_totals,
+		'live_summary'             => $live_summary,
 	];
 }
 
@@ -660,21 +694,20 @@ add_action( 'wp_ajax_fw_si_analytics_fetch', function (): void {
 	if ( ! in_array( $retention_fetch, [ 30, 90, 365 ], true ) ) {
 		$retention_fetch = 90;
 	}
-	$include_smart404 = fw_si_public_query_string( 'include_smart404', '' ) === '1';
+	// "Searches from" filter: search_live (default), search, live, smart404, all. Smart 404s panel sends source=smart404.
 	$source_only = sanitize_key( fw_si_public_query_string( 'source', '' ) );
-	if ( $source_only === '' ) {
-		$source_only = null;
-	}
-	if ( $source_only === 'smart404' ) {
-		$source_filter = 'smart404';
-	} elseif ( $include_smart404 ) {
-		$source_filter = null;
-	} else {
-		$source_filter = 'search';
-	}
+	$sources_key = $source_only === 'smart404' ? 'smart404' : sanitize_key( fw_si_public_query_string( 'sources', 'search_live' ) );
+	$source_map  = [
+		'search_live' => [ 'search', 'live' ],
+		'search'      => 'search',
+		'live'        => 'live',
+		'smart404'    => 'smart404',
+		'all'         => null,
+	];
+	$source_filter = array_key_exists( $sources_key, $source_map ) ? $source_map[ $sources_key ] : $source_map['search_live'];
 	list( $date_from, $date_to ) = fw_si_analytics_date_range( $range, $retention_fetch );
 	if ( function_exists( 'fw_si_analytics_debug_log' ) && fw_si_analytics_debug_log() ) {
-		$sf_fetch = $source_filter === null ? 'null' : (string) $source_filter;
+		$sf_fetch = $source_filter === null ? 'null' : implode( ',', (array) $source_filter );
 		fw_si_plugin_diagnostic_log( '[FW_SI_ANALYTICS] fetch range=' . $range . ' date_from=' . $date_from . ' date_to=' . $date_to . ' source_filter=' . $sf_fetch );
 	}
 	$data = fw_si_analytics_get_stats( $date_from, $date_to, $source_filter );
@@ -698,7 +731,7 @@ function fw_si_analytics_render_panel( bool $smart404_only ): void {
 	if ( ! in_array( $retention, [ 30, 90, 365 ], true ) ) {
 		$retention = 90;
 	}
-	$include_smart404 = (bool) get_option( 'fw_si_analytics_include_smart404', false );
+	$fw_si_analytics_woo = ! $smart404_only && class_exists( 'WooCommerce' );
 	$panel_id = $smart404_only ? 'fw-si-analytics-smart404' : 'fw-si-analytics-main';
 	$fetch_nonce = current_user_can( 'manage_options' ) ? wp_create_nonce( 'fw_si_analytics_fetch' ) : '';
 	?>
@@ -709,7 +742,7 @@ function fw_si_analytics_render_panel( bool $smart404_only ): void {
 	/* translators: 1: Current page number, 2: Total number of pages. */
 	$fw_si_analytics_i18n_page_of = __( 'Page %1$d of %2$d', 'searchus' );
 	?>
-	<div id="<?php echo esc_attr( $panel_id ); ?>" class="fw-si-analytics-panel" data-smart404-only="<?php echo $smart404_only ? '1' : '0'; ?>" data-analytics-disabled="<?php echo $analytics_panel_disabled ? '1' : '0'; ?>" data-nonce="<?php echo esc_attr( $fetch_nonce ); ?>" data-label-totals="<?php echo esc_attr( __( 'Totals', 'searchus' ) ); ?>" data-analytics-hourly-searches-label="<?php echo esc_attr( __( 'Searches:', 'searchus' ) ); ?>" data-i18n-analytics-previous="<?php echo esc_attr( __( 'Previous', 'searchus' ) ); ?>" data-i18n-analytics-next="<?php echo esc_attr( __( 'Next', 'searchus' ) ); ?>" data-i18n-analytics-rows="<?php echo esc_attr( $fw_si_analytics_i18n_rows ); ?>" data-i18n-analytics-per-page="<?php echo esc_attr( __( 'Results Per Page:', 'searchus' ) ); ?>" data-i18n-analytics-all="<?php echo esc_attr( __( 'All', 'searchus' ) ); ?>" data-i18n-analytics-page-of="<?php echo esc_attr( $fw_si_analytics_i18n_page_of ); ?>">
+	<div id="<?php echo esc_attr( $panel_id ); ?>" class="fw-si-analytics-panel" data-smart404-only="<?php echo $smart404_only ? '1' : '0'; ?>" data-analytics-disabled="<?php echo $analytics_panel_disabled ? '1' : '0'; ?>" data-nonce="<?php echo esc_attr( $fetch_nonce ); ?>" data-label-totals="<?php echo esc_attr( __( 'Totals', 'searchus' ) ); ?>" data-analytics-hourly-searches-label="<?php echo esc_attr( __( 'Searches:', 'searchus' ) ); ?>" data-i18n-analytics-previous="<?php echo esc_attr( __( 'Previous', 'searchus' ) ); ?>" data-i18n-analytics-next="<?php echo esc_attr( __( 'Next', 'searchus' ) ); ?>" data-i18n-analytics-rows="<?php echo esc_attr( $fw_si_analytics_i18n_rows ); ?>" data-i18n-analytics-per-page="<?php echo esc_attr( __( 'Results Per Page:', 'searchus' ) ); ?>" data-i18n-analytics-all="<?php echo esc_attr( __( 'All', 'searchus' ) ); ?>" data-i18n-analytics-page-of="<?php echo esc_attr( $fw_si_analytics_i18n_page_of ); ?>" data-woo="<?php echo $fw_si_analytics_woo ? '1' : '0'; ?>">
 		<h2><?php echo $smart404_only ? esc_html__( 'Smart 404s Analytics', 'searchus' ) : esc_html__( 'Analytics', 'searchus' ); ?></h2>
 
 		<?php if ( $smart404_only ) : ?>
@@ -765,7 +798,7 @@ function fw_si_analytics_render_panel( bool $smart404_only ): void {
 							<input type="checkbox" name="fw_si_analytics_enabled" value="1" id="fw-si-analytics-main-enable" class="fw-si-analytics-main-enable" autocomplete="off"<?php checked( $opt_analytics_enabled ); ?> />
 							<?php esc_html_e( 'Record Search Queries, Zero-Results and Click Metrics', 'searchus' ); ?>
 						</label>
-						<p class="description"><?php esc_html_e( 'When enabled, each search (and optional result click) is aggregated by query and date. No personal data is stored.', 'searchus' ); ?></p>
+						<p class="description"><?php esc_html_e( 'On by default. Each search and result click is counted by search words and date in this site’s own database. Nothing is sent to SearchUs, and no personal data or cookies are used. Popular searches in Predictive Search are chosen from these counts, so turning this off also stops those suggestions.', 'searchus' ); ?></p>
 					</td>
 				</tr>
 			</table>
@@ -788,9 +821,9 @@ function fw_si_analytics_render_panel( bool $smart404_only ): void {
 				<th scope="row"><?php esc_html_e( 'Data Retention', 'searchus' ); ?></th>
 				<td>
 					<select name="fw_si_analytics_retention_days" id="fw_si_analytics_retention_days_main" class="fw-si-analytics-retention-sync regular-text"<?php echo $main_dependents_enabled ? '' : ' disabled="disabled"'; ?>>
-						<option value="30" <?php selected( $retention, 30 ); ?>><?php esc_html_e( '30 days', 'searchus' ); ?></option>
-						<option value="90" <?php selected( $retention, 90 ); ?>><?php esc_html_e( '90 days', 'searchus' ); ?></option>
-						<option value="365" <?php selected( $retention, 365 ); ?>><?php esc_html_e( '365 days', 'searchus' ); ?></option>
+						<option value="30" <?php selected( $retention, 30 ); ?>><?php esc_html_e( '30 Days', 'searchus' ); ?></option>
+						<option value="90" <?php selected( $retention, 90 ); ?>><?php esc_html_e( '90 Days', 'searchus' ); ?></option>
+						<option value="365" <?php selected( $retention, 365 ); ?>><?php esc_html_e( '365 Days', 'searchus' ); ?></option>
 					</select>
 					<p class="description"><?php esc_html_e( 'Older data is removed daily by a scheduled task. Chart time ranges cannot go further back than this—wider presets are hidden automatically.', 'searchus' ); ?></p>
 				</td>
@@ -849,17 +882,45 @@ function fw_si_analytics_render_panel( bool $smart404_only ): void {
 		}
 			?>
 		<?php if ( ! $smart404_only ) : ?>
-			<label style="margin-left:12px;">
-				<?php if ( $analytics_panel_disabled ) : ?>
-					<input type="checkbox" disabled="disabled" class="fw-si-analytics-include-smart404" autocomplete="off" <?php checked( $include_smart404 ); ?> />
-				<?php else : ?>
-					<input type="hidden" name="fw_si_analytics_include_smart404" value="0" />
-					<input type="checkbox" name="fw_si_analytics_include_smart404" value="1" class="fw-si-analytics-include-smart404" <?php checked( $include_smart404 ); ?> />
-				<?php endif; ?>
-				<?php esc_html_e( 'Include Smart 404 recovery searches', 'searchus' ); ?>
+			<label style="margin-left:12px;display:inline-block;white-space:nowrap;">
+				<?php esc_html_e( 'Searches from:', 'searchus' ); ?>
+				<select class="fw-si-analytics-sources" autocomplete="off"<?php echo $analytics_panel_disabled ? ' disabled="disabled"' : ''; ?>>
+					<option value="search_live" selected="selected"><?php esc_html_e( 'Results Page + Predictive Search', 'searchus' ); ?></option>
+					<option value="search"><?php esc_html_e( 'Results Page', 'searchus' ); ?></option>
+					<option value="live"><?php esc_html_e( 'Predictive Search', 'searchus' ); ?></option>
+					<option value="smart404"><?php esc_html_e( 'Smart 404', 'searchus' ); ?></option>
+					<option value="all"><?php esc_html_e( 'All', 'searchus' ); ?></option>
+				</select>
 			</label>
 		<?php endif; ?>
 		</div>
+
+		<?php if ( ! $smart404_only ) : ?>
+			<div class="fw-si-analytics-summary" style="display:none;margin-top:16px;gap:12px;flex-wrap:wrap;">
+				<div class="fw-si-analytics-summary__card" data-summary="searches" title="<?php echo esc_attr__( 'Searches counted in this range for the sources chosen above.', 'searchus' ); ?>">
+					<strong class="fw-si-analytics-summary__value">0</strong>
+					<span><?php esc_html_e( 'Total searches', 'searchus' ); ?></span>
+				</div>
+				<div class="fw-si-analytics-summary__card" data-summary="live_sessions" title="<?php echo esc_attr__( 'Shoppers who typed in a Predictive Search box: sessions that ended in the dropdown plus sessions that went on to the results page.', 'searchus' ); ?>">
+					<strong class="fw-si-analytics-summary__value">0</strong>
+					<span><?php esc_html_e( 'Predictive sessions', 'searchus' ); ?></span>
+				</div>
+				<div class="fw-si-analytics-summary__card" data-summary="dropdown_rate" title="<?php echo esc_attr__( 'Share of predictive sessions where the shopper clicked a result in the dropdown.', 'searchus' ); ?>">
+					<strong class="fw-si-analytics-summary__value">0%</strong>
+					<span><?php esc_html_e( 'Dropdown click rate', 'searchus' ); ?></span>
+				</div>
+				<div class="fw-si-analytics-summary__card" data-summary="to_results" title="<?php echo esc_attr__( 'Predictive sessions that continued to the full results page. Those searches are counted once, under Results page.', 'searchus' ); ?>">
+					<strong class="fw-si-analytics-summary__value">0</strong>
+					<span><?php esc_html_e( 'Went to results page', 'searchus' ); ?></span>
+				</div>
+				<?php if ( $fw_si_analytics_woo ) : ?>
+					<div class="fw-si-analytics-summary__card" data-summary="carts" title="<?php echo esc_attr__( 'Products added to the cart straight from search results (Buy Now / Add to cart buttons).', 'searchus' ); ?>">
+						<strong class="fw-si-analytics-summary__value">0</strong>
+						<span><?php esc_html_e( 'Added to Cart', 'searchus' ); ?></span>
+					</div>
+				<?php endif; ?>
+			</div>
+		<?php endif; ?>
 
 		<div class="fw-si-analytics-tables" style="margin-top:16px;">
 			<div class="fw-si-analytics-loading" style="display:none;"><?php esc_html_e( 'Loading…', 'searchus' ); ?></div>
@@ -868,7 +929,7 @@ function fw_si_analytics_render_panel( bool $smart404_only ): void {
 				if ( $smart404_only ) {
 					echo esc_html__( 'No Smart 404 recovery data for the selected period. Visit a non-existent URL with Smart 404 enabled, or try a wider time range.', 'searchus' );
 				} else {
-					echo wp_kses_post( __( 'No data for the selected period. Run searches from your search page (e.g. <code>/searchus/?view=all&amp;s=your-query</code>) to see metrics here. Make sure &quot;Enable Analytics&quot; is checked above. Try a wider time range (up to your retention setting) if you expect older data. If you use Smart 404 recovery, check &quot;Include Smart 404 recovery searches&quot; to see those queries.', 'searchus' ) );
+					echo wp_kses_post( __( 'No data for the selected period. Run searches from your search page (e.g. <code>/searchus/?view=all&amp;s=your-query</code>) to see metrics here. Make sure &quot;Enable Analytics&quot; is checked above. Try a wider time range (up to your retention setting) if you expect older data. To see Smart 404 recovery searches, choose &quot;Smart 404&quot; or &quot;All&quot; under &quot;Searches from&quot;.', 'searchus' ) );
 				}
 				?>
 			</p>
@@ -902,7 +963,7 @@ function fw_si_analytics_render_panel( bool $smart404_only ): void {
 						<div class="fw-si-analytics-datatable">
 							<div class="fw-si-analytics-table-meta fw-si-analytics-table-meta--top" aria-live="polite"></div>
 							<table class="widefat striped fw-si-analytics-table" data-table="top_searches">
-								<thead><tr><th><?php esc_html_e( 'Query', 'searchus' ); ?></th><th><?php esc_html_e( 'Searches', 'searchus' ); ?></th><th><?php esc_html_e( 'Clicks', 'searchus' ); ?></th><th><?php esc_html_e( 'Zero results', 'searchus' ); ?></th></tr></thead>
+								<thead><tr><th><?php esc_html_e( 'Query', 'searchus' ); ?></th><th><?php esc_html_e( 'Searches', 'searchus' ); ?></th><th><?php esc_html_e( 'Clicks', 'searchus' ); ?></th><th><?php esc_html_e( 'Zero Results', 'searchus' ); ?></th><?php if ( $fw_si_analytics_woo ) : ?><th><?php esc_html_e( 'Added to Cart', 'searchus' ); ?></th><?php endif; ?></tr></thead>
 								<tbody></tbody>
 							</table>
 							<div class="fw-si-analytics-table-meta fw-si-analytics-table-meta--bottom" aria-live="polite"></div>
@@ -914,7 +975,7 @@ function fw_si_analytics_render_panel( bool $smart404_only ): void {
 						<div class="fw-si-analytics-datatable">
 							<div class="fw-si-analytics-table-meta fw-si-analytics-table-meta--top" aria-live="polite"></div>
 							<table class="widefat striped fw-si-analytics-table" data-table="zero_result_queries">
-								<thead><tr><th><?php esc_html_e( 'Query', 'searchus' ); ?></th><th><?php esc_html_e( 'Zero count', 'searchus' ); ?></th><th><?php esc_html_e( 'Searches', 'searchus' ); ?></th></tr></thead>
+								<thead><tr><th><?php esc_html_e( 'Query', 'searchus' ); ?></th><th><?php esc_html_e( 'Zero Count', 'searchus' ); ?></th><th><?php esc_html_e( 'Searches', 'searchus' ); ?></th></tr></thead>
 								<tbody></tbody>
 							</table>
 							<div class="fw-si-analytics-table-meta fw-si-analytics-table-meta--bottom" aria-live="polite"></div>

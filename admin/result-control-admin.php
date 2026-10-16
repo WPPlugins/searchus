@@ -274,13 +274,13 @@ function fw_si_render_serp_reordering_panel(): void {
 		<div id="fw-si-rc-reorder-root" class="fw-si-rc-reorder-root" data-can-save="<?php echo $enabled ? '1' : '0'; ?>">
 			<p class="description"><?php printf(
 				/* translators: %d: max results (e.g. 25) */
-				esc_html__( 'Enter a query like visitors would on your live SERP. We load up to %d rows: matching injections and organic results use the same merge as the live SERP. Use the dropdown on each row to set position (Result 1 = top). Saving stores the full order, including injection keys (fw_si_inject:…) when you move promoted rows—re-save a rule after this update if the “Order (IDs)” column was missing injections. Use the fixed Save button on the right; pin rules use synonym-aware query matching.', 'searchus' ),
+				esc_html__( 'Enter a query like visitors would on your live SERP. We load up to %d rows: matching injections and organic results use the same merge as the live SERP. Use the dropdown on each row to set position (Result 1 = top). Saving stores the full order, including injection keys (fw_si_inject:…) when you move promoted rows—re-save a rule after this update if the “Order (IDs)” column was missing injections. Use the fixed Save button on the right. A rule applies when the visitor’s search contains every word of its query (other words may be added; synonyms count), so a rule for “search ads” applies to “google search ads” but not to “search”. When several rules apply, the one matching the most words wins.', 'searchus' ),
 				(int) $preview_max
 			); ?></p>
 			<div class="fw-si-rc-preview-search-bar">
 				<label for="fw-si-rc-preview-query" class="screen-reader-text"><?php esc_html_e( 'Search query', 'searchus' ); ?></label>
 				<input type="search" id="fw-si-rc-preview-query" class="regular-text" style="max-width:28em;" placeholder="<?php esc_attr_e( 'Search…', 'searchus' ); ?>" <?php echo $can_edit ? '' : 'disabled '; ?>/>
-				<button type="button" class="button button-primary" id="fw-si-rc-preview-load" <?php echo $can_edit ? '' : 'disabled '; ?>><?php esc_html_e( 'Show results', 'searchus' ); ?></button>
+				<button type="button" class="button button-primary" id="fw-si-rc-preview-load" <?php echo $can_edit ? '' : 'disabled '; ?>><?php esc_html_e( 'Show Results', 'searchus' ); ?></button>
 				<span class="fw-si-rc-status" id="fw-si-rc-preview-status" aria-live="polite"></span>
 			</div>
 			<p id="fw-si-rc-preview-loading" class="description" style="display:none;"><?php esc_html_e( 'Loading results…', 'searchus' ); ?></p>
@@ -299,7 +299,7 @@ function fw_si_render_serp_reordering_panel(): void {
 		);
 		?></p>
 		<table class="widefat striped">
-			<thead><tr><th><?php esc_html_e( 'Query phrase', 'searchus' ); ?></th><th><?php esc_html_e( 'Order (IDs)', 'searchus' ); ?></th><?php if ( $enabled ) : ?><th><?php esc_html_e( 'Action', 'searchus' ); ?></th><?php endif; ?></tr></thead>
+			<thead><tr><th><?php esc_html_e( 'Query Phrase', 'searchus' ); ?></th><th><?php esc_html_e( 'Order (IDs)', 'searchus' ); ?></th><?php if ( $enabled ) : ?><th><?php esc_html_e( 'Action', 'searchus' ); ?></th><?php endif; ?></tr></thead>
 			<tbody id="fw-si-rc-rules-tbody">
 			<?php foreach ( $rules as $rk => $rule ) : ?>
 				<?php
@@ -360,9 +360,9 @@ function fw_si_render_serp_injections_panel(): void {
 				'audio'       => __( 'Audio Files', 'searchus' ),
 			];
 			?>
-			<p class="description"><?php esc_html_e( 'Matching queries (comma = OR, synonym-aware) prepend a promoted row at result # 1–5. Result # and SERP > Reordering stay aligned when you save either tab (per-query rules that include this injection are updated). Duplicate URLs already in organic results are skipped. IDs are assigned as INJ-1, INJ-2, …; the same ID is reused if you remove an injection and add the same URL again (analytics continuity).', 'searchus' ); ?></p>
+			<p class="description"><?php esc_html_e( 'Matching queries (comma = OR) prepend a promoted row at result # 1–5. Each query matches when the visitor’s search contains all of its words (synonyms count). Result # and SERP > Reordering stay aligned when you save either tab (per-query rules that include this injection are updated). Duplicate URLs already in organic results are skipped. IDs are assigned as INJ-1, INJ-2, …; the same ID is reused if you remove an injection and add the same URL again (analytics continuity).', 'searchus' ); ?></p>
 			<?php if ( $enabled && defined( 'FW_SI_OPTION_RESULT_CONTROL_INSERTS' ) ) : ?>
-			<h4><?php esc_html_e( 'Add or edit injection', 'searchus' ); ?></h4>
+			<h4><?php esc_html_e( 'Add or Edit Injection', 'searchus' ); ?></h4>
 			<p class="description"><?php esc_html_e( 'Choose a content type first; the form matches how that type appears on the live SERP. Use Save Changes (floating bar) to save. After a successful save, this form resets so you can add another.', 'searchus' ); ?></p>
 			<input type="hidden" name="<?php echo esc_attr( FW_SI_OPTION_RESULT_CONTROL_INSERTS ); ?>" value="1" />
 			<input type="hidden" name="fw_si_rc_ins_delete_ids" id="fw-si-rc-ins-delete-ids" value="" />
@@ -371,10 +371,10 @@ function fw_si_render_serp_injections_panel(): void {
 			<table class="form-table" role="presentation">
 				<tbody id="fw-si-rc-ins-type-only">
 				<tr>
-					<th><label for="fw-si-rc-ins-type"><?php esc_html_e( 'Content type', 'searchus' ); ?></label></th>
+					<th><label for="fw-si-rc-ins-type"><?php esc_html_e( 'Content Type', 'searchus' ); ?></label></th>
 					<td>
 						<select id="fw-si-rc-ins-type" name="fw_si_rc_ins_content_type"<?php disabled( ! $can_edit ); ?>>
-							<option value=""><?php esc_html_e( 'Please make a selection', 'searchus' ); ?></option>
+							<option value=""><?php esc_html_e( 'Please Make a Selection', 'searchus' ); ?></option>
 							<?php foreach ( $ins_types as $t ) : ?>
 								<option value="<?php echo esc_attr( $t ); ?>"><?php echo esc_html( isset( $ins_type_labels[ $t ] ) ? $ins_type_labels[ $t ] : $t ); ?></option>
 							<?php endforeach; ?>
@@ -410,7 +410,7 @@ function fw_si_render_serp_injections_panel(): void {
 					</td>
 				</tr>
 				<tr id="fw-si-rc-ins-youtube-opts" class="fw-si-rc-ins-video-embed-only" style="display:none;">
-					<th scope="row"><?php esc_html_e( 'YouTube options', 'searchus' ); ?></th>
+					<th scope="row"><?php esc_html_e( 'YouTube Options', 'searchus' ); ?></th>
 					<td>
 						<p class="description"><?php esc_html_e( 'Only applies when the saved embed URL is YouTube (youtube.com/embed/…). Options below merge into the query string (no duplicate keys): checked = add/force that parameter; unchecked = remove it from the URL. If you already put the same parameter in the embed field, these controls overwrite it when checked.', 'searchus' ); ?></p>
 						<ul class="ul-disc" style="margin-left:1.25em;max-width:52em;">
@@ -423,7 +423,7 @@ function fw_si_render_serp_injections_panel(): void {
 							<li><code>start</code> — <?php esc_html_e( 'Start time in seconds (only applied when the field below has a number).', 'searchus' ); ?></li>
 						</ul>
 						<fieldset class="fw-si-rc-ins-yt-fieldset">
-							<legend class="screen-reader-text"><?php esc_html_e( 'YouTube embed parameters', 'searchus' ); ?></legend>
+							<legend class="screen-reader-text"><?php esc_html_e( 'YouTube Embed Parameters', 'searchus' ); ?></legend>
 							<p>
 								<input type="hidden" name="fw_si_rc_ins_yt_rel" value="0" />
 								<label><input type="checkbox" id="fw-si-rc-ins-yt-rel" name="fw_si_rc_ins_yt_rel" value="1"<?php disabled( ! $can_edit ); ?> /> <code>rel=0</code></label>
@@ -456,11 +456,11 @@ function fw_si_render_serp_injections_panel(): void {
 					</td>
 				</tr>
 				<tr class="fw-si-rc-ins-product-only" style="display:none;"><th><label for="fw-si-rc-ins-product-price"><?php esc_html_e( 'Price', 'searchus' ); ?></label></th><td><input type="text" class="regular-text" id="fw-si-rc-ins-product-price" name="fw_si_rc_ins_product_price" placeholder="<?php echo esc_attr__( 'e.g. $25.00', 'searchus' ); ?>"<?php disabled( ! $can_edit ); ?> /><p class="description"><?php esc_html_e( 'Shown on the SERP product card (plain text).', 'searchus' ); ?></p></td></tr>
-				<tr class="fw-si-rc-ins-product-only" style="display:none;"><th><label for="fw-si-rc-ins-buy-now-url"><?php esc_html_e( 'Buy now URL', 'searchus' ); ?></label></th><td><input type="url" class="large-text" id="fw-si-rc-ins-buy-now-url" name="fw_si_rc_ins_buy_now_url"<?php disabled( ! $can_edit ); ?> /><p class="description"><?php esc_html_e( 'Separate from the product URL above — used for the blue Buy Now button. Leave empty to hide the button; the product title still links to the product page.', 'searchus' ); ?></p></td></tr>
-				<tr class="fw-si-rc-ins-product-only" style="display:none;"><th><label for="fw-si-rc-ins-product-image-url"><?php esc_html_e( 'Product image URL', 'searchus' ); ?></label></th><td><input type="url" class="large-text" id="fw-si-rc-ins-product-image-url" name="fw_si_rc_ins_product_image_url"<?php disabled( ! $can_edit ); ?> /><p class="description"><?php esc_html_e( 'Optional. Use a direct image file URL (.jpg, .png, .webp, etc.) — a normal page URL will not show a thumbnail.', 'searchus' ); ?></p></td></tr>
+				<tr class="fw-si-rc-ins-product-only" style="display:none;"><th><label for="fw-si-rc-ins-buy-now-url"><?php esc_html_e( 'Buy Now URL', 'searchus' ); ?></label></th><td><input type="url" class="large-text" id="fw-si-rc-ins-buy-now-url" name="fw_si_rc_ins_buy_now_url"<?php disabled( ! $can_edit ); ?> /><p class="description"><?php esc_html_e( 'Separate from the product URL above — used for the blue Buy Now button. Leave empty to hide the button; the product title still links to the product page.', 'searchus' ); ?></p></td></tr>
+				<tr class="fw-si-rc-ins-product-only" style="display:none;"><th><label for="fw-si-rc-ins-product-image-url"><?php esc_html_e( 'Product Image URL', 'searchus' ); ?></label></th><td><input type="url" class="large-text" id="fw-si-rc-ins-product-image-url" name="fw_si_rc_ins_product_image_url"<?php disabled( ! $can_edit ); ?> /><p class="description"><?php esc_html_e( 'Optional. Use a direct image file URL (.jpg, .png, .webp, etc.) — a normal page URL will not show a thumbnail.', 'searchus' ); ?></p></td></tr>
 				<tr><th><label for="fw-si-rc-ins-title"><?php esc_html_e( 'Title', 'searchus' ); ?></label></th><td><input type="text" class="large-text" id="fw-si-rc-ins-title" name="fw_si_rc_ins_title"<?php disabled( ! $can_edit ); ?> /></td></tr>
 				<tr id="fw-si-rc-ins-excerpt-row">
-					<th><label for="fw-si-rc-ins-excerpt"><?php esc_html_e( 'Description / excerpt', 'searchus' ); ?></label></th>
+					<th><label for="fw-si-rc-ins-excerpt"><?php esc_html_e( 'Description / Excerpt', 'searchus' ); ?></label></th>
 					<td>
 						<textarea class="large-text" id="fw-si-rc-ins-excerpt" name="fw_si_rc_ins_excerpt" rows="4"<?php disabled( ! $can_edit ); ?>></textarea>
 						<p class="description" id="fw-si-rc-ins-excerpt-help"><?php
@@ -477,7 +477,7 @@ function fw_si_render_serp_injections_panel(): void {
 				</tbody>
 			</table>
 			<p id="fw-si-rc-clear-form-wrap" style="display:none;">
-				<button type="button" class="button" id="fw-si-rc-reset-insert-form"<?php disabled( ! $can_edit ); ?>><?php esc_html_e( 'Clear form', 'searchus' ); ?></button>
+				<button type="button" class="button" id="fw-si-rc-reset-insert-form"<?php disabled( ! $can_edit ); ?>><?php esc_html_e( 'Clear Form', 'searchus' ); ?></button>
 			</p>
 			<?php endif; ?>
 			<h4 style="margin-top:1.75em;"><?php esc_html_e( 'Saved Injections', 'searchus' ); ?></h4>

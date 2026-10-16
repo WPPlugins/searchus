@@ -37,7 +37,7 @@ if ( ! defined( 'FW_SI_OPTION_ANALYTICS_TIMEZONE' ) ) {
 /**
  * Whether main SERP analytics recording is explicitly enabled (fw_si_analytics_enabled).
  * Strict opt-in: only boolean true, integer 1, or string "1" count as on.
- * Do not treat "yes"/"on"/"true" as enabled — ship-config JSON and imports often use those; default must stay off.
+ * Do not treat "yes"/"on"/"true" as enabled — ship-config JSON and imports often use those.
  *
  * @param mixed $raw Value from get_option() or POST.
  */
@@ -52,10 +52,10 @@ function fw_si_analytics_opt_in_enabled( $raw ): bool {
 }
 
 /**
- * Ensure the analytics option row exists and is off when missing (fresh install / reinstall).
- * Uses integer 0 so the DB value is unambiguous vs loose strings from snapshots.
+ * Ensure the analytics option row exists and is on when missing (fresh install / reinstall).
+ * Counts stay in this site's database; they feed Analytics and popular search suggestions.
  */
-function fw_si_seed_analytics_enabled_default_off(): void {
+function fw_si_seed_analytics_enabled_default(): void {
 	if ( ! defined( 'FW_SI_OPTION_ANALYTICS_ENABLED' ) ) {
 		return;
 	}
@@ -64,8 +64,29 @@ function fw_si_seed_analytics_enabled_default_off(): void {
 	if ( get_option( $key, null ) !== null ) {
 		return;
 	}
-	add_option( $key, '0', '', false );
+	add_option( $key, '1', '', false );
 	wp_cache_delete( $key, 'options' );
+}
+
+/**
+ * One-time switch for installs from when Analytics shipped off: turn it on and show a notice once.
+ * A saved "off" cannot be told apart from the old default, so every install that was off is switched.
+ */
+function fw_si_analytics_default_on_migrate(): void {
+	if ( ! defined( 'FW_SI_OPTION_ANALYTICS_ENABLED' ) || get_option( 'fw_si_analytics_default_on_v1', '' ) === '1' ) {
+		return;
+	}
+	// Settings Lock blocks fw_si_* writes; this plugin upgrade step uses the same pass as activation.
+	$was = ! empty( $GLOBALS['fw_si_plugin_activation'] );
+	$GLOBALS['fw_si_plugin_activation'] = true;
+	if ( ! fw_si_analytics_opt_in_enabled( get_option( FW_SI_OPTION_ANALYTICS_ENABLED, '0' ) ) ) {
+		update_option( FW_SI_OPTION_ANALYTICS_ENABLED, '1', false );
+		update_option( 'fw_si_analytics_default_on_notice', '1', false );
+	}
+	update_option( 'fw_si_analytics_default_on_v1', '1', true );
+	if ( ! $was ) {
+		unset( $GLOBALS['fw_si_plugin_activation'] );
+	}
 }
 
 /**

@@ -209,6 +209,9 @@ function fw_si_fetch_usage_from_api( $force_refresh = false ) {
 	}
 	$fw_si_usage_req_done  = true;
 	$fw_si_usage_req_cache = fw_si_fetch_usage_from_api_uncached();
+	if ( is_array( $fw_si_usage_req_cache ) && empty( $fw_si_usage_req_cache['invalid'] ) && function_exists( 'fw_si_service_attribution_store' ) ) {
+		fw_si_service_attribution_store( $fw_si_usage_req_cache );
+	}
 
 	if ( is_array( $fw_si_usage_req_cache ) && isset( $fw_si_usage_req_cache['domain_type'] ) ) {
 		$api_env = strtolower( trim( (string) $fw_si_usage_req_cache['domain_type'] ) );

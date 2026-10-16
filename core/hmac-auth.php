@@ -174,7 +174,7 @@ function fw_si_admin_notice_domain_mismatch() {
 		<p>
 			<?php if ( $has_key ) : ?>
 				<button type="button" id="fw-si-reactivate-domain-btn" class="button button-primary">
-					<?php esc_html_e( 'Re-activate for this domain', 'searchus' ); ?>
+					<?php esc_html_e( 'Re-Activate for This Domain', 'searchus' ); ?>
 				</button>
 				<span id="fw-si-reactivate-domain-msg" style="margin-left:10px;"></span>
 			<?php else : ?>
@@ -186,7 +186,7 @@ function fw_si_admin_notice_domain_mismatch() {
 	</div>
 	<?php
 	if ( $has_key ) {
-		$fw_si_reactivate_js = '(function(){var btn=document.getElementById("fw-si-reactivate-domain-btn");var msg=document.getElementById("fw-si-reactivate-domain-msg");if(!btn)return;btn.addEventListener("click",function(){btn.disabled=true;btn.textContent=' . wp_json_encode( __( 'Re-activating...', 'searchus' ) ) . ';msg.textContent="";var data=new FormData();data.append("action","fw_si_reactivate_domain");data.append("nonce",' . wp_json_encode( $nonce ) . ');fetch(' . wp_json_encode( $ajax_url ) . ',{method:"POST",credentials:"same-origin",body:data}).then(function(r){return r.json();}).then(function(res){if(res.success){msg.style.color="#00a32a";msg.textContent=' . wp_json_encode( __( 'Success! Reloading...', 'searchus' ) ) . ';setTimeout(function(){location.reload();},1000);}else{btn.disabled=false;btn.textContent=' . wp_json_encode( __( 'Re-activate for this domain', 'searchus' ) ) . ';msg.style.color="#dc3232";msg.textContent=res.data&&res.data.message?res.data.message:' . wp_json_encode( __( 'Re-activation failed. Please try again.', 'searchus' ) ) . ';}}).catch(function(){btn.disabled=false;btn.textContent=' . wp_json_encode( __( 'Re-activate for this domain', 'searchus' ) ) . ';msg.style.color="#dc3232";msg.textContent=' . wp_json_encode( __( 'Network error. Please try again.', 'searchus' ) ) . ';});});})();';
+		$fw_si_reactivate_js = '(function(){var btn=document.getElementById("fw-si-reactivate-domain-btn");var msg=document.getElementById("fw-si-reactivate-domain-msg");if(!btn)return;btn.addEventListener("click",function(){btn.disabled=true;btn.textContent=' . wp_json_encode( __( 'Re-activating...', 'searchus' ) ) . ';msg.textContent="";var data=new FormData();data.append("action","fw_si_reactivate_domain");data.append("nonce",' . wp_json_encode( $nonce ) . ');fetch(' . wp_json_encode( $ajax_url ) . ',{method:"POST",credentials:"same-origin",body:data}).then(function(r){return r.json();}).then(function(res){if(res.success){msg.style.color="#00a32a";msg.textContent=' . wp_json_encode( __( 'Success! Reloading...', 'searchus' ) ) . ';setTimeout(function(){location.reload();},1000);}else{btn.disabled=false;btn.textContent=' . wp_json_encode( __( 'Re-Activate for This Domain', 'searchus' ) ) . ';msg.style.color="#dc3232";msg.textContent=res.data&&res.data.message?res.data.message:' . wp_json_encode( __( 'Re-activation failed. Please try again.', 'searchus' ) ) . ';}}).catch(function(){btn.disabled=false;btn.textContent=' . wp_json_encode( __( 'Re-Activate for This Domain', 'searchus' ) ) . ';msg.style.color="#dc3232";msg.textContent=' . wp_json_encode( __( 'Network error. Please try again.', 'searchus' ) ) . ';});});})();';
 		add_action(
 			'admin_print_footer_scripts',
 			static function () use ( $fw_si_reactivate_js ) {
