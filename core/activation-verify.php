@@ -1,6 +1,10 @@
 <?php
 /**
- * License activation: ephemeral HTTPS page for domain proof on public hostnames (cache-bypassing URL).
+ * Domain proof (3.1.0). When the API answers an activation with status pending_verification, the plugin
+ * serves the token it returned at /.well-known/searchus-verify.txt, at /?searchus_verify=1, and in a meta
+ * tag on the home page, then asks the API to look for it (POST /v1/license/verify-domain).
+ *
+ * Also removes verification pages left by versions before 3.1.0 (/fw-si-v-{token}/).
  *
  * @package FunnelWon_Search_Engine
  */
@@ -9,79 +13,221 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-/** Option: hex token; must appear in verify page HTML for API check. */
+/** Option: { token, at } served while a domain verification is pending. Autoloaded (read on front requests). */
+define( 'FW_SI_OPTION_DOMAIN_PROOF_TOKEN', 'fw_si_domain_proof_token' );
+
+/** Stop serving a token after this long; the API forgets a pending verification after 7 days. */
+define( 'FW_SI_DOMAIN_PROOF_TOKEN_TTL_SEC', 7 * DAY_IN_SECONDS );
+
+/** Path the API checks first; must match the API (app/domain_proof.py). */
+define( 'FW_SI_DOMAIN_PROOF_FILE_PATH', '/.well-known/searchus-verify.txt' );
+
+/** Legacy (before 3.1.0): verification page options and marker, kept only to clean up leftovers. */
 define( 'FW_SI_OPTION_ACTIVATION_VERIFY_TOKEN', 'fw_si_activation_verify_token' );
-
-/** Option: post ID of the ephemeral verification page. */
 define( 'FW_SI_OPTION_ACTIVATION_VERIFY_POST_ID', 'fw_si_activation_verify_post_id' );
-
-/** Option: Unix time when verify page was created (orphan TTL). */
 define( 'FW_SI_OPTION_ACTIVATION_VERIFY_CREATED_AT', 'fw_si_activation_verify_created_at' );
-
-/**
- * Orphan cleanup: delete verify page + options if activation never finishes (abandoned click, crash).
- * Intended “live” window during a normal activate is seconds; this TTL only covers leftovers.
- */
 define( 'FW_SI_ACTIVATION_VERIFY_ORPHAN_TTL_SEC', 600 );
-
-/** Post meta: marks plugin-owned verification page. */
 define( 'FW_SI_META_ACTIVATION_VERIFY', '_fw_si_activation_verify' );
-
-/** URL slug prefix; must match API path validation (activation_domain_verify.py). */
 define( 'FW_SI_ACTIVATION_VERIFY_SLUG_PREFIX', 'fw-si-v-' );
 
 /**
- * Host portion of site_id for proof rules: strip trailing -{16hex} install binding suffix.
+ * Fields every activation request sends so the API knows this plugin can complete domain proof.
  *
- * @param string $site_id Effective API site id (may be host or host-binding).
- * @return string Lowercase host fragment for ambiguous checks.
+ * @param array $body Activation body (license_key, domain, ...).
+ * @return array
  */
-function fw_si_activation_hostname_for_proof_rules( $site_id ) {
-	$s = is_string( $site_id ) ? strtolower( trim( $site_id ) ) : '';
-	if ( $s === '' ) {
+function fw_si_domain_proof_activate_fields( array $body ): array {
+	$body['domain_proof']   = true;
+	$body['plugin_version'] = defined( 'FW_SI_VERSION' ) ? FW_SI_VERSION : '';
+	return $body;
+}
+
+/**
+ * @return string Token being served, or empty (none, or older than FW_SI_DOMAIN_PROOF_TOKEN_TTL_SEC).
+ */
+function fw_si_domain_proof_get_token(): string {
+	$v = get_option( FW_SI_OPTION_DOMAIN_PROOF_TOKEN, array() );
+	if ( ! is_array( $v ) || empty( $v['token'] ) || ! is_string( $v['token'] ) ) {
 		return '';
 	}
-	if ( preg_match( '/^(.+)-([a-f0-9]{16})$/', $s, $m ) ) {
-		return $m[1];
+	if ( time() - (int) ( $v['at'] ?? 0 ) > FW_SI_DOMAIN_PROOF_TOKEN_TTL_SEC ) {
+		return '';
 	}
-	return $s;
+	return $v['token'];
 }
 
 /**
- * Whether HTTP domain proof is skipped (localhost, .local, private IP, composite binding id, etc.).
+ * Start serving a token (kept between Activate attempts so a retry or a manually uploaded file still matches).
  *
- * @param string $domain_site_id Value sent as domain to POST /license/activate.
- * @return bool True when ambiguous / non-public proof surface.
+ * @param string $token Token from the API.
+ * @return void
  */
-function fw_si_activation_domain_is_ambiguous( $domain_site_id ) {
-	$host = fw_si_activation_hostname_for_proof_rules( $domain_site_id );
-	if ( $host === '' ) {
-		return true;
-	}
-	if ( function_exists( 'fw_si_is_ambiguous_api_hostname' ) ) {
-		return fw_si_is_ambiguous_api_hostname( $host );
-	}
-	return true;
+function fw_si_domain_proof_save_token( $token ): void {
+	update_option( FW_SI_OPTION_DOMAIN_PROOF_TOKEN, array( 'token' => $token, 'at' => time() ), true );
+	wp_cache_delete( FW_SI_OPTION_DOMAIN_PROOF_TOKEN, 'options' );
 }
 
 /**
- * Whether the current front request is serving an ephemeral activation-verify page.
+ * Stop serving the token.
  *
- * @return bool
+ * @return void
  */
-function fw_si_is_activation_verify_request(): bool {
-	if ( is_admin() || wp_doing_ajax() || ( defined( 'REST_REQUEST' ) && REST_REQUEST ) ) {
-		return false;
-	}
-	if ( ! is_singular( 'page' ) ) {
-		return false;
-	}
-	$pid = get_queried_object_id();
-	if ( $pid <= 0 ) {
-		return false;
-	}
-	return get_post_meta( $pid, FW_SI_META_ACTIVATION_VERIFY, true ) === '1';
+function fw_si_domain_proof_clear(): void {
+	delete_option( FW_SI_OPTION_DOMAIN_PROOF_TOKEN );
+	wp_cache_delete( FW_SI_OPTION_DOMAIN_PROOF_TOKEN, 'options' );
 }
+
+/**
+ * Message from an API error body (detail string or validation list).
+ *
+ * @param mixed  $data     Decoded JSON.
+ * @param string $fallback Used when the body has no message.
+ * @return string
+ */
+function fw_si_domain_proof_api_message( $data, $fallback ): string {
+	if ( is_array( $data ) ) {
+		if ( ! empty( $data['verification_error'] ) && is_string( $data['verification_error'] ) ) {
+			return $data['verification_error'];
+		}
+		if ( ! empty( $data['detail'] ) && is_string( $data['detail'] ) ) {
+			return $data['detail'];
+		}
+	}
+	return $fallback;
+}
+
+/**
+ * After an activation response with status pending_verification: store and serve the token, then ask
+ * the API to look for it.
+ *
+ * @param string $license_key   API key being activated.
+ * @param string $domain        Site ID sent to the API.
+ * @param array  $activate_data Decoded activation response.
+ * @return array { state: 'verified'|'pending', data?: array (activation response when verified), message?: string }
+ */
+function fw_si_domain_proof_complete( $license_key, $domain, array $activate_data ): array {
+	$token = isset( $activate_data['verification_token'] ) && is_string( $activate_data['verification_token'] )
+		? trim( $activate_data['verification_token'] )
+		: '';
+	if ( ! preg_match( '/^[A-Za-z0-9_\-]{16,128}$/', $token ) ) {
+		return array(
+			'state'   => 'pending',
+			'message' => __( 'SearchUs did not return a valid verification token. Click Activate again.', 'searchus' ),
+		);
+	}
+	fw_si_domain_proof_save_token( $token );
+
+	$base = function_exists( 'fw_si_get_api_base_url' ) ? fw_si_get_api_base_url() : 'https://api.funnelwon.com';
+	$res  = wp_remote_post(
+		rtrim( $base, '/' ) . '/v1/license/verify-domain',
+		array(
+			'timeout' => 30,
+			'headers' => array( 'Content-Type' => 'application/json' ),
+			'body'    => wp_json_encode(
+				array(
+					'license_key'    => $license_key,
+					'domain'         => $domain,
+					'plugin_version' => defined( 'FW_SI_VERSION' ) ? FW_SI_VERSION : '',
+				)
+			),
+		)
+	);
+	if ( is_wp_error( $res ) ) {
+		return array( 'state' => 'pending', 'message' => fw_si_domain_proof_with_manual_hint( $res->get_error_message(), $token ) );
+	}
+	$code = (int) wp_remote_retrieve_response_code( $res );
+	$data = json_decode( (string) wp_remote_retrieve_body( $res ), true );
+	if ( $code >= 200 && $code < 300 && is_array( $data ) && isset( $data['status'] ) && $data['status'] === 'ok' ) {
+		fw_si_domain_proof_clear();
+		return array( 'state' => 'verified', 'data' => $data );
+	}
+	$msg = fw_si_domain_proof_api_message(
+		$data,
+		sprintf(
+			/* translators: %d: HTTP status code from the verification request. */
+			__( 'Domain verification failed (HTTP %d).', 'searchus' ),
+			$code
+		)
+	);
+	return array( 'state' => 'pending', 'message' => fw_si_domain_proof_with_manual_hint( $msg, $token ) );
+}
+
+/**
+ * Add the do-it-yourself option: plain files often still load when WordPress itself is blocked.
+ *
+ * @param string $message Reason from the API.
+ * @param string $token   Token being served.
+ * @return string
+ */
+function fw_si_domain_proof_with_manual_hint( $message, $token ): string {
+	return trim( $message ) . ' ' . sprintf(
+		/* translators: %s: verification code. */
+		__( 'You can also upload a plain-text file to /.well-known/searchus-verify.txt in your site’s root folder containing only: %s', 'searchus' ),
+		$token
+	);
+}
+
+/**
+ * Answer /.well-known/searchus-verify.txt and ?searchus_verify=1 with the token, before themes and most
+ * plugins (maintenance mode, redirects) run. Reads the request path directly so it works without rewrite
+ * rules or pretty permalinks.
+ *
+ * @return void
+ */
+function fw_si_domain_proof_maybe_serve(): void {
+	if ( is_admin() || wp_doing_ajax() || wp_doing_cron() ) {
+		return;
+	}
+	$uri       = isset( $_SERVER['REQUEST_URI'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '';
+	$path      = (string) wp_parse_url( $uri, PHP_URL_PATH );
+	$home_path = rtrim( (string) wp_parse_url( home_url(), PHP_URL_PATH ), '/' );
+	$is_file   = in_array( $path, array( FW_SI_DOMAIN_PROOF_FILE_PATH, $home_path . FW_SI_DOMAIN_PROOF_FILE_PATH ), true );
+	// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Public read-only answer; no state change.
+	$is_query = isset( $_GET['searchus_verify'] ) && sanitize_text_field( wp_unslash( $_GET['searchus_verify'] ) ) === '1';
+	if ( ! $is_file && ! $is_query ) {
+		return;
+	}
+	$token = fw_si_domain_proof_get_token();
+	if ( $token === '' ) {
+		if ( $is_file ) {
+			status_header( 404 );
+			nocache_headers();
+			header( 'Content-Type: text/plain; charset=utf-8' );
+			exit;
+		}
+		return;
+	}
+	if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound -- Shared constant read by page cache plugins.
+		define( 'DONOTCACHEPAGE', true );
+	}
+	status_header( 200 );
+	nocache_headers();
+	header( 'Content-Type: text/plain; charset=utf-8' );
+	header( 'X-Robots-Tag: noindex, nofollow' );
+	echo esc_html( $token );
+	exit;
+}
+add_action( 'plugins_loaded', 'fw_si_domain_proof_maybe_serve', 1 );
+
+add_action(
+	'wp_head',
+	function (): void {
+		if ( ! ( is_front_page() || is_home() ) ) {
+			return;
+		}
+		$token = fw_si_domain_proof_get_token();
+		if ( $token === '' ) {
+			return;
+		}
+		echo '<meta name="searchus-verify" content="' . esc_attr( $token ) . '" />' . "\n";
+	},
+	1
+);
+
+/* ---------------------------------------------------------------------------------------------
+ * Legacy cleanup: verification pages created by versions before 3.1.0.
+ * ------------------------------------------------------------------------------------------- */
 
 /**
  * Delete pages marked as activation verification (meta query).
@@ -126,8 +272,7 @@ function fw_si_activation_verify_delete_pages_by_meta_query( $older_than_sec = n
 }
 
 /**
- * Delete ephemeral page and post options (not the token option — use clear all).
- * Uses stored post ID first, then the same meta query as TTL so success-path cleanup matches orphan GC.
+ * Delete a leftover verification page and its options (not the token option — use clear all).
  *
  * @return void
  */
@@ -152,30 +297,7 @@ function fw_si_activation_verify_delete_ephemeral_page(): void {
 }
 
 /**
- * @return string Non-empty hex token (stored in option).
- */
-function fw_si_generate_activation_verify_token() {
-	try {
-		$val = bin2hex( random_bytes( 16 ) );
-	} catch ( Exception $e ) {
-		$val = substr( md5( (string) wp_rand() . microtime( true ) . ( function_exists( 'wp_nonce_tick' ) ? (string) wp_nonce_tick() : '' ) ), 0, 32 );
-	}
-	$opt = FW_SI_OPTION_ACTIVATION_VERIFY_TOKEN;
-	update_option( $opt, $val, false );
-	wp_cache_delete( $opt, 'options' );
-	return $val;
-}
-
-/**
- * @return string Current token or empty.
- */
-function fw_si_get_activation_verify_token() {
-	$v = get_option( FW_SI_OPTION_ACTIVATION_VERIFY_TOKEN, '' );
-	return is_string( $v ) ? $v : '';
-}
-
-/**
- * Remove token option only (rare internal use).
+ * Remove the legacy token option only.
  *
  * @return void
  */
@@ -186,7 +308,7 @@ function fw_si_clear_activation_verify_token_option_only(): void {
 }
 
 /**
- * Delete ephemeral page, timestamps, and token. Call after successful/failed activation handling.
+ * Delete any leftover verification page, timestamps, and legacy token. Called after activation.
  *
  * @return void
  */
@@ -203,7 +325,7 @@ function fw_si_clear_activation_verify_token() {
 }
 
 /**
- * Orphan verify pages older than FW_SI_ACTIVATION_VERIFY_ORPHAN_TTL_SEC.
+ * Leftover verification pages older than FW_SI_ACTIVATION_VERIFY_ORPHAN_TTL_SEC.
  *
  * @return void
  */
@@ -216,9 +338,7 @@ function fw_si_activation_verify_gc_orphans(): void {
 }
 
 /**
- * Remove verification pages left behind when options were cleared but wp_delete_post did not run
- * (e.g. meta check failed). Same meta query as success cleanup, but age-gated so background init
- * does not delete a page from an activation still in progress.
+ * Remove verification pages left behind when options were cleared but wp_delete_post did not run.
  *
  * @return void
  */
@@ -226,203 +346,4 @@ function fw_si_activation_verify_gc_stale_meta_pages(): void {
 	fw_si_activation_verify_delete_pages_by_meta_query( FW_SI_ACTIVATION_VERIFY_ORPHAN_TTL_SEC );
 }
 
-/**
- * Create published page at /fw-si-v-{token}/ with token in HTML (unique URL avoids full-page cache collisions).
- *
- * @param string $token 32-char hex.
- * @return int|WP_Error Post ID or error.
- */
-function fw_si_create_activation_verify_page( $token ) {
-	if ( ! is_string( $token ) || ! preg_match( '/^[a-f0-9]{32}$/', $token ) ) {
-		return new WP_Error( 'fw_si_verify_token', __( 'Could not create verification page.', 'searchus' ) );
-	}
-	$base_slug = FW_SI_ACTIVATION_VERIFY_SLUG_PREFIX . $token;
-	$slug      = $base_slug;
-	$existing  = get_page_by_path( $slug, OBJECT, 'page' );
-	if ( $existing ) {
-		if ( get_post_meta( $existing->ID, FW_SI_META_ACTIVATION_VERIFY, true ) === '1' ) {
-			wp_delete_post( $existing->ID, true );
-		} else {
-			try {
-				$suffix = bin2hex( random_bytes( 4 ) );
-			} catch ( Exception $e ) {
-				$suffix = substr( md5( (string) wp_rand() ), 0, 8 );
-			}
-			$slug = $base_slug . '-' . $suffix;
-		}
-	}
-
-	$content = '<!--fw-si-verify:' . $token . '-->';
-
-	$post_id = wp_insert_post(
-		array(
-			'post_title'   => __( 'License verification', 'searchus' ),
-			'post_name'    => $slug,
-			'post_status'  => 'publish',
-			'post_type'    => 'page',
-			'post_content' => $content,
-			'post_author'  => function_exists( 'get_current_user_id' ) ? get_current_user_id() : 0,
-		),
-		true
-	);
-
-	if ( is_wp_error( $post_id ) ) {
-		return $post_id;
-	}
-	if ( $post_id <= 0 ) {
-		return new WP_Error( 'fw_si_verify_insert', __( 'Could not create verification page.', 'searchus' ) );
-	}
-
-	update_post_meta( $post_id, FW_SI_META_ACTIVATION_VERIFY, '1' );
-
-	return (int) $post_id;
-}
-
-/**
- * Public HTTPS URL for the ephemeral verify page (/fw-si-v-{token}/).
- *
- * Plain permalinks return ?page_id= from get_permalink(), which fails API path validation.
- * Register a top-level rewrite rule so the path URL resolves without changing site permalinks.
- *
- * @param int    $post_id Page ID.
- * @param string $slug    Page slug (fw-si-v-…).
- * @return string
- */
-function fw_si_activation_verify_public_url( $post_id, $slug ) {
-	$post_id = (int) $post_id;
-	$slug    = is_string( $slug ) ? trim( $slug, '/' ) : '';
-	if ( $post_id <= 0 || $slug === '' ) {
-		return '';
-	}
-
-	add_rewrite_rule(
-		'^' . preg_quote( $slug, '/' ) . '/?$',
-		'index.php?page_id=' . $post_id,
-		'top'
-	);
-	flush_rewrite_rules( false );
-
-	$url = home_url( user_trailingslashit( $slug ) );
-	$home_scheme = wp_parse_url( home_url(), PHP_URL_SCHEME );
-	if ( is_ssl() || $home_scheme === 'https' ) {
-		$url = set_url_scheme( $url, 'https' );
-	}
-	return is_string( $url ) ? $url : '';
-}
-
-/**
- * For verifiable domains: ephemeral page + activation_verify_token + activation_verify_url on body.
- *
- * @param array  $activate_body Reference; must already include license_key and domain.
- * @param string $domain        Same domain string sent in body.domain.
- * @return array { ok: bool, message?: string }
- */
-function fw_si_license_activate_attach_domain_proof( array &$activate_body, $domain ) {
-	if ( ! is_string( $domain ) || $domain === '' ) {
-		return array( 'ok' => true );
-	}
-	if ( fw_si_activation_domain_is_ambiguous( $domain ) ) {
-		return array( 'ok' => true );
-	}
-
-	fw_si_activation_verify_delete_ephemeral_page();
-
-	$token = fw_si_generate_activation_verify_token();
-	$post  = fw_si_create_activation_verify_page( $token );
-	if ( is_wp_error( $post ) ) {
-		fw_si_clear_activation_verify_token_option_only();
-		return array(
-			'ok'      => false,
-			'message' => $post->get_error_message(),
-		);
-	}
-
-	$url = fw_si_activation_verify_public_url(
-		(int) $post,
-		get_post_field( 'post_name', $post ) ?: ( FW_SI_ACTIVATION_VERIFY_SLUG_PREFIX . $token )
-	);
-	if ( $url === '' || ! preg_match( '#/fw-si-v-[a-f0-9]{32}#i', (string) wp_parse_url( $url, PHP_URL_PATH ) ) ) {
-		wp_delete_post( $post, true );
-		fw_si_clear_activation_verify_token_option_only();
-		return array(
-			'ok'      => false,
-			'message' => __( 'Could not resolve verification page URL.', 'searchus' ),
-		);
-	}
-
-	update_option( FW_SI_OPTION_ACTIVATION_VERIFY_POST_ID, $post, false );
-	update_option( FW_SI_OPTION_ACTIVATION_VERIFY_CREATED_AT, time(), false );
-	wp_cache_delete( FW_SI_OPTION_ACTIVATION_VERIFY_POST_ID, 'options' );
-	wp_cache_delete( FW_SI_OPTION_ACTIVATION_VERIFY_CREATED_AT, 'options' );
-
-	$activate_body['activation_verify_token'] = $token;
-	$activate_body['activation_verify_url']   = $url;
-
-	return array( 'ok' => true );
-}
-
-/**
- * Best-effort loopback GET to the verify URL (optional cache warm).
- *
- * @param string $url   Full HTTPS URL.
- * @param string $token Expected token substring in HTML.
- * @return array { ok: bool, soft?: bool, message?: string }
- */
-function fw_si_activation_loopback_probe_verify_url( $url, $token ) {
-	if ( ! is_string( $url ) || $url === '' || ! is_string( $token ) || $token === '' ) {
-		return array( 'ok' => true );
-	}
-	$res = wp_remote_get(
-		$url,
-		array(
-			'timeout'     => 15,
-			'sslverify'   => true,
-			'redirection' => 5,
-			'headers'     => array( 'Cache-Control' => 'no-cache' ),
-		)
-	);
-	if ( is_wp_error( $res ) ) {
-		return array(
-			'ok'      => false,
-			'soft'    => true,
-			'message' => $res->get_error_message(),
-		);
-	}
-	$html = wp_remote_retrieve_body( $res );
-	if ( ! is_string( $html ) || strpos( $html, $token ) === false ) {
-		return array( 'ok' => false, 'soft' => true );
-	}
-	return array( 'ok' => true );
-}
-
 add_action( 'init', 'fw_si_activation_verify_gc_orphans', 30 );
-
-add_action(
-	'send_headers',
-	function (): void {
-		if ( ! fw_si_is_activation_verify_request() ) {
-			return;
-		}
-		if ( headers_sent() ) {
-			return;
-		}
-		header( 'Cache-Control: private, no-store, no-cache, must-revalidate, max-age=0' );
-		header( 'Pragma: no-cache' );
-		header( 'Expires: Wed, 11 Jan 1984 05:00:00 GMT' );
-		header( 'Surrogate-Control: no-store' );
-	},
-	1
-);
-
-add_filter(
-	'wp_robots',
-	function ( array $robots ): array {
-		if ( ! fw_si_is_activation_verify_request() ) {
-			return $robots;
-		}
-		$robots['noindex']  = true;
-		$robots['nofollow'] = true;
-		return $robots;
-	},
-	99
-);

@@ -5024,8 +5024,13 @@ document.addEventListener('DOMContentLoaded', function () {
     var searches = parseInt(agg.searches, 10) || 0;
     var carts = parseInt(agg.carts, 10) || 0;
     var sessions = live ? (parseInt(live.sessions, 10) || 0) : 0;
+    var serp = d.serp_breakdown && typeof d.serp_breakdown === 'object' && !Array.isArray(d.serp_breakdown) ? d.serp_breakdown : null;
+    var serpEnter = serp ? (parseInt(serp.enter, 10) || 0) : 0;
+    var serpTyped = serp ? (parseInt(serp.typed, 10) || 0) : 0;
     var values = {
       searches: String(searches),
+      serp_enter: serp ? serpEnter + ' (' + fwSiAnalyticsCtrPercent(serpEnter, serpEnter + serpTyped) + ')' : null,
+      serp_typed: serp ? serpTyped + ' (' + fwSiAnalyticsCtrPercent(serpTyped, serpEnter + serpTyped) + ')' : null,
       live_sessions: live ? String(sessions) : null,
       dropdown_rate: live ? fwSiAnalyticsCtrPercent(parseInt(live.dropdown_clicks, 10) || 0, sessions) : null,
       to_results: live ? (parseInt(live.to_results_page, 10) || 0) + ' (' + fwSiAnalyticsCtrPercent(parseInt(live.to_results_page, 10) || 0, sessions) + ')' : null,

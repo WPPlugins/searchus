@@ -229,9 +229,12 @@
     return urls[0];
   }
 
+  var mediaModalReady = false;
+
   function initMediaModal() {
     var modal = document.getElementById('fw-si-media-modal');
-    if (!modal) return;
+    if (!modal || mediaModalReady) return;
+    mediaModalReady = true;
     if (modal.parentNode !== document.body) {
       document.body.appendChild(modal);
     }
@@ -542,4 +545,7 @@
   } else {
     initMediaModal();
   }
+  // Results updated in place: the viewer's click handling is page-wide, so it only needs setting up
+  // when the page first loaded without results (no viewer markup yet).
+  document.addEventListener('fw-si-serp-updated', initMediaModal);
 })();

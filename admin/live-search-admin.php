@@ -291,12 +291,16 @@ function fw_si_render_serp_live_search_panel(): void {
 			<tr class="fw-si-live-dependent" style="<?php echo esc_attr( $dep_style ); ?>">
 				<th scope="row"><label for="fw-si-live-serp-mode"><?php esc_html_e( 'On the Results Page', 'searchus' ); ?></label></th>
 				<td>
+					<?php $serp_mode = $settings['serp_mode'] ?? 'instant'; ?>
 					<select id="fw-si-live-serp-mode" name="<?php echo esc_attr( $opt ); ?>[serp_mode]"<?php echo esc_attr( $disabled ); ?>>
-						<option value="words" <?php selected( $settings['serp_mode'] ?? 'words', 'words' ); ?>><?php esc_html_e( 'Word Suggestions Only (Recommended)', 'searchus' ); ?></option>
-						<option value="full" <?php selected( $settings['serp_mode'] ?? 'words', 'full' ); ?>><?php esc_html_e( 'Suggestions and Result Previews', 'searchus' ); ?></option>
-						<option value="off" <?php selected( $settings['serp_mode'] ?? 'words', 'off' ); ?>><?php esc_html_e( 'Off', 'searchus' ); ?></option>
+						<option value="instant" <?php selected( $serp_mode, 'instant' ); ?>><?php esc_html_e( 'Update Results as You Type (Recommended)', 'searchus' ); ?></option>
+						<option value="words" <?php selected( $serp_mode, 'words' ); ?>><?php esc_html_e( 'Word Suggestions Only', 'searchus' ); ?></option>
+						<option value="full" <?php selected( $serp_mode, 'full' ); ?>><?php esc_html_e( 'Suggestions and Result Previews', 'searchus' ); ?></option>
+						<option value="off" <?php selected( $serp_mode, 'off' ); ?>><?php esc_html_e( 'Off', 'searchus' ); ?></option>
 					</select>
-					<p class="description"><?php esc_html_e( 'Applies to the search box on the results page only. Visitors there already see full results, so word suggestions alone avoid extra counted searches. Your header search follows “Header search” above on every page.', 'searchus' ); ?></p>
+					<p class="description"><?php esc_html_e( 'Applies to the search box on the results page only. Your header search follows “Header search” above on every page.', 'searchus' ); ?></p>
+					<p class="description"><?php esc_html_e( 'Update Results as You Type: word suggestions while typing, then the results on the page update by themselves once the visitor pauses on a finished word, with no dropdown covering them. On phones the keyboard then closes so the new results show. Each update counts as one search, the same as pressing Enter. Product filters reset when the search changes, as they do when pressing Enter. The Smart 404 recovery page always uses word suggestions only.', 'searchus' ); ?></p>
+					<p class="description"><?php esc_html_e( 'Word Suggestions Only: nothing counts until the visitor presses Enter. Suggestions and Result Previews: a dropdown of top results over the page; counts one search per typing session. Every dropdown starts with “Search for …” so visitors always see how to run what they typed.', 'searchus' ); ?></p>
 				</td>
 			</tr>
 			<tr class="fw-si-live-dependent" style="<?php echo esc_attr( $dep_style ); ?>">
@@ -353,6 +357,39 @@ add_action( 'admin_notices', function (): void {
 	echo ' <a href="' . esc_url( $dismiss ) . '">' . esc_html__( 'Dismiss', 'searchus' ) . '</a>';
 	echo '</p></div>';
 } );
+
+/**
+ * One-time notice after the results page was switched to "Update results as you type".
+ */
+add_action( 'admin_notices', function (): void {
+	if ( get_option( 'fw_si_live_serp_instant_notice', '' ) !== '1' || ! current_user_can( 'manage_options' ) ) {
+		return;
+	}
+	// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only page check for where the notice shows.
+	$page = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : '';
+	if ( $page !== 'searchus' ) {
+		return;
+	}
+	$dismiss = wp_nonce_url( admin_url( 'admin-post.php?action=fw_si_dismiss_serp_instant_notice' ), 'fw_si_dismiss_serp_instant_notice' );
+	echo '<div class="notice notice-info"><p>';
+	esc_html_e( 'The search box on your results page now updates the results as visitors type: when they pause after a finished word, the results refresh without a reload. Each update counts as one search, the same as pressing Enter. To go back to word suggestions only, change SERP → Predictive Search → On the Results Page.', 'searchus' );
+	echo ' <a href="' . esc_url( $dismiss ) . '">' . esc_html__( 'Dismiss', 'searchus' ) . '</a>';
+	echo '</p></div>';
+} );
+
+add_action(
+	'admin_post_fw_si_dismiss_serp_instant_notice',
+	function (): void {
+		check_admin_referer( 'fw_si_dismiss_serp_instant_notice' );
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'Forbidden', 'searchus' ) );
+		}
+		delete_option( 'fw_si_live_serp_instant_notice' );
+		$ref = wp_get_referer();
+		wp_safe_redirect( $ref ? $ref : admin_url( 'admin.php?page=searchus' ) );
+		exit;
+	}
+);
 
 add_action(
 	'admin_post_fw_si_dismiss_popular_on_notice',

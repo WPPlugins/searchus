@@ -49,9 +49,19 @@
       clearBtn.style.display = 'none';
     });
 
-    input.addEventListener('input', toggleClear);
+    // Text the visitor typed that hasn't been searched yet; the URL sync below must leave it alone
+    // (on phones the box loses focus when results put the keyboard away).
+    var edited = false;
+    input.addEventListener('input', function() {
+      edited = true;
+      toggleClear();
+    });
     input.addEventListener('keyup', toggleClear);
     toggleClear();
+    document.addEventListener('fw-si-serp-updated', function() {
+      edited = false;
+      toggleClear();
+    });
 
     // Blank search: stay put instead of reloading an empty results page.
     form.addEventListener('submit', function(e) {
@@ -61,14 +71,20 @@
       }
     });
 
-    window.addEventListener('popstate', syncSearchInputFromUrl);
+    window.addEventListener('popstate', function() {
+      edited = false;
+      syncSearchInputFromUrl();
+    });
     window.addEventListener('pageshow', function(event) {
-      if (event.persisted) syncSearchInputFromUrl();
+      if (event.persisted) {
+        edited = false;
+        syncSearchInputFromUrl();
+      }
     });
 
-    // URL is source of truth: whenever the input is not focused, show URL value.
+    // URL is source of truth while the visitor isn't editing: show the URL value.
     setInterval(function() {
-      if (input && document.activeElement !== input) {
+      if (input && document.activeElement !== input && !edited) {
         var expected = getQueryParam('s');
         if (input.value !== expected) {
           input.value = expected;
@@ -77,10 +93,15 @@
       }
     }, 300);
 
+    initContinuousScroll();
+    setTimeout(captureVideoThumbs, 60);
+  }
+
     // Continuous scroll: progressively reveal hidden result cards.
-    (function initContinuousScroll() {
+    function initContinuousScroll() {
       var container = document.querySelector('.fw-si-serp-results[data-pagination-mode="continuous"]');
-      if (!container) return;
+      if (!container || container.getAttribute('data-fw-si-scroll-ready') === '1') return;
+      container.setAttribute('data-fw-si-scroll-ready', '1');
 
       var sentinel = document.querySelector('.fw-si-serp-load-more-sentinel');
       if (!sentinel) return;
@@ -122,10 +143,10 @@
           }
         });
       }
-    })();
+    }
 
     // Best-effort thumbnail capture for video cards/pages using same-origin assets.
-    setTimeout(function() {
+    function captureVideoThumbs() {
       var view = getQueryParam('view') || 'all';
       var thumbs = document.querySelectorAll('.fw-si-serp-result-thumb[data-video-preview]');
       if (!thumbs || !thumbs.length) return;
@@ -224,7 +245,6 @@
       for (var i = 0; i < limit; i++) {
         captureThumb(thumbs[i]);
       }
-    }, 60);
   }
 
   function openExternalLinksInNewTab() {
@@ -248,6 +268,13 @@
     init();
     openExternalLinksInNewTab();
   }
+
+  // Results updated in place (Update results as you type): set up the new results.
+  document.addEventListener('fw-si-serp-updated', function() {
+    initContinuousScroll();
+    captureVideoThumbs();
+    openExternalLinksInNewTab();
+  });
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', initAll);

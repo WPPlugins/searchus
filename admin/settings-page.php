@@ -416,8 +416,8 @@ function fw_si_is_mutable() {
     return false;
   }
 
-  // Unlocked but another user has the session
-  if ( ! $settings_locked && $session && ! fw_si_is_active_editor() ) {
+  // Unlocked but another user has the session (Multi-User Mode only)
+  if ( ! $settings_locked && fw_si_edit_session_blocks_current_user() ) {
     return false;
   }
 
@@ -430,10 +430,8 @@ function fw_si_is_mutable() {
  */
 function fw_si_settings_page_can_edit(): bool {
 	$settings_locked = (bool) get_option( 'fw_si_settings_locked', true );
-	$session         = function_exists( 'fw_si_get_edit_session' ) ? fw_si_get_edit_session() : null;
-	$is_editor       = function_exists( 'fw_si_is_active_editor' ) && fw_si_is_active_editor();
 
-	return ! $settings_locked && ( ! $session || $is_editor );
+	return ! $settings_locked && ! fw_si_edit_session_blocks_current_user();
 }
 
 /* =========================================================
@@ -706,6 +704,17 @@ function fw_si_is_active_editor() {
 }
 
 /**
+ * Whether another admin's edit session stops the current user from editing.
+ * Only with Multi-User Mode on; with it off, any admin can unlock and edit.
+ */
+function fw_si_edit_session_blocks_current_user(): bool {
+  if ( ! ( function_exists( 'fw_si_is_multi_user_mode_enabled' ) && fw_si_is_multi_user_mode_enabled() ) ) {
+    return false;
+  }
+  return fw_si_get_edit_session() && ! fw_si_is_active_editor();
+}
+
+/**
  * Get edit session TTL in seconds.
  * For testing: add define( 'FW_SI_EDIT_SESSION_TTL', 30 ); to wp-config.php to use 30s.
  *
@@ -922,6 +931,10 @@ add_action( 'wp_ajax_fw_si_claim_edit_session', function () {
   }
 
   $force = ! empty( sanitize_text_field( wp_unslash( $_POST['force'] ?? '' ) ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified in fw_si_require_lock_ajax_nonce().
+  // Multi-User Mode off: no single-editor rule; unlocking just records the latest editor.
+  if ( ! ( function_exists( 'fw_si_is_multi_user_mode_enabled' ) && fw_si_is_multi_user_mode_enabled() ) ) {
+    $force = true;
+  }
 
   /* Use direct DB read to avoid stale object cache (Redis, etc.) or read-replica lag. */
   $existing = fw_si_get_edit_session_from_db();
@@ -2308,7 +2321,7 @@ add_action( 'wp_ajax_fw_si_register_account', function () {
     array(
       'timeout' => 30,
       'headers' => array( 'Content-Type' => 'application/json' ),
-      'body'    => wp_json_encode( array( 'email' => $email, 'password' => $password ) ),
+      'body'    => wp_json_encode( array( 'email' => $email, 'password' => $password, 'site' => substr( home_url(), 0, 255 ) ) ),
     )
   );
 
@@ -2438,21 +2451,8 @@ add_action( 'wp_ajax_fw_si_activate_license', function () {
   if ( $domain_type !== '' ) {
     $activate_body['domain_type'] = $domain_type;
   }
-
-  if ( function_exists( 'fw_si_license_activate_attach_domain_proof' ) ) {
-    $proof_prep = fw_si_license_activate_attach_domain_proof( $activate_body, $domain );
-    if ( empty( $proof_prep['ok'] ) ) {
-      wp_send_json_error(
-        array(
-          'message' => isset( $proof_prep['message'] ) && is_string( $proof_prep['message'] )
-            ? $proof_prep['message']
-            : __( 'Activation preparation failed.', 'searchus' ),
-        )
-      );
-    }
-    if ( ! empty( $activate_body['activation_verify_url'] ) && ! empty( $activate_body['activation_verify_token'] ) && function_exists( 'fw_si_activation_loopback_probe_verify_url' ) ) {
-      fw_si_activation_loopback_probe_verify_url( $activate_body['activation_verify_url'], $activate_body['activation_verify_token'] );
-    }
+  if ( function_exists( 'fw_si_domain_proof_activate_fields' ) ) {
+    $activate_body = fw_si_domain_proof_activate_fields( $activate_body );
   }
 
   $base = function_exists( 'fw_si_get_api_base_url' ) ? fw_si_get_api_base_url() : 'https://api.funnelwon.com';
@@ -2479,7 +2479,19 @@ add_action( 'wp_ajax_fw_si_activate_license', function () {
     fw_si_plugin_diagnostic_log( '[FW_SI_ACTIVATE] response domain=' . $domain . ' code=' . $code . ' body_len=' . $body_len );
   }
   $data = is_string( $body ) && $body !== '' ? json_decode( $body, true ) : null;
+  if ( $code >= 200 && $code < 300 && is_array( $data ) && isset( $data['status'] ) && $data['status'] === 'pending_verification' ) {
+    $proof = function_exists( 'fw_si_domain_proof_complete' )
+      ? fw_si_domain_proof_complete( $license_key, $domain, $data )
+      : array( 'state' => 'pending', 'message' => __( 'Domain verification is required.', 'searchus' ) );
+    if ( $proof['state'] !== 'verified' ) {
+      wp_send_json_error( array( 'message' => isset( $proof['message'] ) ? $proof['message'] : '' ) );
+    }
+    $data = $proof['data'];
+  }
   if ( $code >= 200 && $code < 300 ) {
+    if ( function_exists( 'fw_si_domain_proof_clear' ) ) {
+      fw_si_domain_proof_clear();
+    }
     if ( function_exists( 'fw_si_persist_license_key' ) ) {
       fw_si_persist_license_key( $license_key );
     } else {
@@ -2609,20 +2621,8 @@ add_action( 'wp_ajax_fw_si_change_env_type', function () {
     'domain'        => $domain,
     'domain_type'   => $env_type,
   );
-  if ( function_exists( 'fw_si_license_activate_attach_domain_proof' ) ) {
-    $proof_env = fw_si_license_activate_attach_domain_proof( $activate_env, $domain );
-    if ( empty( $proof_env['ok'] ) ) {
-      wp_send_json_error(
-        array(
-          'message' => isset( $proof_env['message'] ) && is_string( $proof_env['message'] )
-            ? $proof_env['message']
-            : __( 'Could not prepare domain verification.', 'searchus' ),
-        )
-      );
-    }
-    if ( ! empty( $activate_env['activation_verify_url'] ) && ! empty( $activate_env['activation_verify_token'] ) && function_exists( 'fw_si_activation_loopback_probe_verify_url' ) ) {
-      fw_si_activation_loopback_probe_verify_url( $activate_env['activation_verify_url'], $activate_env['activation_verify_token'] );
-    }
+  if ( function_exists( 'fw_si_domain_proof_activate_fields' ) ) {
+    $activate_env = fw_si_domain_proof_activate_fields( $activate_env );
   }
 
   $base = function_exists( 'fw_si_get_api_base_url' ) ? fw_si_get_api_base_url() : 'https://api.funnelwon.com';
@@ -2648,14 +2648,23 @@ add_action( 'wp_ajax_fw_si_change_env_type', function () {
     wp_send_json_error( array( 'message' => is_string( $err ) ? $err : wp_json_encode( $err ) ) );
   }
 
+  $body_data = json_decode( wp_remote_retrieve_body( $res ), true );
+  if ( is_array( $body_data ) && isset( $body_data['status'] ) && $body_data['status'] === 'pending_verification' ) {
+    $proof = function_exists( 'fw_si_domain_proof_complete' )
+      ? fw_si_domain_proof_complete( $license_key, $domain, $body_data )
+      : array( 'state' => 'pending', 'message' => __( 'Domain verification is required.', 'searchus' ) );
+    if ( $proof['state'] !== 'verified' ) {
+      wp_send_json_error( array( 'message' => isset( $proof['message'] ) ? $proof['message'] : __( 'Domain verification is required.', 'searchus' ) ) );
+    }
+    $body_data = $proof['data'];
+  }
+
   update_option( 'fw_si_site_env_type', $env_type, false );
   wp_cache_delete( 'fw_si_site_env_type', 'options' );
 
   if ( function_exists( 'fw_si_clear_activation_verify' ) ) {
     fw_si_clear_activation_verify();
   }
-
-  $body_data = json_decode( wp_remote_retrieve_body( $res ), true );
   if ( is_array( $body_data ) && isset( $body_data['signing_secret'] ) && is_string( $body_data['signing_secret'] ) && trim( $body_data['signing_secret'] ) !== '' ) {
     if ( function_exists( 'fw_si_persist_signing_secret' ) ) {
       fw_si_persist_signing_secret( $body_data['signing_secret'] );
@@ -3283,18 +3292,19 @@ function fw_si_render_unactivated_view() {
 				</p>
 				<p>
 					<button type="submit" class="button button-primary"><?php esc_html_e( 'Register', 'searchus' ); ?></button>
+					<span class="fw-si-register-alt">
+						&ndash;
+						<?php
+						printf(
+							/* translators: %s: URL to dashboard */
+							esc_html__( 'Or register at %s', 'searchus' ),
+							'<a href="' . esc_url( $dashboard_url ) . '" target="_blank" rel="noopener noreferrer">searchus.io</a>'
+						);
+						?>
+					</span>
 					<span class="fw-si-register-message" id="fw-si-register-message" aria-live="polite"></span>
 				</p>
 			</form>
-			<p class="fw-si-unactivated-link">
-				<?php
-				printf(
-					/* translators: %s: URL to dashboard */
-					esc_html__( 'Or register at %s', 'searchus' ),
-					'<a href="' . esc_url( $dashboard_url ) . '" target="_blank" rel="noopener noreferrer">searchus.io</a>'
-				);
-				?>
-			</p>
 			<p class="description">
 				<?php esc_html_e( 'After registering, we email a 6-digit code. Enter it below to verify, then activate with your API key.', 'searchus' ); ?>
 			</p>
@@ -3311,6 +3321,15 @@ function fw_si_render_unactivated_view() {
 						<span class="fw-si-register-message" id="fw-si-verify-code-message" aria-live="polite"></span>
 					</p>
 				</form>
+				<p class="description">
+					<?php
+					printf(
+						/* translators: %s: link to the SearchUs account page */
+						esc_html__( 'Already entered the code at searchus.io? Your account is verified. Log in at %s to copy your API key, then paste it below.', 'searchus' ),
+						'<a href="' . esc_url( fw_si_get_manage_subscription_url() ) . '" target="_blank" rel="noopener noreferrer">searchus.io</a>'
+					);
+					?>
+				</p>
 			</div>
 		</div>
 
@@ -3682,8 +3701,8 @@ function fw_si_settings_page() {
     $settings_locked = true;
   }
 
-  // Can edit only when unlocked AND (no session OR we're the editor)
-  $can_edit = ! $settings_locked && ( ! $session || fw_si_is_active_editor() );
+  // Can edit only when unlocked AND no other admin holds the session (Multi-User Mode only)
+  $can_edit = ! $settings_locked && ! fw_si_edit_session_blocks_current_user();
   $locked         = ! $can_edit;
   $is_locked_class = $locked ? 'is-locked' : 'is-unlocked';
 

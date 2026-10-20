@@ -986,13 +986,21 @@ input[type="submit"][aria-busy="true"]::before {
   display: block;
   margin-bottom: 0.25em;
 }
+/* Labels are already blocks; the <br> after each one only added an empty line. */
+.fw-si-unactivated-form label + br {
+  display: none;
+}
 .fw-si-unactivated-form .regular-text,
 .fw-si-unactivated-form .large-text {
   width: 100%;
   max-width: 320px;
 }
 .fw-si-unactivated-form p {
-  margin-bottom: 1em;
+  margin: 0 0 0.85em;
+}
+.fw-si-unactivated-form .fw-si-register-alt {
+  margin-left: 0.4em;
+  font-size: 14px;
 }
 .fw-si-unactivated-link {
   margin-top: 1em;

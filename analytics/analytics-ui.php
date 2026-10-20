@@ -310,9 +310,10 @@ function fw_si_analytics_get_stats( string $date_from, string $date_to, $source_
 
 	$by_key = [];
 	// One source, a list of sources, or null for every source.
-	$sources       = $source_filter === null ? [] : array_values( array_intersect( (array) $source_filter, [ 'search', 'live', 'smart404' ] ) );
-	// Fixed three-slot IN list (padded by repeating) keeps every query fully prepared.
-	$src_in        = array_pad( $sources ? $sources : [ 'search', 'live', 'smart404' ], 3, $sources ? $sources[0] : 'search' );
+	$all_sources   = function_exists( 'fw_si_analytics_sources' ) ? fw_si_analytics_sources() : [ 'search', 'serp_live', 'live', 'smart404' ];
+	$sources       = $source_filter === null ? [] : array_values( array_intersect( (array) $source_filter, $all_sources ) );
+	// Fixed four-slot IN list (padded by repeating) keeps every query fully prepared.
+	$src_in        = array_pad( $sources ? $sources : $all_sources, 4, $sources ? $sources[0] : 'search' );
 	$smart404_only = $sources === [ 'smart404' ];
 	$source_totals = [];
 
@@ -321,12 +322,13 @@ function fw_si_analytics_get_stats( string $date_from, string $date_to, $source_
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Analytics custom hourly table.
 		$h_rows = $wpdb->get_results(
 			$wpdb->prepare(
-				'SELECT query, broken_path, source, SUM(search_count) AS searches, SUM(total_results_returned) AS results, SUM(click_count) AS clicks, SUM(zero_results_count) AS zeros FROM `' . esc_sql( $hour_table ) . '` WHERE stat_local_date >= %s AND stat_local_date <= %s AND source IN (%s, %s, %s) GROUP BY query, broken_path, source',
+				'SELECT query, broken_path, source, SUM(search_count) AS searches, SUM(total_results_returned) AS results, SUM(click_count) AS clicks, SUM(zero_results_count) AS zeros FROM `' . esc_sql( $hour_table ) . '` WHERE stat_local_date >= %s AND stat_local_date <= %s AND source IN (%s, %s, %s, %s) GROUP BY query, broken_path, source',
 				$hourly_from,
 				$hourly_to,
 				$src_in[0],
 				$src_in[1],
-				$src_in[2]
+				$src_in[2],
+				$src_in[3]
 			),
 			ARRAY_A
 		);
@@ -339,12 +341,13 @@ function fw_si_analytics_get_stats( string $date_from, string $date_to, $source_
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Analytics custom daily table.
 		$d_rows = $wpdb->get_results(
 			$wpdb->prepare(
-				'SELECT query, broken_path, source, SUM(search_count) AS searches, SUM(total_results_returned) AS results, SUM(click_count) AS clicks, SUM(zero_results_count) AS zeros FROM `' . esc_sql( $table ) . '` WHERE stat_date >= %s AND stat_date <= %s AND source IN (%s, %s, %s) GROUP BY query, broken_path, source',
+				'SELECT query, broken_path, source, SUM(search_count) AS searches, SUM(total_results_returned) AS results, SUM(click_count) AS clicks, SUM(zero_results_count) AS zeros FROM `' . esc_sql( $table ) . '` WHERE stat_date >= %s AND stat_date <= %s AND source IN (%s, %s, %s, %s) GROUP BY query, broken_path, source',
 				$daily_from,
 				$daily_to,
 				$src_in[0],
 				$src_in[1],
-				$src_in[2]
+				$src_in[2],
+				$src_in[3]
 			),
 			ARRAY_A
 		);
@@ -462,12 +465,13 @@ function fw_si_analytics_get_stats( string $date_from, string $date_to, $source_
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Analytics click URL hourly table.
 		$c_rows = $wpdb->get_results(
 			$wpdb->prepare(
-				'SELECT query, broken_path, source, click_url, SUM(click_count) AS url_clicks FROM `' . esc_sql( $ch_table ) . '` WHERE stat_local_date >= %s AND stat_local_date <= %s AND source IN (%s, %s, %s) GROUP BY query, broken_path, source, click_url',
+				'SELECT query, broken_path, source, click_url, SUM(click_count) AS url_clicks FROM `' . esc_sql( $ch_table ) . '` WHERE stat_local_date >= %s AND stat_local_date <= %s AND source IN (%s, %s, %s, %s) GROUP BY query, broken_path, source, click_url',
 				$hourly_from,
 				$hourly_to,
 				$src_in[0],
 				$src_in[1],
-				$src_in[2]
+				$src_in[2],
+				$src_in[3]
 			),
 			ARRAY_A
 		);
@@ -481,12 +485,13 @@ function fw_si_analytics_get_stats( string $date_from, string $date_to, $source_
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Analytics click URL daily table.
 		$c2_rows = $wpdb->get_results(
 			$wpdb->prepare(
-				'SELECT query, broken_path, source, click_url, SUM(click_count) AS url_clicks FROM `' . esc_sql( $click_table ) . '` WHERE stat_date >= %s AND stat_date <= %s AND source IN (%s, %s, %s) GROUP BY query, broken_path, source, click_url',
+				'SELECT query, broken_path, source, click_url, SUM(click_count) AS url_clicks FROM `' . esc_sql( $click_table ) . '` WHERE stat_date >= %s AND stat_date <= %s AND source IN (%s, %s, %s, %s) GROUP BY query, broken_path, source, click_url',
 				$daily_from,
 				$daily_to,
 				$src_in[0],
 				$src_in[1],
-				$src_in[2]
+				$src_in[2],
+				$src_in[3]
 			),
 			ARRAY_A
 		);
@@ -509,6 +514,15 @@ function fw_si_analytics_get_stats( string $date_from, string $date_to, $source_
 			'sessions'        => $live_dropdown + $live_to_serp,
 			'dropdown_clicks' => (int) ( $source_totals['live']['clicks'] ?? 0 ),
 			'to_results_page' => $live_to_serp,
+		];
+	}
+
+	// Results page: searches run with Enter / the button vs. updated while typing.
+	$serp_breakdown = [];
+	if ( ! $sources || array_intersect( [ 'search', 'serp_live' ], $sources ) ) {
+		$serp_breakdown = [
+			'enter' => (int) ( $source_totals['search']['searches'] ?? 0 ),
+			'typed' => (int) ( $source_totals['serp_live']['searches'] ?? 0 ),
 		];
 	}
 
@@ -590,12 +604,13 @@ function fw_si_analytics_get_stats( string $date_from, string $date_to, $source_
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		$hutc = $wpdb->get_results(
 			$wpdb->prepare(
-				'SELECT hour_start_utc, SUM(search_count) AS sc FROM `' . esc_sql( $hour_table ) . '` WHERE stat_local_date >= %s AND stat_local_date <= %s AND source IN (%s, %s, %s) GROUP BY hour_start_utc',
+				'SELECT hour_start_utc, SUM(search_count) AS sc FROM `' . esc_sql( $hour_table ) . '` WHERE stat_local_date >= %s AND stat_local_date <= %s AND source IN (%s, %s, %s, %s) GROUP BY hour_start_utc',
 				$hourly_from,
 				$hourly_to,
 				$src_in[0],
 				$src_in[1],
-				$src_in[2]
+				$src_in[2],
+				$src_in[3]
 			),
 			ARRAY_A
 		);
@@ -629,6 +644,7 @@ function fw_si_analytics_get_stats( string $date_from, string $date_to, $source_
 		'searches_by_local_hour'   => array_values( $searches_by_local_hour ),
 		'aggregate_totals'         => $aggregate_totals,
 		'live_summary'             => $live_summary,
+		'serp_breakdown'           => $serp_breakdown,
 	];
 }
 
@@ -698,11 +714,13 @@ add_action( 'wp_ajax_fw_si_analytics_fetch', function (): void {
 	$source_only = sanitize_key( fw_si_public_query_string( 'source', '' ) );
 	$sources_key = $source_only === 'smart404' ? 'smart404' : sanitize_key( fw_si_public_query_string( 'sources', 'search_live' ) );
 	$source_map  = [
-		'search_live' => [ 'search', 'live' ],
-		'search'      => 'search',
-		'live'        => 'live',
-		'smart404'    => 'smart404',
-		'all'         => null,
+		'search_live'  => [ 'search', 'serp_live', 'live' ],
+		'search'       => [ 'search', 'serp_live' ],
+		'search_enter' => 'search',
+		'serp_live'    => 'serp_live',
+		'live'         => 'live',
+		'smart404'     => 'smart404',
+		'all'          => null,
 	];
 	$source_filter = array_key_exists( $sources_key, $source_map ) ? $source_map[ $sources_key ] : $source_map['search_live'];
 	list( $date_from, $date_to ) = fw_si_analytics_date_range( $range, $retention_fetch );
@@ -886,8 +904,10 @@ function fw_si_analytics_render_panel( bool $smart404_only ): void {
 				<?php esc_html_e( 'Searches from:', 'searchus' ); ?>
 				<select class="fw-si-analytics-sources" autocomplete="off"<?php echo $analytics_panel_disabled ? ' disabled="disabled"' : ''; ?>>
 					<option value="search_live" selected="selected"><?php esc_html_e( 'Results Page + Predictive Search', 'searchus' ); ?></option>
-					<option value="search"><?php esc_html_e( 'Results Page', 'searchus' ); ?></option>
-					<option value="live"><?php esc_html_e( 'Predictive Search', 'searchus' ); ?></option>
+					<option value="search"><?php esc_html_e( 'Results Page (Enter and As You Type)', 'searchus' ); ?></option>
+					<option value="search_enter"><?php esc_html_e( 'Results Page: Pressed Enter', 'searchus' ); ?></option>
+					<option value="serp_live"><?php esc_html_e( 'Results Page: Updated As They Typed', 'searchus' ); ?></option>
+					<option value="live"><?php esc_html_e( 'Predictive Search Dropdown', 'searchus' ); ?></option>
 					<option value="smart404"><?php esc_html_e( 'Smart 404', 'searchus' ); ?></option>
 					<option value="all"><?php esc_html_e( 'All', 'searchus' ); ?></option>
 				</select>
@@ -900,6 +920,14 @@ function fw_si_analytics_render_panel( bool $smart404_only ): void {
 				<div class="fw-si-analytics-summary__card" data-summary="searches" title="<?php echo esc_attr__( 'Searches counted in this range for the sources chosen above.', 'searchus' ); ?>">
 					<strong class="fw-si-analytics-summary__value">0</strong>
 					<span><?php esc_html_e( 'Total searches', 'searchus' ); ?></span>
+				</div>
+				<div class="fw-si-analytics-summary__card" data-summary="serp_enter" title="<?php echo esc_attr__( 'Results page searches the visitor ran by pressing Enter or the search button.', 'searchus' ); ?>">
+					<strong class="fw-si-analytics-summary__value">0</strong>
+					<span><?php esc_html_e( 'Results page: pressed Enter', 'searchus' ); ?></span>
+				</div>
+				<div class="fw-si-analytics-summary__card" data-summary="serp_typed" title="<?php echo esc_attr__( 'Results page searches that updated by themselves while the visitor typed (Update Results as You Type).', 'searchus' ); ?>">
+					<strong class="fw-si-analytics-summary__value">0</strong>
+					<span><?php esc_html_e( 'Results page: updated as they typed', 'searchus' ); ?></span>
 				</div>
 				<div class="fw-si-analytics-summary__card" data-summary="live_sessions" title="<?php echo esc_attr__( 'Shoppers who typed in a Predictive Search box: sessions that ended in the dropdown plus sessions that went on to the results page.', 'searchus' ); ?>">
 					<strong class="fw-si-analytics-summary__value">0</strong>

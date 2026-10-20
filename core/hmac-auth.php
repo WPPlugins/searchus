@@ -226,20 +226,8 @@ add_action( 'wp_ajax_fw_si_reactivate_domain', function () {
 	}
 
 	$activate_body = array( 'license_key' => $license_key, 'domain' => $domain );
-	if ( function_exists( 'fw_si_license_activate_attach_domain_proof' ) ) {
-		$proof_re = fw_si_license_activate_attach_domain_proof( $activate_body, $domain );
-		if ( empty( $proof_re['ok'] ) ) {
-			wp_send_json_error(
-				array(
-					'message' => isset( $proof_re['message'] ) && is_string( $proof_re['message'] )
-						? $proof_re['message']
-						: __( 'Could not prepare domain verification.', 'searchus' ),
-				)
-			);
-		}
-		if ( ! empty( $activate_body['activation_verify_url'] ) && ! empty( $activate_body['activation_verify_token'] ) && function_exists( 'fw_si_activation_loopback_probe_verify_url' ) ) {
-			fw_si_activation_loopback_probe_verify_url( $activate_body['activation_verify_url'], $activate_body['activation_verify_token'] );
-		}
+	if ( function_exists( 'fw_si_domain_proof_activate_fields' ) ) {
+		$activate_body = fw_si_domain_proof_activate_fields( $activate_body );
 	}
 
 	$base = function_exists( 'fw_si_get_api_base_url' ) ? fw_si_get_api_base_url() : 'https://api.funnelwon.com';
@@ -264,6 +252,16 @@ add_action( 'wp_ajax_fw_si_reactivate_domain', function () {
 	if ( $code < 200 || $code >= 300 ) {
 		$err = is_array( $data ) && isset( $data['detail'] ) ? $data['detail'] : ( 'HTTP ' . $code );
 		wp_send_json_error( array( 'message' => $err ) );
+	}
+
+	if ( is_array( $data ) && isset( $data['status'] ) && $data['status'] === 'pending_verification' ) {
+		$proof = function_exists( 'fw_si_domain_proof_complete' )
+			? fw_si_domain_proof_complete( $license_key, $domain, $data )
+			: array( 'state' => 'pending', 'message' => __( 'Domain verification is required.', 'searchus' ) );
+		if ( $proof['state'] !== 'verified' ) {
+			wp_send_json_error( array( 'message' => isset( $proof['message'] ) ? $proof['message'] : '' ) );
+		}
+		$data = $proof['data'];
 	}
 
 	if ( isset( $data['signing_secret'] ) && is_string( $data['signing_secret'] ) && trim( $data['signing_secret'] ) !== '' ) {

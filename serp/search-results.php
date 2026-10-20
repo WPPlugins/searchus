@@ -182,6 +182,11 @@ function fw_si_get_search_results( string $query, array $options = [] ): array {
   $qt_debug = function_exists( 'fw_si_debug_plugin_log_enabled' ) && fw_si_debug_plugin_log_enabled();
   $qt_start = $qt_debug ? microtime( true ) : 0;
 
+  // Smart 404 queries come from URL paths and keep their own 200-character cap.
+  if ( ( $options['context'] ?? '' ) !== 'smart404' && function_exists( 'fw_si_cap_search_query' ) ) {
+    $query = fw_si_cap_search_query( $query );
+  }
+
   // NL price: strip "under $100" etc. from the API keyword query; hard-filter products after.
   $price_constraints = function_exists( 'fw_si_parse_query_price_constraints' )
     ? fw_si_parse_query_price_constraints( $query )

@@ -173,6 +173,23 @@ html.fw-si-live-locked { overflow: hidden; }
 }
 .fw-si-live__all:hover, .fw-si-live__all.is-active { background: var(--fw-si-live-highlight, #E8F1FD); }
 .fw-si-live__note { padding: 0.6rem 1rem; color: var(--fw-si-live-muted, #5f6368); font-size: 0.9rem; }
+/* "Search for …": first row whenever there are no result previews; runs what was typed. */
+.fw-si-live__go {
+	justify-content: space-between; font-weight: 600; color: var(--fw-si-live-link, #1a0dab) !important;
+	border-bottom: 1px solid var(--fw-si-live-border, #dadce0);
+}
+.fw-si-live__go-label { min-width: 0; overflow-wrap: anywhere; }
+.fw-si-live__go-arrow { flex: 0 0 auto; }
+/* Results page "Update results as you type": status line under the box, results dim while updating. */
+.fw-si-serp-live-status { margin: 0.35rem 0 0; min-height: 1.2em; font-size: 0.85rem; color: var(--fw-si-serp-secondary, #5f6368); }
+.fw-si-serp-live-status:empty { margin: 0; min-height: 0; }
+.fw-si-serp-live-status--quiet {
+	position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
+	clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+.fw-si-serp-main--updating .fw-si-serp-inner > :not(form):not(.fw-si-serp-live-status):not(.fw-si-serp-page-title) {
+	opacity: 0.55; transition: opacity 0.15s ease;
+}
 /* Folder tabs between the search field and the results: the active tab joins the white list below it. */
 .fw-si-live__tabbar { flex: 0 0 auto; }
 .fw-si-live__tabbar:empty { display: none; }

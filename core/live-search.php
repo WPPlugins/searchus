@@ -36,6 +36,17 @@ if ( ! defined( 'FW_SI_LIVE_BROWSER_WORD_MAX' ) ) {
 if ( ! defined( 'FW_SI_LIVE_VOCAB_SCOPE_MAX' ) ) {
 	define( 'FW_SI_LIVE_VOCAB_SCOPE_MAX', 20 );
 }
+/** Transient holding the built visitor word list. */
+if ( ! defined( 'FW_SI_LIVE_WORDS_CACHE' ) ) {
+	define( 'FW_SI_LIVE_WORDS_CACHE', 'fw_si_live_words_out' );
+}
+/**
+ * New counted preview sessions one IP address may start per minute. Typing inside a session is free.
+ * Generous on purpose: visitors behind one proxy or office network share an address.
+ */
+if ( ! defined( 'FW_SI_LIVE_IP_SESSIONS_PER_MIN' ) ) {
+	define( 'FW_SI_LIVE_IP_SESSIONS_PER_MIN', 20 );
+}
 /** Past searches suggested only after this many logged searches. */
 if ( ! defined( 'FW_SI_LIVE_PAST_QUERY_MIN' ) ) {
 	define( 'FW_SI_LIVE_PAST_QUERY_MIN', 3 );
@@ -60,6 +71,26 @@ function fw_si_live_levels(): array {
 }
 
 /**
+ * "On the results page" choices: instant = word suggestions, and the results below update in place after typing pauses.
+ *
+ * @return string[]
+ */
+function fw_si_live_serp_modes(): array {
+	return [ 'instant', 'words', 'full', 'off' ];
+}
+
+/**
+ * True when this results page was fetched in the background by "Update results as you type"
+ * (fw_typed=1), so Analytics can tell it apart from pressing Enter.
+ */
+function fw_si_live_serp_typed_request(): bool {
+	if ( ! function_exists( 'fw_si_public_query_string' ) || fw_si_public_query_string( 'fw_typed', '' ) !== '1' ) {
+		return false;
+	}
+	return fw_si_live_search_enabled() && fw_si_live_search_settings()['serp_mode'] === 'instant';
+}
+
+/**
  * @return array{enabled:int,preview_count:int,serp_mode:string,header_level:string,body_level:string,header_selector:string,buy_now_destination:string}
  */
 function fw_si_live_search_defaults(): array {
@@ -67,7 +98,7 @@ function fw_si_live_search_defaults(): array {
 		'enabled'             => 0,
 		'preview_count'       => 5,
 		'suggestion_count'    => 4,
-		'serp_mode'           => 'words',
+		'serp_mode'           => 'instant',
 		// Theme search boxes in the header / navigation (and boxes opened by a header search icon).
 		'header_level'        => 'full',
 		// Theme search boxes anywhere else (content, sidebars, footer). Word suggestions never count as searches.
@@ -172,7 +203,7 @@ function fw_si_live_search_clean( array $raw ): array {
 	if ( isset( $raw['suggestion_count'] ) ) {
 		$out['suggestion_count'] = max( 1, min( 8, (int) $raw['suggestion_count'] ) );
 	}
-	if ( isset( $raw['serp_mode'] ) && in_array( $raw['serp_mode'], [ 'off', 'words', 'full' ], true ) ) {
+	if ( isset( $raw['serp_mode'] ) && in_array( $raw['serp_mode'], fw_si_live_serp_modes(), true ) ) {
 		$out['serp_mode'] = $raw['serp_mode'];
 	}
 	if ( array_key_exists( 'all_same', $raw ) ) {
@@ -207,6 +238,31 @@ function fw_si_live_popular_default_on_migrate(): void {
 		}
 	}
 	update_option( 'fw_si_live_popular_default_on_v1', '1', true );
+	if ( ! $was ) {
+		unset( $GLOBALS['fw_si_plugin_activation'] );
+	}
+}
+
+/**
+ * One-time switch to "Update results as you type" on the results page for installs still on the old
+ * default (word suggestions only). Previews and Off were deliberate choices and are kept.
+ */
+function fw_si_live_serp_instant_default_migrate(): void {
+	if ( get_option( 'fw_si_live_serp_instant_default_v1', '' ) === '1' ) {
+		return;
+	}
+	// Settings Lock blocks fw_si_* writes; this plugin upgrade step uses the same pass as activation.
+	$was = ! empty( $GLOBALS['fw_si_plugin_activation'] );
+	$GLOBALS['fw_si_plugin_activation'] = true;
+	$saved = get_option( FW_SI_OPTION_LIVE_SEARCH, null );
+	if ( is_array( $saved ) && ( $saved['serp_mode'] ?? '' ) === 'words' ) {
+		$saved['serp_mode'] = 'instant';
+		update_option( FW_SI_OPTION_LIVE_SEARCH, $saved );
+		if ( ! empty( $saved['enabled'] ) ) {
+			update_option( 'fw_si_live_serp_instant_notice', '1', false );
+		}
+	}
+	update_option( 'fw_si_live_serp_instant_default_v1', '1', true );
 	if ( ! $was ) {
 		unset( $GLOBALS['fw_si_plugin_activation'] );
 	}
@@ -1111,11 +1167,17 @@ function fw_si_ajax_live_words(): void {
 	if ( ! fw_si_live_search_enabled() ) {
 		wp_send_json_error( [ 'disabled' => true ], 404 );
 	}
+	// GET only: the script never posts here, and POST answers skip browser and CDN caches.
+	$method = isset( $_SERVER['REQUEST_METHOD'] ) ? strtoupper( sanitize_text_field( wp_unslash( (string) $_SERVER['REQUEST_METHOD'] ) ) ) : 'GET';
+	if ( $method !== 'GET' && $method !== 'HEAD' ) {
+		header( 'Allow: GET' );
+		wp_send_json_error( [ 'method' => 'GET' ], 405 );
+	}
 	$q     = function_exists( 'fw_si_public_query_string' ) ? fw_si_public_query_string( 'q', '' ) : '';
 	$scope = sanitize_key( function_exists( 'fw_si_public_query_string' ) ? fw_si_public_query_string( 'scope', '' ) : '' );
 	if ( $q !== '' ) {
 		nocache_headers();
-		$suggestions = fw_si_live_match_words( sanitize_text_field( $q ), $scope, (int) fw_si_live_search_settings()['suggestion_count'] );
+		$suggestions = fw_si_live_match_words( fw_si_cap_search_query( sanitize_text_field( $q ) ), $scope, (int) fw_si_live_search_settings()['suggestion_count'] );
 		// Past searches come first in the list; the browser keeps them ahead of re-ranked word completions.
 		$past    = array_flip( array_map( static function ( $pq ) { return (string) $pq[0]; }, fw_si_live_past_queries() ) );
 		$phrases = 0;
@@ -1127,10 +1189,16 @@ function fw_si_ajax_live_words(): void {
 		}
 		wp_send_json_success( [ 'suggestions' => $suggestions, 'phrase_count' => $phrases ] );
 	}
-	$vocab = fw_si_live_get_vocab();
-	$rows  = fw_si_live_browser_rows();
 	// Long cache: the script requests ?v=<version>, so a new index means a new URL.
 	header( 'Cache-Control: public, max-age=86400' );
+	// Built list kept for its version; a new word download clears it (see fw_si_live_words_cache_clear).
+	$version = fw_si_live_words_version();
+	$cached  = get_transient( FW_SI_LIVE_WORDS_CACHE );
+	if ( is_array( $cached ) && isset( $cached['v'], $cached['out'] ) && $cached['v'] === $version ) {
+		wp_send_json_success( $cached['out'] );
+	}
+	$vocab = fw_si_live_get_vocab();
+	$rows  = fw_si_live_browser_rows();
 	// Large lists: the browser gets the most common words and asks the server when none of them match.
 	$max     = fw_si_live_browser_word_max();
 	$partial = count( $rows ) > $max || ! empty( $vocab['truncated'] );
@@ -1159,9 +1227,20 @@ function fw_si_ajax_live_words(): void {
 		}
 	}
 	$out['phrases'] = $phrases;
+	set_transient( FW_SI_LIVE_WORDS_CACHE, [ 'v' => $version, 'out' => $out ], DAY_IN_SECONDS );
 	wp_send_json_success( $out );
 }
 add_action( 'wp_ajax_fw_si_live_words', 'fw_si_ajax_live_words' );
+
+/**
+ * Drop the built visitor word list. Search Embed limits can change the words without changing the version.
+ */
+function fw_si_live_words_cache_clear(): void {
+	delete_transient( FW_SI_LIVE_WORDS_CACHE );
+}
+add_action( 'update_option_' . FW_SI_OPTION_LIVE_VOCAB, 'fw_si_live_words_cache_clear' );
+add_action( 'add_option_' . FW_SI_OPTION_LIVE_VOCAB, 'fw_si_live_words_cache_clear' );
+add_action( 'delete_option_' . FW_SI_OPTION_LIVE_VOCAB, 'fw_si_live_words_cache_clear' );
 add_action( 'wp_ajax_nopriv_fw_si_live_words', 'fw_si_ajax_live_words' );
 
 /**
@@ -1180,7 +1259,7 @@ function fw_si_ajax_live_preview(): void {
 	if ( ! preg_match( '/^[A-Za-z0-9_-]{8,64}$/', $session ) ) {
 		$session = '';
 	}
-	$q = trim( $q );
+	$q = trim( fw_si_cap_search_query( $q ) );
 	if ( ( function_exists( 'mb_strlen' ) ? mb_strlen( $q ) : strlen( $q ) ) < 2 ) {
 		wp_send_json_success( fw_si_live_empty_preview( $q ) );
 	}
@@ -1188,6 +1267,12 @@ function fw_si_ajax_live_preview(): void {
 	if ( function_exists( 'fw_si_is_stop_words_only_query' ) && fw_si_is_stop_words_only_query( $q ) && ! empty( fw_si_live_get_vocab()['words'] )
 		&& ! fw_si_live_match_words( $q, $scope, 1 ) ) {
 		wp_send_json_success( fw_si_live_empty_preview( $q ) );
+	}
+	// Too many new sessions from this address: the overlay shows "Predictive results are paused. Press Enter to search."
+	if ( ! fw_si_live_ip_allows_session( $session ) ) {
+		$out                  = fw_si_live_empty_preview( $q );
+		$out['limit_reached'] = true;
+		wp_send_json_success( $out );
 	}
 	$settings = fw_si_live_search_settings();
 	$limit    = (int) $settings['preview_count'];
@@ -1216,6 +1301,39 @@ function fw_si_ajax_live_preview(): void {
 }
 add_action( 'wp_ajax_fw_si_live_preview', 'fw_si_ajax_live_preview' );
 add_action( 'wp_ajax_nopriv_fw_si_live_preview', 'fw_si_ajax_live_preview' );
+
+/**
+ * Whether this IP address may run a preview for this session. Sessions already seen this minute are free;
+ * a new session (or a request without one, which the service counts every time) uses one of
+ * FW_SI_LIVE_IP_SESSIONS_PER_MIN. Uses REMOTE_ADDR only: forwarded-for headers are set by the visitor.
+ *
+ * @param string $session Validated session id, or ''.
+ */
+function fw_si_live_ip_allows_session( string $session ): bool {
+	$max = (int) apply_filters( 'fw_si_live_ip_sessions_per_min', FW_SI_LIVE_IP_SESSIONS_PER_MIN );
+	$ip  = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( (string) $_SERVER['REMOTE_ADDR'] ) ) : '';
+	if ( $max <= 0 || $ip === '' ) {
+		return true;
+	}
+	$key  = 'fw_si_lsip_' . md5( $ip );
+	$now  = time();
+	$seen = get_transient( $key );
+	if ( ! is_array( $seen ) || ! isset( $seen['t'], $seen['n'], $seen['s'] ) || ! is_array( $seen['s'] ) || $now - (int) $seen['t'] >= MINUTE_IN_SECONDS ) {
+		$seen = [ 't' => $now, 'n' => 0, 's' => [] ];
+	}
+	if ( $session !== '' && isset( $seen['s'][ $session ] ) ) {
+		return true;
+	}
+	if ( $seen['n'] >= $max ) {
+		return false;
+	}
+	++$seen['n'];
+	if ( $session !== '' ) {
+		$seen['s'][ $session ] = 1;
+	}
+	set_transient( $key, $seen, 2 * MINUTE_IN_SECONDS );
+	return true;
+}
 
 /* =========================================================
    ANALYTICS: one row per typing session (source "live")
@@ -1937,6 +2055,9 @@ function fw_si_live_enqueue_assets(): void {
 			'suggestCount' => (int) $settings['suggestion_count'],
 			'serpMode'     => (string) $settings['serp_mode'],
 			'onSerp'       => $on_serp ? 1 : 0,
+			// Smart 404 recovery reuses the results template but never updates as the visitor types.
+			'serpRecovery' => ! empty( $GLOBALS['fw_si_serving_404_recovery'] ) ? 1 : 0,
+			'siteName'     => (string) get_bloginfo( 'name', 'display' ),
 			'headerLevel'  => (string) $settings['header_level'],
 			'bodyLevel'    => (string) $settings['body_level'],
 			'headerSelector' => (string) $settings['header_selector'],
@@ -1981,6 +2102,14 @@ function fw_si_live_enqueue_assets(): void {
 				'search'      => __( 'Search', 'searchus' ),
 				'limit'       => __( 'Predictive results are paused. Press Enter to search.', 'searchus' ),
 				'showingFor'  => __( 'Showing Results For:', 'searchus' ),
+				/* translators: %s: what the visitor typed */
+				'searchFor'   => __( 'Search for “%s”', 'searchus' ),
+				'updating'    => __( 'Updating results…', 'searchus' ),
+				/* translators: %s: the search the results now show */
+				'updated'     => __( 'Results updated for “%s”.', 'searchus' ),
+				'updateFailed' => __( 'Couldn’t update the results. Press Enter to search.', 'searchus' ),
+				/* translators: %s: search query */
+				'serpTitle'   => __( 'Search results for %s', 'searchus' ),
 			],
 		]
 	);

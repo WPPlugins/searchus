@@ -478,9 +478,11 @@
   function initFacets(root) {
     var shell = qs(root, '[data-fw-si-facets]');
     var openBtn = qs(root, '[data-fw-si-facets-open]');
-    if (!shell || !openBtn) {
+    if (!shell || !openBtn || shell.getAttribute('data-fw-si-facets-ready') === '1') {
       return;
     }
+    // Results updated in place re-run boot(); markup that is already set up keeps its handlers.
+    shell.setAttribute('data-fw-si-facets-ready', '1');
     var drawer = qs(shell, '.fw-si-serp-facets__drawer');
     var form = qs(shell, '[data-fw-si-facets-form]') || qs(shell, '.fw-si-serp-facets__form');
     var secondary = qs(shell, '[data-fw-si-facets-secondary]');
@@ -774,4 +776,5 @@
   } else {
     boot();
   }
+  document.addEventListener('fw-si-serp-updated', boot);
 })();

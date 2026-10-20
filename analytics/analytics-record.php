@@ -86,6 +86,21 @@ if ( ! defined( 'FW_SI_ANALYTICS_MARKER_ADD_TO_CART' ) ) {
 }
 
 /**
+ * Where a search came from: search = results page after Enter / the search button,
+ * serp_live = results page updated as the visitor typed, live = Predictive Search dropdown,
+ * smart404 = 404 recovery. Each fits the 20-character source column.
+ *
+ * @return string[]
+ */
+function fw_si_analytics_sources(): array {
+	return [ 'search', 'serp_live', 'live', 'smart404' ];
+}
+
+function fw_si_analytics_clean_source( string $source ): string {
+	return in_array( $source, fw_si_analytics_sources(), true ) ? $source : 'search';
+}
+
+/**
  * Normalize query/source/broken_path the same way as record_search (for dedupe + client mirror).
  *
  * @return array{query:string,source:string,broken_path:string,sig:string}|null Null when query empty.
@@ -96,7 +111,7 @@ function fw_si_analytics_normalize_search_analytics_context( string $query, stri
 	if ( $query === '' ) {
 		return null;
 	}
-	$source = in_array( $source, [ 'smart404', 'live' ], true ) ? $source : 'search';
+	$source = fw_si_analytics_clean_source( $source );
 	$broken_path = str_replace( [ "\r", "\n", "\0" ], '', trim( $broken_path ) );
 	$broken_path = substr( $broken_path, 0, 191 );
 	if ( $source === 'smart404' && $broken_path === '' ) {
@@ -351,7 +366,7 @@ function fw_si_analytics_record_marker( string $query, string $source, string $m
 	if ( $query === '' ) {
 		return;
 	}
-	$source      = in_array( $source, [ 'smart404', 'live' ], true ) ? $source : 'search';
+	$source      = fw_si_analytics_clean_source( $source );
 	$broken_path = $source === 'smart404' ? substr( str_replace( [ "\r", "\n", "\0" ], '', trim( $broken_path ) ), 0, 191 ) : '';
 	list( $safe_url, $url_hash ) = fw_si_analytics_sanitize_click_url( $marker_url );
 	if ( $safe_url === '' ) {
@@ -418,7 +433,7 @@ function fw_si_analytics_record_click( string $query, string $source, string $cl
 	if ( $query === '' ) {
 		return;
 	}
-	$source = in_array( $source, [ 'smart404', 'live' ], true ) ? $source : 'search';
+	$source = fw_si_analytics_clean_source( $source );
 	$broken_path = str_replace( [ "\r", "\n", "\0" ], '', trim( $broken_path ) );
 	$broken_path = substr( $broken_path, 0, 191 );
 	if ( $source !== 'smart404' ) {

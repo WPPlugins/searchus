@@ -131,6 +131,21 @@ function fw_si_public_query_string( string $key, string $default = '' ): string 
 	return is_scalar( $raw ) ? (string) $raw : $default;
 }
 
+/** Longest typed search sent to the service (results page, live preview, word suggestions). */
+if ( ! defined( 'FW_SI_MAX_SEARCH_CHARS' ) ) {
+	define( 'FW_SI_MAX_SEARCH_CHARS', 100 );
+}
+
+/**
+ * Typed search cut to FW_SI_MAX_SEARCH_CHARS characters.
+ *
+ * @param string $q Search text.
+ * @return string
+ */
+function fw_si_cap_search_query( string $q ): string {
+	return function_exists( 'mb_substr' ) ? mb_substr( $q, 0, FW_SI_MAX_SEARCH_CHARS ) : substr( $q, 0, FW_SI_MAX_SEARCH_CHARS );
+}
+
 /**
  * Admin screen slug from ?page= (routing only; capability checked by caller).
  *

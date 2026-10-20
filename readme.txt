@@ -3,7 +3,7 @@ Contributors: funnelwon
 Tags: site search, wordpress search, woocommerce search, internal search, product search
 Requires at least: 5.9
 Tested up to: 7.1
-Stable tag: 3.0.0
+Stable tag: 3.1.0
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -21,7 +21,7 @@ SearchUs delivers a better search experience with Predictive Search as visitors 
 **Key Features**
 
 **Predictive Search (live AJAX search as you type)**
-Results and word suggestions load live in a dropdown as visitors type, without reloading the page—in your theme’s header search, search icons, Search Embeds, and on the results page. Results are grouped into All, Images, and Shopping tabs; products show their image, price, and an Add to Cart or Buy Now button so shoppers can buy without leaving the page. Word suggestions come from your own index and can include popular searches from other visitors, with your own blocked words and a built-in offensive-word filter. A whole typing session counts as one search, suggesting words never counts, and pressing Enter or “See all results” continues to the full results page without counting twice. Works with the keyboard and screen readers, and is off until you turn it on under SERP → Predictive Search.
+Results and word suggestions load live in a dropdown as visitors type, without reloading the page—in your theme’s header search, search icons, Search Embeds, and on the results page. Results are grouped into All, Images, and Shopping tabs; products show their image, price, and an Add to Cart or Buy Now button so shoppers can buy without leaving the page. Word suggestions come from your own index and can include popular searches from other visitors, with your own blocked words and a built-in offensive-word filter. A whole typing session counts as one search, suggesting words never counts, and pressing Enter or “See all results” continues to the full results page without counting twice. On the results page itself, the results update in place when visitors pause after a finished word (no dropdown covering them; each update counts as one search, like pressing Enter), and every dropdown offers “Search for …” so visitors always see how to run what they typed. Works with the keyboard and screen readers, and is off until you turn it on under SERP → Predictive Search.
 
 **Better WordPress Search**
 Replace WordPress’s built-in search with fast, relevance-ranked site search across pages, posts, WooCommerce products, images, videos, PDFs, documents, audio, and other indexed content. Show results on a dedicated search page with tabs such as All, Products, Images, Videos, Documents, and Audio; choose list or grid layouts while keeping your site’s header and footer.
@@ -238,6 +238,20 @@ When reporting issues, include WordPress version, PHP version, active theme, and
 
 == Changelog ==
 
+= 3.1.0 =
+* New: Update Results as You Type for the search box on your results page. When visitors pause after a finished word, the results refresh on the page without a reload and without a dropdown covering them. Each update counts as one search, the same as pressing Enter. This is now the default for the results page (SERP → Predictive Search → On the Results Page).
+* Sites set to Word Suggestions Only on the results page switch to Update Results as You Type once, and see a notice in the admin. To switch back, change SERP → Predictive Search → On the Results Page.
+* While results update as visitors type, the browser keeps one history entry per search session, so Back returns to the results they started from. Product filters reset when the search changes, as they do when pressing Enter. The Smart 404 recovery page keeps word suggestions only.
+* Every Predictive Search dropdown now starts with "Search for …", so visitors always see how to run what they typed. It also replaces the "No results" message in result previews.
+* Phones: after a pause, the keyboard closes so results are visible: 1 second after a finished word, 2 seconds after a partial word or a delete, and 3 seconds after a space so visitors can keep typing. Pressing keys such as Shift counts as still typing. Tapping the search box brings the keyboard back; tapping a tab or a suggested word doesn't. Tapping outside closes the dropdown.
+* Analytics now separates results-page searches visitors ran by pressing Enter from those that updated as they typed, with matching filters and summary cards.
+* Account sign-up in the plugin: if you already entered your code at searchus.io, a note under the code box explains how to copy your API key from searchus.io.
+* New: Activating on a public domain that isn't connected to SearchUs yet now proves you control the site. The plugin publishes a short verification code that SearchUs checks automatically. Local and staging sites skip this, and sites already connected aren't asked again. If the check fails, the plugin explains why; fix it and click Activate again, or upload the code as a plain-text file to /.well-known/searchus-verify.txt.
+* The account sign-up box is more compact, with "Or register at searchus.io" next to the Register button.
+* Predictive Search: searches are limited to 100 characters, and each visitor address can start up to 20 new result-preview sessions a minute (typing within a session doesn't count). Past that, the dropdown shows "Predictive results are paused. Press Enter to search." Pressing Enter still searches.
+* Fixed: "Exit Setup Forever" in the setup walkthrough didn't stick while settings were locked.
+* Fixed: with Multi-User Mode off, another administrator's earlier editing session could stop you from unlocking and editing settings.
+
 = 3.0.0 =
 * New: Predictive Search. Suggestions and result previews appear while visitors type in your header and navigation search (including search icons and mobile menus) by default. Other search boxes on the page and each Search Embed can be set to Off, Word suggestions only, or Full, and the results-page box has its own setting. Turn it on under SERP → Predictive Search.
 * Word suggestions come from your own index, finish partly typed words, and never count as searches. Optional popular searches suggest what other visitors searched for.
@@ -364,6 +378,9 @@ When reporting issues, include WordPress version, PHP version, active theme, and
 * WordPress.org compliance: all plugin settings available on every plan; plan limits (indexed URLs, monthly queries, reindex allowance, attribution) enforced by the SearchUs API only. Readme and External services documentation updated accordingly.
 
 == Upgrade Notice ==
+
+= 3.1.0 =
+The results-page search box now updates results as visitors type (each update counts as one search). No reindex required.
 
 = 3.0.0 =
 Adds Predictive Search: live AJAX search that shows suggestions and results in a dropdown as visitors type, without reloading the page. Off until you turn it on under SERP → Predictive Search. No reindex required.

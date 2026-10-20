@@ -4,7 +4,7 @@
  *
  * Plugin Name: SearchUs – Site Search for WordPress and WooCommerce
  * Description: Intelligent indexing, intent scoring, and SERP control for WordPress.
- * Version: 3.0.0
+ * Version: 3.1.0
  * Author: FunnelWon
  * Author URI: https://searchus.io
  * License: GPL v2 or later
@@ -128,7 +128,7 @@ add_action( 'init', function () {
    CONSTANTS
 ========================================================= */
 
-define( 'FW_SI_VERSION', '3.0.0' );
+define( 'FW_SI_VERSION', '3.1.0' );
 define( 'FW_SI_PATCH', 13 );
 define( 'FW_SI_PLUGIN_DIR', __DIR__ );
 /** Send cap + this many extra candidates to API; server keeps first cap with tokens (matches FunnelWon API FW_SI_INDEX_OVERSEND default 1000). */
@@ -331,6 +331,10 @@ add_filter( 'pre_update_option', function ( $value, $option ) {
   if ( defined( 'FW_SI_OPTION_API_SITE_BINDING' ) ) {
     $fw_si_lock_bypass[] = FW_SI_OPTION_API_SITE_BINDING;
   }
+  // Domain proof during activation (token served to the API). Not a merchant setting.
+  $fw_si_lock_bypass[] = 'fw_si_domain_proof_token';
+  // Setup walkthrough progress / "Exit Setup Forever". Not a merchant setting.
+  $fw_si_lock_bypass[] = 'fw_si_setup_wizard_state';
   if ( in_array( $option, $fw_si_lock_bypass, true ) ) {
     return $value;
   }
@@ -894,6 +898,8 @@ require_once FW_SI_PLUGIN_DIR . '/core/live-offensive-words.php';
 require_once FW_SI_PLUGIN_DIR . '/core/live-search.php';
 // Popular searches: on by default, plus the one-time switch for installs that saved it off.
 fw_si_live_popular_default_on_migrate();
+// Results page: "Update results as you type" by default, plus the one-time switch from the old default.
+fw_si_live_serp_instant_default_migrate();
 
 /* =========================================================
    DEBUG (ADMIN ONLY)

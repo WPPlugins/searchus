@@ -63,5 +63,6 @@
   }
   window.addEventListener('load', fwSiApplySerpMainMinHeight);
   window.addEventListener('resize', fwSiOnResize);
+  document.addEventListener('fw-si-serp-updated', fwSiApplySerpMainMinHeight);
   window.setTimeout(fwSiApplySerpMainMinHeight, 100);
 })();

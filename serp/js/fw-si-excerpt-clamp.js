@@ -68,6 +68,8 @@
 
   if (window.addEventListener) {
     window.addEventListener('resize', onResize);
+    // Results updated in place (Update results as you type).
+    document.addEventListener('fw-si-serp-updated', applyAll);
     if (document.readyState === 'complete') {
       applyAll();
     } else {

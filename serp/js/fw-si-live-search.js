@@ -36,6 +36,13 @@
 	var SURE_PAUSE_MS = 150;
 	// With no clear word yet, show the top suggestion's results after this long without typing.
 	var HOLD_FALLBACK_MS = 3000;
+	// Phones: close the keyboard only after typing pauses. A space or backspace often
+	// already has results cached, and dismissing on that keystroke cuts off the next letter.
+	var KEYBOARD_IDLE_MS = 1000;
+	// Mid-word (results are for a completed word), or just deleted: more edits are likely.
+	var KEYBOARD_PARTIAL_MS = 2000;
+	// Ends in a space: the next word is on its way.
+	var KEYBOARD_SPACE_MS = 3000;
 	var MAX_SUGGESTIONS = Math.max(1, Math.min(8, parseInt(cfg.suggestCount, 10) || 4));
 	// One letter into a later word ("red s"): only past searches are suggested, at most this many.
 	var MAX_EARLY_PHRASES = 3;
@@ -264,6 +271,63 @@
 			}
 		}
 		return out.join('&');
+	}
+
+	function trimQ(s) {
+		return String(s || '').replace(/\s+/g, ' ').replace(/^\s+|\s+$/g, '');
+	}
+
+	/**
+	 * The address the results page form submits for q: its own fields in order (view, results per page,
+	 * scope) with q as the search. A GET form drops the action's query string, so only the path is kept.
+	 */
+	function serpFormUrl(form, q) {
+		var action = (form.getAttribute('action') || window.location.pathname).split('#')[0].split('?')[0];
+		var parts = [];
+		var els = form.elements;
+		for (var i = 0; i < els.length; i++) {
+			var el = els[i];
+			if (!el.name || el.disabled || (el.type !== 'hidden' && el.name !== 's')) { continue; }
+			parts.push(encodeURIComponent(el.name) + '=' + encodeURIComponent(el.name === 's' ? q : el.value));
+		}
+		return action + '?' + parts.join('&');
+	}
+
+	/**
+	 * The last word is still being typed: it starts a longer site word and isn't a word itself ("red sho").
+	 * A space after it, a number, or a word the site doesn't have (a typo) counts as finished.
+	 */
+	function wordUnfinished(raw, live) {
+		if (/\s$/.test(raw)) { return false; }
+		var key = fold(trimQ(raw).toLowerCase().split(' ').pop());
+		if (key === '' || /^\d/.test(key)) { return false; }
+		var bases = {};
+		bases[key] = 1;
+		// Stored words are singular ("shoes" is kept as "shoe").
+		bases[key.replace(/ies$/, 'y')] = 1;
+		bases[key.replace(/es$/, '')] = 1;
+		bases[key.replace(/s$/, '')] = 1;
+		var longer = false;
+		var i;
+		if (words && words.mode === 'local' && words.rows.length) {
+			var limit = scopeLimit(live.scope, live.cols);
+			if (limit.none) { return false; }
+			for (i = 0; i < words.rows.length; i++) {
+				var w = String(words.rows[i][0]);
+				if (!rowInScope(words.rows[i], limit)) { continue; }
+				if (bases[w]) { return false; }
+				if (w.indexOf(key) === 0) { longer = true; }
+			}
+			return longer;
+		}
+		// Server word list: the completions it sent for this text.
+		var list = live.suggestions || [];
+		for (i = 0; i < list.length; i++) {
+			var last = fold(trimQ(list[i]).toLowerCase().split(' ').pop());
+			if (bases[last]) { return false; }
+			if (last.indexOf(key) === 0) { longer = true; }
+		}
+		return longer;
 	}
 
 	/**
@@ -783,8 +847,28 @@
 		if (scroll) {
 			scroll.addEventListener('scroll', function () { self.syncScrollFade(); }, { passive: true });
 		}
-		this.input.addEventListener('input', function () { self.onInput(); });
-		this.input.addEventListener('keydown', function (e) { self.onKey(e); });
+		this.input.addEventListener('input', function () {
+			// Typing again: the next results may dismiss the keyboard, after a pause.
+			self.keepKeyboard = false;
+			self.lastEditAt = Date.now();
+			self.lastEditDeleted = self.input.value.length < self.lastValue.length;
+			clearTimeout(self.keyboardTimer);
+			self.onInput();
+			if (self.serpInstant) { self.serpSchedule(); }
+		});
+		// After results dismiss the keyboard, a tap must bring it back. iOS will not
+		// open it if the field is still read-only, or if we blur again for the same results.
+		this.input.addEventListener('touchstart', function () { self.holdKeyboard(); });
+		this.input.addEventListener('pointerdown', function (e) {
+			if (e.pointerType && e.pointerType !== 'touch') { return; }
+			self.holdKeyboard();
+		});
+		this.input.addEventListener('touchend', function () { self.holdKeyboard(true); });
+		this.input.addEventListener('keydown', function (e) {
+			// Phones send Shift as a key (not 123/ABC/globe, which send nothing): still typing.
+			self.lastEditAt = Date.now();
+			self.onKey(e);
+		});
 		this.panel.addEventListener('mousedown', function (e) {
 			// Keep focus in the input while clicking rows/links so the float does not close on blur.
 			// Must NOT preventDefault on <select> — native menus need mousedown to open.
@@ -798,6 +882,11 @@
 			if (word && e.button === 0 && (!self.previews || limitReached)) {
 				self.pressedWord = word;
 				self.activate(word);
+			}
+			var goRow = e.target.closest ? e.target.closest('.fw-si-live__go') : null;
+			if (goRow && e.button === 0) {
+				self.pressedWord = goRow;
+				self.activate(goRow);
 			}
 		});
 		this.panel.addEventListener('click', function (e) { self.onClick(e); });
@@ -881,6 +970,7 @@
 			this.preview = visitCache[key];
 			this.render();
 			this.letterLead(this.preview, typed);
+			this.releaseKeyboard();
 			return;
 		}
 		this.timer = setTimeout(function () { self.fetchPreview(q, key, typed); }, oneWordLeft(q, this) ? SURE_PAUSE_MS : PREVIEW_PAUSE_MS);
@@ -896,6 +986,7 @@
 		if (visitCache[leadKey]) {
 			this.preview = visitCache[leadKey];
 			this.render();
+			this.releaseKeyboard();
 			return;
 		}
 		this.fetchPreview(lead, leadKey, typed);
@@ -943,6 +1034,7 @@
 				self.preview = data;
 				self.render();
 				if (q === typed) { self.letterLead(data, typed); }
+				self.releaseKeyboard();
 				// No clear word yet: if they stop typing, show results for the top suggestion.
 				var top = data && data.hold && data.words && data.words.length ? String(data.words[0]) : '';
 				if (top) {
@@ -955,11 +1047,293 @@
 		});
 	};
 
+	/** Phones: the visitor tapped the field to edit, so leave the keyboard up. */
+	Live.prototype.holdKeyboard = function (refocus) {
+		this.keepKeyboard = true;
+		clearTimeout(this.keyboardTimer);
+		var input = this.input;
+		if (!input) { return; }
+		input.removeAttribute('readonly');
+		// iOS will not reopen the keyboard after we dismissed it unless focus()
+		// runs again inside the tap. A first tap (keyboard never dismissed) is left alone.
+		if (!refocus || !this.keyboardDismissed) { return; }
+		this.keyboardDismissed = false;
+		if (document.activeElement === input) {
+			this.keepOpenOnBlur = true;
+			input.blur();
+		}
+		input.focus();
+	};
+
+	/** Phones: leave the field once this query's results are on screen and typing has paused. */
+	Live.prototype.releaseKeyboard = function () {
+		if (this.keepKeyboard) { return; }
+		if (!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches)) { return; }
+		var data = this.preview;
+		if (!data || data.hold || data.limit_reached || !(data.tabs && data.tabs.length)) { return; }
+		var input = this.input;
+		if (!input || document.activeElement !== input) { return; }
+		var self = this;
+		var waited = Date.now() - (this.lastEditAt || 0);
+		var wait = this.keyboardPause() - waited;
+		clearTimeout(this.keyboardTimer);
+		if (wait <= 0) {
+			this.dismissKeyboard();
+			return;
+		}
+		this.keyboardTimer = setTimeout(function () { self.dismissKeyboard(); }, wait);
+	};
+
+	/** How long typing must pause before the keyboard closes, from what is in the box now. */
+	Live.prototype.keyboardPause = function () {
+		var v = this.input.value;
+		if (/\s$/.test(v)) { return KEYBOARD_SPACE_MS; }
+		if (this.lastEditDeleted || this.letterFallback) { return KEYBOARD_PARTIAL_MS; }
+		var typedLast = (v.replace(/^\s+|\s+$/g, '').split(/\s+/).pop() || '').toLowerCase();
+		var shown = String((this.preview && this.preview.search_q) || '').replace(/^\s+|\s+$/g, '');
+		var shownLast = (shown.split(/\s+/).pop() || '').toLowerCase();
+		// "red sho" showing results for "red shoes": the word is not finished yet.
+		if (shownLast !== '' && shownLast !== typedLast) { return KEYBOARD_PARTIAL_MS; }
+		return KEYBOARD_IDLE_MS;
+	};
+
+	Live.prototype.dismissKeyboard = function () {
+		if (this.keepKeyboard) { return; }
+		var self = this;
+		var left = this.keyboardPause() - (Date.now() - (this.lastEditAt || 0));
+		// A key since the timer was set (e.g. Shift): wait out the rest of the pause.
+		if (left > 0) {
+			clearTimeout(this.keyboardTimer);
+			this.keyboardTimer = setTimeout(function () { self.dismissKeyboard(); }, left);
+			return;
+		}
+		if (!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches)) { return; }
+		var data = this.preview;
+		if (!data || data.hold || data.limit_reached || !(data.tabs && data.tabs.length)) { return; }
+		// The float's blur handler would otherwise close the list.
+		this.putKeyboardAway(true);
+	};
+
+	Live.prototype.putKeyboardAway = function (keepOpen) {
+		var input = this.input;
+		if (!input || document.activeElement !== input) { return; }
+		this.keepOpenOnBlur = !!keepOpen;
+		// iOS ignores blur() from a network callback unless the field is read-only first.
+		input.setAttribute('readonly', 'readonly');
+		input.blur();
+		this.keyboardDismissed = true;
+		setTimeout(function () { input.removeAttribute('readonly'); }, 80);
+	};
+
+	/* ---------- results page: update the results below the box as the visitor types ---------- */
+
+	/** Same pauses as the phone keyboard: 3s after a space, 2s after a delete, else 1s. */
+	Live.prototype.serpPause = function () {
+		if (/\s$/.test(this.input.value)) { return KEYBOARD_SPACE_MS; }
+		return this.lastEditDeleted ? KEYBOARD_PARTIAL_MS : KEYBOARD_IDLE_MS;
+	};
+
+	Live.prototype.serpSchedule = function () {
+		var self = this;
+		clearTimeout(this.serpTimer);
+		var q = trimQ(this.input.value);
+		if (q === '' || q.toLowerCase() === this.serpShown.toLowerCase()) { return; }
+		var wait = this.serpPause() - (Date.now() - (this.lastEditAt || 0));
+		this.serpTimer = setTimeout(function () { self.serpTick(); }, Math.max(0, wait));
+	};
+
+	Live.prototype.serpTick = function () {
+		var self = this;
+		var left = this.serpPause() - (Date.now() - (this.lastEditAt || 0));
+		// A key since the timer was set (e.g. Shift): wait out the rest of the pause.
+		if (left > 0) {
+			this.serpTimer = setTimeout(function () { self.serpTick(); }, left);
+			return;
+		}
+		var raw = this.input.value;
+		var q = trimQ(raw);
+		if (q === '' || q.toLowerCase() === this.serpShown.toLowerCase() || onlyStopWords(q)) { return; }
+		// Still mid-word ("red sho"): wait for the rest; "Search for …" in the dropdown runs it as typed.
+		if (wordUnfinished(raw, this)) { return; }
+		this.serpFetch(q);
+	};
+
+	Live.prototype.serpFetch = function (q) {
+		var self = this;
+		if (this.serpXhr) { this.serpXhr.abort(); }
+		var url = serpFormUrl(this.input.form, q);
+		var xhr = new XMLHttpRequest();
+		this.serpXhr = xhr;
+		this.serpStatus(T.updating, true);
+		xhr.open('GET', url + '&fw_typed=1', true);
+		try { xhr.setRequestHeader('Cache-Control', 'no-cache'); } catch (eHdr) {}
+		xhr.onreadystatechange = function () {
+			if (xhr.readyState !== 4 || self.serpXhr !== xhr) { return; }
+			self.serpXhr = null;
+			// Typed on since: the newer text gets its own update.
+			if (trimQ(self.input.value) !== q) {
+				self.serpStatus('', false);
+				return;
+			}
+			// Some SEO plugins send the results page with a 404 status; the markup is what matters.
+			if (xhr.status && self.serpApply(xhr.responseText, url, q)) {
+				self.serpStatus(fmt(T.updated, q), false, true);
+			} else {
+				self.serpStatus(T.updateFailed, false);
+			}
+		};
+		xhr.send();
+	};
+
+	/** Visible while updating or after a failure; a finished update is only announced to screen readers. */
+	Live.prototype.serpStatus = function (text, busy, quiet) {
+		var el = this.serpStatusEl;
+		if (!el) { return; }
+		el.textContent = text;
+		el.className = 'fw-si-serp-live-status' + (quiet ? ' fw-si-serp-live-status--quiet' : '');
+		if (this.serpMain) { this.serpMain.classList.toggle('fw-si-serp-main--updating', !!busy); }
+	};
+
+	/** Everything in the results area except the search form and its status line. */
+	Live.prototype.serpTake = function () {
+		var inner = this.serpInner;
+		var form = this.input.form;
+		var screen = { before: [], after: [], cls: this.serpMain.className, dir: this.serpMain.getAttribute('dir') };
+		var past = false;
+		var n = inner.firstChild;
+		while (n) {
+			var next = n.nextSibling;
+			if (n === form) {
+				past = true;
+			} else if (n !== this.serpStatusEl) {
+				(past ? screen.after : screen.before).push(n);
+				inner.removeChild(n);
+			}
+			n = next;
+		}
+		return screen;
+	};
+
+	Live.prototype.serpPut = function (screen) {
+		var inner = this.serpInner;
+		var form = this.input.form;
+		var i;
+		for (i = 0; i < screen.before.length; i++) { inner.insertBefore(screen.before[i], form); }
+		for (i = 0; i < screen.after.length; i++) { inner.appendChild(screen.after[i]); }
+		this.serpMain.className = screen.cls;
+		this.serpMain.classList.remove('fw-si-serp-main--updating');
+		if (screen.dir) { this.serpMain.setAttribute('dir', screen.dir); } else { this.serpMain.removeAttribute('dir'); }
+	};
+
+	Live.prototype.serpApply = function (html, url, q) {
+		var doc;
+		try { doc = new DOMParser().parseFromString(html, 'text/html'); } catch (eParse) { return false; }
+		var newMain = doc ? doc.querySelector('.fw-si-serp-main') : null;
+		var newInner = newMain ? newMain.querySelector('.fw-si-serp-inner') : null;
+		if (!newInner) { return false; }
+		var screen = { before: [], after: [], cls: newMain.className, dir: newMain.getAttribute('dir') };
+		var past = false;
+		var n = newInner.firstChild;
+		while (n) {
+			var next = n.nextSibling;
+			if (n.nodeType === 1 && n.tagName === 'FORM' && n.classList.contains('fw-si-serp-search-form')) {
+				past = true;
+			} else {
+				(past ? screen.after : screen.before).push(document.importNode(n, true));
+			}
+			n = next;
+		}
+		var old = this.serpTake();
+		// Back returns to the page as it first loaded, so keep that one; later screens are replaced.
+		if (!this.serpFirst) {
+			this.serpFirst = { screen: old, url: window.location.href, title: document.title, q: this.serpShown };
+		} else if (!this.serpShowingLatest) {
+			// Typing again after going Back: that page stays the start, and this begins a new entry.
+			this.serpFirst.screen = old;
+			this.serpPushed = false;
+		}
+		this.serpPut(screen);
+		this.serpShowingLatest = true;
+		// The media viewer moves itself to <body> once; drop the copy that came with the new results.
+		var dupModal = this.serpInner.querySelector('#fw-si-media-modal');
+		var modals = document.querySelectorAll('#fw-si-media-modal');
+		if (dupModal && modals.length > 1) { dupModal.parentNode.removeChild(dupModal); }
+		var title = fmt(T.serpTitle, q) + (cfg.siteName ? ' | ' + cfg.siteName : '');
+		var state = { fwSiTyped: 1, q: q };
+		// One history entry for the whole editing session: Back goes to where they started.
+		if (this.serpPushed) {
+			window.history.replaceState(state, '', url);
+		} else {
+			window.history.pushState(state, '', url);
+			this.serpPushed = true;
+		}
+		this.serpLatest = { url: window.location.href, title: title, q: q };
+		document.title = title;
+		this.serpShown = q;
+		this.serpAfterSwap();
+		if (this.closePanel) { this.closePanel(); }
+		// Phones: put the keyboard away so the new results are visible (tapping the box brings it back).
+		if (!this.keepKeyboard && window.matchMedia && window.matchMedia('(pointer: coarse)').matches) {
+			this.putKeyboardAway(false);
+		}
+		var formTop = this.input.form.getBoundingClientRect().top;
+		if (formTop < 0) { window.scrollBy(0, formTop - 8); }
+		return true;
+	};
+
+	/** Results scripts (filters, media viewer, click tracking, continuous scroll, …) set up the new markup. */
+	Live.prototype.serpAfterSwap = function () {
+		var ev;
+		try {
+			ev = new CustomEvent('fw-si-serp-updated', { detail: { root: this.serpMain } });
+		} catch (eEv) {
+			ev = document.createEvent('CustomEvent');
+			ev.initCustomEvent('fw-si-serp-updated', false, false, { root: this.serpMain });
+		}
+		document.dispatchEvent(ev);
+	};
+
+	/** Back / Forward between the page as loaded and the results the visitor typed their way to. */
+	Live.prototype.serpPopState = function (state) {
+		if (!this.serpFirst || !this.serpLatest) { return; }
+		var toLatest = !!(state && state.fwSiTyped);
+		if (toLatest === !!this.serpShowingLatest) { return; }
+		if (this.serpXhr) {
+			this.serpXhr.abort();
+			this.serpXhr = null;
+		}
+		clearTimeout(this.serpTimer);
+		this.serpStatus('', false);
+		var current = this.serpTake();
+		if (toLatest) {
+			this.serpFirst.screen = current;
+			this.serpPut(this.serpLatest.screen);
+			document.title = this.serpLatest.title;
+			this.serpShown = this.serpLatest.q;
+		} else {
+			this.serpLatest.screen = current;
+			this.serpPut(this.serpFirst.screen);
+			document.title = this.serpFirst.title;
+			this.serpShown = this.serpFirst.q;
+		}
+		this.serpShowingLatest = toLatest;
+		this.serpPushed = toLatest;
+		this.input.value = this.serpShown;
+		this.lastValue = this.serpShown;
+		if (this.closePanel) { this.closePanel(); }
+		this.serpAfterSwap();
+	};
+
 	Live.prototype.resultsUrl = function (q) {
 		var base = cfg.resultsUrl;
 		var params = { s: q, fw_scope: this.scope };
 		if (this.session) { params.fw_ls = this.session; }
 		return base + (base.indexOf('?') === -1 ? '?' : '&') + qs(params);
+	};
+
+	/** Where "Search for …" leads: the results page form's own search here, else the results page. */
+	Live.prototype.goUrl = function (q) {
+		return this.input.classList.contains('fw-si-serp-search-input') && this.input.form ? serpFormUrl(this.input.form, q) : this.resultsUrl(q);
 	};
 
 	Live.prototype.go = function (url) {
@@ -1031,7 +1405,14 @@
 			}
 			wordsHtml += '</div>';
 		}
-		html += wordsHtml;
+		// No result previews to show: always offer to run what they typed, so the box never looks idle.
+		// Not for stop words alone (they can't match), nor on the results page when that search is already showing.
+		var goHtml = '';
+		if (v !== '' && !showingResults && !onlyStopWords(v) && !(this.serpShown !== undefined && v.toLowerCase() === this.serpShown.toLowerCase())) {
+			goHtml = '<a href="' + esc(this.goUrl(v)) + '" class="fw-si-live__item fw-si-live__go" data-go="1">' +
+				'<span class="fw-si-live__go-label">' + esc(fmt(T.searchFor, v)) + '</span> <span class="fw-si-live__go-arrow" aria-hidden="true">&rarr;</span></a>';
+		}
+		html += goHtml + wordsHtml;
 		var tabsHtml = '';
 		if (limitReached && this.previews) {
 			html += '<div class="fw-si-live__note">' + esc(T.limit) + '</div>';
@@ -1067,8 +1448,9 @@
 			html += '<div class="fw-si-live__note">' + esc(T.keepTyping) + '</div>';
 		} else if (p && this.waitLetter && this.previews) {
 			html += '<div class="fw-si-live__note">' + esc(T.keepTypingLetter) + '</div>';
-		} else if (p && !p.hold && this.previews && v.length >= MIN_PREVIEW_CHARS) {
-			html += '<div class="fw-si-live__note">' + esc(fmt(onlyStopWords(v) ? T.tooCommon : T.noResults, v)) + '</div>';
+		} else if (p && !p.hold && this.previews && v.length >= MIN_PREVIEW_CHARS && onlyStopWords(v)) {
+			// Nothing found otherwise: the "Search for …" row above takes the place of a "No results" note.
+			html += '<div class="fw-si-live__note">' + esc(fmt(T.tooCommon, v)) + '</div>';
 		}
 		var body = this.panel.querySelector('.fw-si-live__body') || this.panel;
 		var seeAllSlot = this.panel.querySelector('.fw-si-live__see-all');
@@ -1118,6 +1500,10 @@
 	};
 
 	Live.prototype.activate = function (el) {
+		if (el.getAttribute('data-go') !== null) {
+			this.submit();
+			return;
+		}
 		if (el.getAttribute('data-fill') !== null) {
 			this.input.value = el.getAttribute('data-fill');
 			this.lastValue = this.input.value;
@@ -1126,11 +1512,17 @@
 				this.submit();
 				return;
 			}
-			this.input.focus();
+			this.refocus();
 			this.update();
 			return;
 		}
 		this.go(el.getAttribute('href'));
+	};
+
+	/** Back to the field after a tab or word tap; on phones, not once the keyboard was put away. */
+	Live.prototype.refocus = function () {
+		if (document.activeElement !== this.input && window.matchMedia && window.matchMedia('(pointer: coarse)').matches) { return; }
+		this.input.focus();
 	};
 
 	Live.prototype.onKey = function (e) {
@@ -1188,7 +1580,7 @@
 			// Every tab's top results came with the same response: switching never sends another search.
 			this.tab = el.getAttribute('data-tab') || 'all';
 			this.render();
-			this.input.focus();
+			this.refocus();
 			return;
 		}
 		this.activate(el);
@@ -1337,9 +1729,22 @@
 	var FLOAT_CRAMPED = 160;
 
 	function viewportSize() {
+		// visualViewport shrinks when the iOS keyboard is open. innerHeight stays full screen, so a
+		// dropdown sized from it paints under the keyboard.
+		var vv = window.visualViewport;
+		if (vv && vv.height) {
+			return {
+				w: vv.width,
+				h: vv.height,
+				offsetTop: vv.offsetTop || 0,
+				offsetLeft: vv.offsetLeft || 0
+			};
+		}
 		return {
 			w: document.documentElement.clientWidth || window.innerWidth,
-			h: window.innerHeight || document.documentElement.clientHeight
+			h: window.innerHeight || document.documentElement.clientHeight,
+			offsetTop: 0,
+			offsetLeft: 0
 		};
 	}
 
@@ -1388,6 +1793,8 @@
 		if (vp.w <= 640 && width < 240) { width = maxW; }
 		width = Math.min(width, maxW);
 		var left = Math.max(FLOAT_MARGIN, Math.min(r.left, vp.w - FLOAT_MARGIN - width));
+		// getBoundingClientRect is relative to the visible area; position:fixed is relative to the layout.
+		left += vp.offsetLeft;
 		var below = vp.h - r.bottom - FLOAT_GAP - FLOAT_MARGIN;
 		var above = r.top - FLOAT_GAP - FLOAT_MARGIN;
 		var scroller = panel.querySelector('.fw-si-live__scroll');
@@ -1403,7 +1810,7 @@
 			state.up = true;
 		}
 		panel.style.maxHeight = Math.max(80, state.up ? above : below) + 'px';
-		panel.style.top = state.up ? 'auto' : (r.bottom + FLOAT_GAP) + 'px';
+		panel.style.top = state.up ? 'auto' : (r.bottom + vp.offsetTop + FLOAT_GAP) + 'px';
 		panel.style.bottom = state.up ? (vp.h - r.top + FLOAT_GAP) + 'px' : 'auto';
 		if (scroller && keepScroll) { scroller.scrollTop = keepScroll; }
 	}
@@ -1478,6 +1885,26 @@
 			input.removeAttribute('aria-activedescendant');
 			state.up = false;
 		};
+		var isOutside = function (target) {
+			if (!isOpen() || target === input || panel.contains(target)) { return false; }
+			// Native <select> menus paint outside the panel; keep open while a panel select is active.
+			var ae = document.activeElement;
+			return !(ae && panel.contains(ae) && (ae.tagName === 'SELECT' || (ae.closest && ae.closest('.fw-si-live__vars'))));
+		};
+		// iOS sends no mousedown for a tap on plain text, and once results put the keyboard
+		// away there is no blur either: close on a tap outside (a scroll moves the finger).
+		var touchAt = null;
+		document.addEventListener('touchstart', function (e) {
+			var t = e.touches && e.touches.length === 1 ? e.touches[0] : null;
+			touchAt = t ? { x: t.clientX, y: t.clientY } : null;
+		}, { capture: true, passive: true });
+		document.addEventListener('touchend', function (e) {
+			var start = touchAt;
+			var t = e.changedTouches && e.changedTouches[0];
+			touchAt = null;
+			if (!start || !t || Math.abs(t.clientX - start.x) > 10 || Math.abs(t.clientY - start.y) > 10) { return; }
+			if (isOutside(e.target)) { close(); }
+		}, { capture: true, passive: true });
 		if (floating) {
 			// Enter and word clicks go to the SearchUs results page (Live default); the form's own button keeps the session.
 			live.onRender = function () {
@@ -1518,17 +1945,28 @@
 				if (r.bottom < 0 || r.top > viewportSize().h) { close(); return; }
 				place(true);
 			};
+			// When the keyboard opens, slide the field toward the top so the list has room under it.
+			var liftForKeyboard = function () {
+				var vv = window.visualViewport;
+				if (!vv || !vv.height || !isOpen()) { return; }
+				var layout = window.innerHeight || vv.height;
+				if (layout - vv.height < 80) { return; }
+				var r = input.getBoundingClientRect();
+				if (r.top > 24) { window.scrollBy(0, r.top - 8); }
+			};
 			// Capture: scrolling inside any container (sticky headers, drawers) moves the box too.
 			window.addEventListener('scroll', follow, true);
 			window.addEventListener('resize', follow);
+			// iOS fires these when the keyboard opens; window resize often does not.
+			if (window.visualViewport) {
+				window.visualViewport.addEventListener('resize', function () {
+					liftForKeyboard();
+					follow();
+				});
+				window.visualViewport.addEventListener('scroll', follow);
+			}
 			document.addEventListener('mousedown', function (e) {
-				if (!isOpen() || e.target === input || panel.contains(e.target)) { return; }
-				// Native <select> menus paint outside the panel; keep open while a panel select is active.
-				var ae = document.activeElement;
-				if (ae && panel.contains(ae) && (ae.tagName === 'SELECT' || (ae.closest && ae.closest('.fw-si-live__vars')))) {
-					return;
-				}
-				close();
+				if (isOutside(e.target)) { close(); }
 			}, true);
 		} else {
 			live.submit = function () {
@@ -1542,11 +1980,38 @@
 					form.appendChild(hidden);
 				}
 				live.endSession();
+				clearTimeout(live.serpTimer);
 				form.submit();
 			};
+			// Results page box: the search on screen, so "Search for …" only offers something new.
+			live.serpShown = trimQ(input.value);
+			// Reopen after the dropdown closed for an in-place update.
+			input.addEventListener('input', function () {
+				if (!isOpen()) { open(); }
+			});
+			var serpMain = input.closest ? input.closest('.fw-si-serp-main') : null;
+			var serpInner = serpMain ? serpMain.querySelector('.fw-si-serp-inner') : null;
+			if (cfg.serpMode === 'instant' && parseInt(cfg.serpRecovery, 10) !== 1 && serpMain && serpInner && form && form.parentNode === serpInner &&
+				!serpMain.classList.contains('fw-si-serp-main--404-recovery') && window.DOMParser && window.history && window.history.pushState) {
+				live.serpInstant = true;
+				live.serpMain = serpMain;
+				live.serpInner = serpInner;
+				live.closePanel = close;
+				var status = document.createElement('p');
+				status.className = 'fw-si-serp-live-status';
+				status.setAttribute('role', 'status');
+				status.setAttribute('aria-live', 'polite');
+				serpInner.insertBefore(status, form.nextSibling);
+				live.serpStatusEl = status;
+				window.addEventListener('popstate', function (e) { live.serpPopState(e.state); });
+			}
 		}
 		input.addEventListener('focus', open);
 		input.addEventListener('blur', function () {
+			if (live.keepOpenOnBlur) {
+				live.keepOpenOnBlur = false;
+				return;
+			}
 			setTimeout(function () {
 				// Floating: focus may have come straight back, or only the window lost focus.
 				if (floating && document.activeElement === input) { return; }

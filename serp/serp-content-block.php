@@ -1393,6 +1393,10 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
   if ( is_array( $fw_scope_embed ) && function_exists( 'fw_si_search_embed_serp_placeholder' ) ) {
     $serp_placeholder = fw_si_search_embed_serp_placeholder( $fw_scope_embed );
   }
+  // Analytics source: Smart 404, results updated as the visitor typed, or a search they submitted.
+  $fw_si_results_source = $is_404_recovery
+    ? 'smart404'
+    : ( function_exists( 'fw_si_live_serp_typed_request' ) && fw_si_live_serp_typed_request() ? 'serp_live' : 'search' );
   $tab_visibility = [
     'all'       => true,
     'images'    => true,
@@ -1677,6 +1681,7 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
         if ( $is_404_recovery && function_exists( 'fw_si_analytics_broken_path_from_request' ) ) {
           $fw_si_analytics_bp = fw_si_analytics_broken_path_from_request();
         }
+        $fw_si_analytics_src = $fw_si_results_source;
         $fw_si_is_junk = function_exists( 'fw_si_is_junk_query' ) && fw_si_is_junk_query( $search_query );
         $fw_si_usage_counted = is_array( $payload ) && ! empty( $payload['_fw_usage_counted'] );
         // Continued from live search: the API counted the session already, but this is still the visitor's search.
@@ -1686,13 +1691,13 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
         if ( ! $fw_si_payload_reused_from_loop && ! $fw_si_is_junk && $fw_si_usage_counted && function_exists( 'fw_si_analytics_record_search' ) && is_array( $payload ) ) {
           $total_returned = isset( $payload['all'] ) && is_array( $payload['all'] ) ? count( $payload['all'] ) : 0;
           if ( function_exists( 'fw_si_analytics_debug_log' ) && fw_si_analytics_debug_log() ) {
-            fw_si_plugin_diagnostic_log( '[FW_SI_ANALYTICS] block calling record_search query=' . substr( $search_query, 0, 80 ) . ' source=' . ( $is_404_recovery ? 'smart404' : 'search' ) . ' total_returned=' . $total_returned );
+            fw_si_plugin_diagnostic_log( '[FW_SI_ANALYTICS] block calling record_search query=' . substr( $search_query, 0, 80 ) . ' source=' . $fw_si_analytics_src . ' total_returned=' . $total_returned );
           }
-          fw_si_analytics_record_search( $search_query, $is_404_recovery ? 'smart404' : 'search', $total_returned, $fw_si_analytics_bp, true );
+          fw_si_analytics_record_search( $search_query, $fw_si_analytics_src, $total_returned, $fw_si_analytics_bp, true );
         }
         $fw_si_mirror_smart404_ok = ! $is_404_recovery || (bool) get_option( 'fw_si_smart404_analytics_enabled', false );
         if ( ! $fw_si_payload_reused_from_loop && $fw_si_mirror_smart404_ok && $search_query !== '' && is_array( $payload ) && function_exists( 'fw_si_analytics_normalize_search_analytics_context' ) && function_exists( 'fw_si_analytics_print_search_dedupe_client_mirror' ) ) {
-          $fw_si_ctx = fw_si_analytics_normalize_search_analytics_context( $search_query, $is_404_recovery ? 'smart404' : 'search', $fw_si_analytics_bp );
+          $fw_si_ctx = fw_si_analytics_normalize_search_analytics_context( $search_query, $fw_si_analytics_src, $fw_si_analytics_bp );
           if ( is_array( $fw_si_ctx ) && ! empty( $fw_si_ctx['sig'] ) ) {
             fw_si_analytics_print_search_dedupe_client_mirror( (string) $fw_si_ctx['sig'] );
           }
@@ -1914,7 +1919,7 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
           <?php
           $fw_si_results_broken_path = ( $is_404_recovery && function_exists( 'fw_si_analytics_broken_path_from_request' ) ) ? fw_si_analytics_broken_path_from_request() : '';
           ?>
-          <div class="fw-si-serp-results fw-si-serp-results--<?php echo esc_attr( $results_layout_class ); ?><?php echo esc_attr( $results_extra_class ); ?>"<?php echo $continuous_scroll_enabled ? ' data-pagination-mode="continuous" data-page-size="' . esc_attr( (string) $per_page ) . '"' : ''; ?> data-fw-search-query="<?php echo esc_attr( $search_query ); ?>" data-fw-search-source="<?php echo $is_404_recovery ? 'smart404' : 'search'; ?>" data-fw-broken-path="<?php echo esc_attr( $fw_si_results_broken_path ); ?>">
+          <div class="fw-si-serp-results fw-si-serp-results--<?php echo esc_attr( $results_layout_class ); ?><?php echo esc_attr( $results_extra_class ); ?>"<?php echo $continuous_scroll_enabled ? ' data-pagination-mode="continuous" data-page-size="' . esc_attr( (string) $per_page ) . '"' : ''; ?> data-fw-search-query="<?php echo esc_attr( $search_query ); ?>" data-fw-search-source="<?php echo esc_attr( $fw_si_results_source ); ?>" data-fw-broken-path="<?php echo esc_attr( $fw_si_results_broken_path ); ?>">
             <?php
             $render_index = 0;
             $qt_render_start = $qt_serp_debug ? microtime( true ) : 0;
