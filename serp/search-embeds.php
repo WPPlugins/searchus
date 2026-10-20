@@ -969,6 +969,7 @@ function fw_si_search_embed_shortcode( $atts ): string {
 		<?php if ( $scope !== '' ) : ?>
 			<input type="hidden" name="fw_scope" value="<?php echo esc_attr( $scope ); ?>" />
 		<?php endif; ?>
+		<?php fw_si_echo_action_query_hidden_inputs( $action, [ 's', 'fw_scope' ] ); ?>
 		<label class="screen-reader-text" for="<?php echo esc_attr( $uid ); ?>"><?php echo esc_html( $button ); ?></label>
 		<div class="fw-si-search-embed__row">
 			<input

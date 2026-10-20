@@ -3,7 +3,7 @@ Contributors: funnelwon
 Tags: site search, wordpress search, woocommerce search, internal search, product search
 Requires at least: 5.9
 Tested up to: 7.1
-Stable tag: 3.1.0
+Stable tag: 3.1.1
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -237,6 +237,9 @@ In most cases, yes. **After license activation**, the plugin adds a dedicated se
 When reporting issues, include WordPress version, PHP version, active theme, and (if asked) a paste of **Tools → Site Health → Info**—see the Privacy section.
 
 == Changelog ==
+
+= 3.1.1 =
+* Fixed: searching from the results page (Enter, "Search for …", a suggested word, results per page, product filters) and from Search Embed boxes dropped any extra settings in your search page's address (for example ?lang=fr), which could open the wrong page.
 
 = 3.1.0 =
 * New: Update Results as You Type for the search box on your results page. When visitors pause after a finished word, the results refresh on the page without a reload and without a dropdown covering them. Each update counts as one search, the same as pressing Enter. This is now the default for the results page (SERP → Predictive Search → On the Results Page).

@@ -147,6 +147,27 @@ function fw_si_cap_search_query( string $q ): string {
 }
 
 /**
+ * Hidden inputs for the query arguments already in a GET form's action URL. Browsers drop the action's
+ * query string when a GET form is submitted, so arguments such as ?lang=fr would otherwise be lost.
+ *
+ * @param string   $action Form action URL (unescaped).
+ * @param string[] $skip   Field names the form already outputs.
+ */
+function fw_si_echo_action_query_hidden_inputs( string $action, array $skip = array() ): void {
+	$query = (string) wp_parse_url( $action, PHP_URL_QUERY );
+	if ( $query === '' ) {
+		return;
+	}
+	parse_str( $query, $args );
+	foreach ( $args as $name => $value ) {
+		if ( ! is_scalar( $value ) || in_array( (string) $name, $skip, true ) ) {
+			continue;
+		}
+		echo '<input type="hidden" name="' . esc_attr( (string) $name ) . '" value="' . esc_attr( (string) $value ) . '" />';
+	}
+}
+
+/**
  * Admin screen slug from ?page= (routing only; capability checked by caller).
  *
  * @return string

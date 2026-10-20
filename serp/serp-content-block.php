@@ -1535,6 +1535,7 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
         <?php if ( $fw_scope_id !== '' ) : ?>
         <input type="hidden" name="fw_scope" value="<?php echo esc_attr( $fw_scope_id ); ?>" />
         <?php endif; ?>
+        <?php fw_si_echo_action_query_hidden_inputs( $form_action, [ 's', 'view', 'per_page', 'fw_scope' ] ); ?>
         <div class="fw-si-serp-search-box">
           <span class="fw-si-serp-search-left">
             <button type="button" class="fw-si-serp-search-clear" aria-label="<?php esc_attr_e( 'Clear search', 'searchus' ); ?>" title="<?php esc_attr_e( 'Clear', 'searchus' ); ?>">
@@ -1894,6 +1895,13 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
                 <?php if ( function_exists( 'fw_si_product_facet_echo_hidden_inputs' ) && is_array( $fw_facet_sel ) ) {
                   fw_si_product_facet_echo_hidden_inputs( $fw_facet_sel );
                 } ?>
+                <?php
+                $fw_per_page_skip = [ 's', 'view', 'fw_scope', 'per_page' ];
+                if ( function_exists( 'fw_si_product_facet_query_args' ) && is_array( $fw_facet_sel ) ) {
+                  $fw_per_page_skip = array_merge( $fw_per_page_skip, array_map( 'strval', array_keys( fw_si_product_facet_query_args( $fw_facet_sel ) ) ) );
+                }
+                fw_si_echo_action_query_hidden_inputs( $form_action, $fw_per_page_skip );
+                ?>
                 <label for="fw-si-serp-per-page"><?php esc_html_e( 'Results Per Page:', 'searchus' ); ?></label>
                 <select id="fw-si-serp-per-page" class="fw-si-serp-select" name="per_page" onchange="this.form.submit()">
                   <?php foreach ( $per_page_allowed as $per_page_option ) : ?>

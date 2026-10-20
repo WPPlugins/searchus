@@ -2449,6 +2449,7 @@ function fw_si_render_product_facets_ui(
 				<?php if ( $per_page > 0 ) : ?>
 				<input type="hidden" name="per_page" value="<?php echo esc_attr( (string) $per_page ); ?>" />
 				<?php endif; ?>
+				<?php fw_si_echo_action_query_hidden_inputs( $form_action, array_merge( [ 's', 'view', 'fw_scope', 'per_page' ], array_map( 'strval', array_keys( fw_si_product_facet_query_args( $sel ) ) ) ) ); ?>
 
 				<div class="fw-si-serp-facets__body">
 					<?php if ( $cat_options !== [] ) : ?>
