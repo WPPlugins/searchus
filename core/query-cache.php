@@ -728,9 +728,11 @@ function fw_si_query_cache_invalidate_and_refresh_for_tokens( array $tokens ) {
 /**
  * On synonym save: selectively invalidate and refresh cache for queries overlapping synonym tokens.
  */
-add_action( 'update_option_fw_si_intent_synonyms_raw', function () {
+function fw_si_query_cache_refresh_after_synonyms_save() {
 	$tokens = fw_si_query_cache_tokens_from_synonyms();
 	if ( ! empty( $tokens ) ) {
 		fw_si_query_cache_invalidate_and_refresh_for_tokens( $tokens );
 	}
-}, 20, 0 );
+}
+add_action( 'update_option_fw_si_intent_synonyms_raw', 'fw_si_query_cache_refresh_after_synonyms_save', 20, 0 );
+add_action( 'add_option_fw_si_intent_synonyms_raw', 'fw_si_query_cache_refresh_after_synonyms_save', 20, 0 );

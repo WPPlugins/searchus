@@ -263,6 +263,9 @@ function fw_si_get_search_results( string $query, array $options = [] ): array {
       if ( $scope_embed && function_exists( 'fw_si_search_embed_api_filters' ) ) {
         $api_options['filters'] = fw_si_search_embed_api_filters( $scope_embed );
       }
+      if ( ! empty( $options['facets'] ) && is_array( $options['facets'] ) ) {
+        $api_options['facets'] = $options['facets'];
+      }
       foreach ( [ 'live_session', 'live_preview' ] as $live_key ) {
         if ( ! empty( $options[ $live_key ] ) ) {
           $api_options[ $live_key ] = $options[ $live_key ];
@@ -301,6 +304,10 @@ function fw_si_get_search_results( string $query, array $options = [] ): array {
         $fw_si_refusal = function_exists( 'fw_si_service_refusal_code' ) ? fw_si_service_refusal_code( $empty['_fw_error_code'], $empty['_fw_error_detail'] ) : '';
         if ( $fw_si_refusal !== '' ) {
           fw_si_search_fallback_set( $fw_si_refusal );
+          $empty['_fw_wp_fallback'] = true;
+        } elseif ( function_exists( 'fw_si_api_outage_should_fallback' )
+          && fw_si_api_outage_should_fallback( $empty['_fw_error_code'], $empty['_fw_error_detail'] ) ) {
+          // F1: this request only — next search tries SearchUs again.
           $empty['_fw_wp_fallback'] = true;
         }
         return $empty;
@@ -348,6 +355,17 @@ function fw_si_get_search_results( string $query, array $options = [] ): array {
           && function_exists( 'fw_si_price_constraints_active' )
           && fw_si_price_constraints_active( $price_constraints ) ) {
           $payload = fw_si_apply_price_constraints_to_payload( $payload, $price_constraints );
+        }
+
+        // Results All: float full color/size matches (parity with Predictive All). Live preview sorts its own slice.
+        if ( empty( $options['live_preview'] ) && function_exists( 'fw_si_serp_promote_attr_matched_in_all' ) ) {
+          $attr_q = $keyword_query;
+          $sk     = (string) ( $payload['spell_kind'] ?? '' );
+          $ss     = isset( $payload['spell_suggestion'] ) && is_string( $payload['spell_suggestion'] ) ? trim( $payload['spell_suggestion'] ) : '';
+          if ( in_array( $sk, [ 'spelling', 'partial' ], true ) && $ss !== '' ) {
+            $attr_q = $ss;
+          }
+          $payload = fw_si_serp_promote_attr_matched_in_all( $payload, $attr_q );
         }
 
         return $payload;

@@ -176,6 +176,10 @@ function fw_si_product_facet_parse_slug_list( $raw ): array {
  * @return array{cats:int[],min:?float,max:?float,attrs:array<string,string[]>}
  */
 function fw_si_parse_product_facet_selection(): array {
+	// The search service's checked boxes (from typed words) win once the results page has them.
+	if ( isset( $GLOBALS['fw_si_facet_selection'] ) && is_array( $GLOBALS['fw_si_facet_selection'] ) ) {
+		return $GLOBALS['fw_si_facet_selection'];
+	}
 	$sel = fw_si_product_facet_empty_selection();
 
 	// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- public SERP filters (read-only ranking).
@@ -278,21 +282,11 @@ function fw_si_parse_product_facet_selection(): array {
 		$sel['size_hat'] = fw_si_product_facet_parse_slug_list( $get['fw_fsz_hat'] );
 	}
 
-	// Progressive disclosure: secondary filters require a category selection.
-	if ( empty( $sel['cats'] ) ) {
-		$sel['min']           = null;
-		$sel['max']           = null;
-		$sel['attrs']         = [];
-		$sel['size_apparel']  = [];
-		$sel['size_footwear'] = [];
-		$sel['size_hat']      = [];
-	} else {
-		// Drop generic size attr keys if someone still used fw_fa_pa_size.
-		if ( ! empty( $sel['attrs'] ) && is_array( $sel['attrs'] ) ) {
-			foreach ( array_keys( $sel['attrs'] ) as $tax ) {
-				if ( fw_si_product_facet_tax_is_size( (string) $tax ) ) {
-					unset( $sel['attrs'][ $tax ] );
-				}
+	// Drop generic size attr keys if someone still used fw_fa_pa_size.
+	if ( ! empty( $sel['attrs'] ) && is_array( $sel['attrs'] ) ) {
+		foreach ( array_keys( $sel['attrs'] ) as $tax ) {
+			if ( fw_si_product_facet_tax_is_size( (string) $tax ) ) {
+				unset( $sel['attrs'][ $tax ] );
 			}
 		}
 	}
@@ -418,10 +412,24 @@ function fw_si_product_facet_query_args( array $sel ): array {
 	if ( ! empty( $sel['cats'] ) && is_array( $sel['cats'] ) ) {
 		$args['fw_fcat'] = implode( ',', array_map( 'intval', $sel['cats'] ) );
 	}
-	// Secondary only when categories active.
-	if ( empty( $sel['cats'] ) ) {
-		return $args;
+	// phpcs:disable WordPress.Security.NonceVerification.Recommended -- public SERP filter markers.
+	if ( isset( $_GET['fw_f'] ) ) {
+		$args['fw_f'] = '1';
+		// The shopper's own words, without the category names the search box also shows.
+		if ( isset( $_GET['fw_t'] ) && is_scalar( $_GET['fw_t'] ) ) {
+			$args['fw_t'] = sanitize_text_field( wp_unslash( (string) $_GET['fw_t'] ) );
+		}
+		if ( isset( $_GET['fw_scoped'] ) ) {
+			$args['fw_scoped'] = '1';
+			if ( isset( $_GET['fw_pin'] ) && is_scalar( $_GET['fw_pin'] ) ) {
+				$args['fw_pin'] = sanitize_text_field( wp_unslash( (string) $_GET['fw_pin'] ) );
+			}
+			if ( isset( $_GET['fw_grp'] ) && is_scalar( $_GET['fw_grp'] ) ) {
+				$args['fw_grp'] = sanitize_text_field( wp_unslash( (string) $_GET['fw_grp'] ) );
+			}
+		}
 	}
+	// phpcs:enable WordPress.Security.NonceVerification.Recommended
 	if ( isset( $sel['min'] ) && $sel['min'] !== null ) {
 		$args['fw_fmin'] = (string) $sel['min'];
 	}
@@ -451,83 +459,6 @@ function fw_si_product_facet_query_args( array $sel ): array {
 		$args['fw_fsz_hat'] = implode( ',', $sel['size_hat'] );
 	}
 	return $args;
-}
-
-/**
- * Keys used by product facets (for remove_query_arg clear-all).
- *
- * @param array<string,mixed> $sel Selection (to discover attr keys).
- * @return string[]
- */
-function fw_si_product_facet_query_keys( array $sel = [] ): array {
-	$keys = [ 'fw_fcat', 'fw_fmin', 'fw_fmax', 'fw_page', 'fw_fsz_apparel', 'fw_fsz_footwear', 'fw_fsz_hat' ];
-	if ( ! empty( $sel['attrs'] ) && is_array( $sel['attrs'] ) ) {
-		foreach ( array_keys( $sel['attrs'] ) as $tax ) {
-			$keys[] = 'fw_fa_' . sanitize_key( (string) $tax );
-		}
-	}
-	// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Enumerate public GET keys for remove_query_arg clear-all only (no state change).
-	if ( isset( $_GET ) && is_array( $_GET ) ) {
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Same block as above.
-		foreach ( array_keys( $_GET ) as $k ) {
-			if ( is_string( $k ) && ( strpos( $k, 'fw_fa_' ) === 0 || strpos( $k, 'fw_fsz_' ) === 0 ) ) {
-				$keys[] = $k;
-			}
-		}
-	}
-	return array_values( array_unique( $keys ) );
-}
-
-/**
- * Resolve payload result ids to product post IDs (deduped, order preserved).
- *
- * Uses the full search-result id list by default — do not re-cap below what
- * the query already returned. A low second cap drops whole categories that
- * appear later in ranking (e.g. Pants on a large "*", ranked below shoes).
- *
- * Very large catalogs (millions+) cannot be faceted by loading every product
- * into PHP; facet domains should come from search aggregations / a bounded
- * hit pool from the API. This function only materializes ids the SERP already
- * has in the payload.
- *
- * @param array $ids Payload product list.
- * @return int[]
- */
-function fw_si_product_facet_normalize_product_ids( array $ids ): array {
-	$out  = [];
-	$seen = [];
-	/**
-	 * Optional hard cap on product IDs used for SERP product facets.
-	 * Default 0 = no cap (every product id in the search payload).
-	 * Only set a positive limit for emergency memory protection; prefer
-	 * shrinking the API hit list instead of re-capping here.
-	 *
-	 * @param int $limit 0 = unlimited relative to payload size.
-	 */
-	$limit = (int) apply_filters( 'fw_si_product_facet_pool_limit', 0 );
-	foreach ( $ids as $id ) {
-		if ( $limit > 0 && count( $out ) >= $limit ) {
-			break;
-		}
-		$pid = function_exists( 'fw_si_result_id_to_product_post_id' )
-			? fw_si_result_id_to_product_post_id( $id )
-			: 0;
-		if ( $pid <= 0 ) {
-			// Fallback: numeric product posts.
-			if ( is_int( $id ) || ( is_string( $id ) && ctype_digit( $id ) ) ) {
-				$pid = (int) $id;
-				if ( $pid > 0 && get_post_type( $pid ) !== 'product' ) {
-					$pid = 0;
-				}
-			}
-		}
-		if ( $pid <= 0 || isset( $seen[ $pid ] ) ) {
-			continue;
-		}
-		$seen[ $pid ] = true;
-		$out[]        = $pid;
-	}
-	return $out;
 }
 
 /**
@@ -990,282 +921,6 @@ function fw_si_product_facet_size_bucket_for_product( string $family, string $sl
 }
 
 /**
- * Extract facet context from the original search query.
- *
- * @param string $query Full search string.
- * @return array{
- *   type_tokens:string[],
- *   size_kind:?string,
- *   line_family:string,
- *   residual:string
- * }
- */
-function fw_si_product_facet_query_context( string $query ): array {
-	$raw = trim( $query );
-	$out = [
-		'type_tokens'  => [],
-		'size_kind'    => null, // apparel|shoe|null
-		'line_family'  => 'unknown',
-		'residual'     => $raw,
-	];
-	if ( $raw === '' ) {
-		return $out;
-	}
-
-	// Residual after price language is stripped.
-	$work = $raw;
-	if ( function_exists( 'fw_si_parse_query_price_constraints' ) ) {
-		$pc = fw_si_parse_query_price_constraints( $raw );
-		if ( is_array( $pc ) && ! empty( $pc['search_query'] ) ) {
-			$work = (string) $pc['search_query'];
-		} elseif ( is_array( $pc ) && ! empty( $pc['active'] ) && (string) ( $pc['search_query'] ?? '' ) === '' ) {
-			$work = '';
-		}
-	}
-
-	// Detect size system from query (before stripping).
-	$size_kind_votes = [ 'apparel' => 0, 'shoe' => 0 ];
-	if ( function_exists( 'fw_si_wc_query_variant_option_slugs' ) ) {
-		$slugs = fw_si_wc_query_variant_option_slugs( $raw );
-		foreach ( array_keys( is_array( $slugs ) ? $slugs : [] ) as $slug ) {
-			$kind = fw_si_product_facet_size_option_kind( (string) $slug );
-			if ( $kind === 'apparel' || $kind === 'shoe' ) {
-				$size_kind_votes[ $kind ]++;
-			}
-		}
-	}
-	// Bare patterns: "size 2xl" / "size 11".
-	if ( preg_match_all( '/\b(?:size|sz)\s*[:=\-]?\s*([a-z0-9][a-z0-9.\-]*)/i', $raw, $mm ) ) {
-		foreach ( $mm[1] as $raw_sz ) {
-			$kind = fw_si_product_facet_size_option_kind( strtolower( (string) $raw_sz ) );
-			if ( $kind === 'apparel' || $kind === 'shoe' ) {
-				$size_kind_votes[ $kind ]++;
-			}
-		}
-	}
-	if ( $size_kind_votes['apparel'] > 0 && $size_kind_votes['shoe'] === 0 ) {
-		$out['size_kind'] = 'apparel';
-	} elseif ( $size_kind_votes['shoe'] > 0 && $size_kind_votes['apparel'] === 0 ) {
-		$out['size_kind'] = 'shoe';
-	} elseif ( $size_kind_votes['apparel'] > $size_kind_votes['shoe'] ) {
-		$out['size_kind'] = 'apparel';
-	} elseif ( $size_kind_votes['shoe'] > $size_kind_votes['apparel'] ) {
-		$out['size_kind'] = 'shoe';
-	}
-
-	// Strip variant phrases (color/size language) so “hoodie blue 2xl” → hoodie.
-	if ( function_exists( 'fw_si_wc_get_variant_alias_map' ) && function_exists( 'fw_si_wc_normalize_alias_phrase' ) ) {
-		$map     = fw_si_wc_get_variant_alias_map();
-		$residue = function_exists( 'fw_si_wc_normalize_alias_phrase' )
-			? fw_si_wc_normalize_alias_phrase( $work )
-			: strtolower( $work );
-		$phrases = [];
-		if ( is_array( $map ) ) {
-			foreach ( $map as $slug => $list ) {
-				$phrases[] = fw_si_wc_normalize_alias_phrase( (string) $slug );
-				if ( is_array( $list ) ) {
-					foreach ( $list as $phrase ) {
-						$phrases[] = fw_si_wc_normalize_alias_phrase( (string) $phrase );
-					}
-				}
-			}
-		}
-		$phrases = array_values( array_unique( array_filter( $phrases ) ) );
-		usort(
-			$phrases,
-			static function ( $a, $b ) {
-				return strlen( (string) $b ) - strlen( (string) $a );
-			}
-		);
-		foreach ( $phrases as $phrase ) {
-			if ( $phrase === '' || strpos( $residue, $phrase ) === false ) {
-				continue;
-			}
-			// Allow trailing punctuation (query often has "2xl, blue").
-			$boundary = '/(?:^|\s)' . preg_quote( $phrase, '/' ) . '(?=\s|[,\.;:!?\/]|$)(?:[,\.;:!?\/])?/';
-			if ( strpos( $phrase, ' ' ) === false ) {
-				if ( ! preg_match( $boundary, $residue ) ) {
-					continue;
-				}
-			}
-			$residue = preg_replace( $boundary, ' ', $residue );
-			$residue = fw_si_wc_normalize_alias_phrase( is_string( $residue ) ? $residue : '' );
-		}
-		// Strip leftover "size" / "sz" operators and stray commas.
-		$residue = preg_replace( '/\b(?:size|sz|color|colour)\b/i', ' ', $residue );
-		$residue = preg_replace( '/[,\.;:!?\/]+/', ' ', is_string( $residue ) ? $residue : '' );
-		$work    = trim( preg_replace( '/\s+/', ' ', is_string( $residue ) ? $residue : '' ) );
-	}
-
-	$out['residual'] = $work;
-
-	// Type tokens.
-	$stop = [
-		'the', 'a', 'an', 'and', 'or', 'for', 'with', 'from', 'in', 'on', 'of', 'to',
-		'by', 'at', 'is', 'are', 'my', 'our', 'your', 'this', 'that', 'mens', 'men',
-		'womens', 'women', 'kids', 'boys', 'girls', 'new', 'best',
-	];
-	$parts = preg_split( '/[^a-z0-9]+/i', strtolower( $work ), -1, PREG_SPLIT_NO_EMPTY );
-	$parts = is_array( $parts ) ? $parts : [];
-	$tokens = [];
-	foreach ( $parts as $p ) {
-		$p = (string) $p;
-		if ( strlen( $p ) < 3 ) {
-			continue;
-		}
-		if ( in_array( $p, $stop, true ) ) {
-			continue;
-		}
-		// Skip pure numbers (already stripped as sizes ideally).
-		if ( preg_match( '/^[0-9]+(?:\.[05])?$/', $p ) ) {
-			continue;
-		}
-		// Skip residual size/color option tokens that didn't strip (e.g. 2xl).
-		$kind = fw_si_product_facet_size_option_kind( $p );
-		if ( $kind === 'apparel' || $kind === 'shoe' ) {
-			continue;
-		}
-		$tokens[] = fw_si_product_facet_singularize_token( $p );
-	}
-	$tokens = array_values( array_unique( $tokens ) );
-	$out['type_tokens'] = $tokens;
-	$out['line_family'] = fw_si_product_facet_infer_line_family( $tokens );
-
-	// If no explicit size system in query, infer from product line.
-	if ( $out['size_kind'] === null ) {
-		if ( $out['line_family'] === 'footwear' ) {
-			$out['size_kind'] = 'shoe';
-		} elseif ( $out['line_family'] === 'apparel' ) {
-			$out['size_kind'] = 'apparel';
-		}
-	}
-
-	/**
-	 * Filter query context used for product facet type-locking.
-	 *
-	 * @param array  $out   Context.
-	 * @param string $query Original query.
-	 */
-	$filtered = apply_filters( 'fw_si_product_facet_query_context', $out, $raw );
-	return is_array( $filtered ) ? $filtered : $out;
-}
-
-/**
- * Haystack text for type matching a product.
- *
- * @param int $product_id Product ID.
- * @return string Lowercase blob.
- */
-function fw_si_product_facet_product_type_haystack( int $product_id ): string {
-	$parts = [];
-	$post  = get_post( $product_id );
-	if ( $post instanceof WP_Post ) {
-		$parts[] = (string) $post->post_title;
-		$parts[] = (string) $post->post_name;
-		$parts[] = wp_strip_all_tags( (string) $post->post_excerpt );
-	}
-	$taxes = [ 'product_cat', 'product_tag' ];
-	if ( taxonomy_exists( 'product_brand' ) ) {
-		$taxes[] = 'product_brand';
-	}
-	foreach ( $taxes as $tax ) {
-		$terms = get_the_terms( $product_id, $tax );
-		if ( ! is_array( $terms ) ) {
-			continue;
-		}
-		foreach ( $terms as $term ) {
-			if ( $term && ! is_wp_error( $term ) ) {
-				$parts[] = (string) $term->name;
-				$parts[] = (string) $term->slug;
-			}
-		}
-	}
-	return strtolower( implode( ' ', $parts ) );
-}
-
-/**
- * Narrow product IDs to those that match query type tokens when possible.
- *
- * @param int[]               $ids     Product IDs.
- * @param array<string,mixed> $context Query context.
- * @return int[]
- */
-function fw_si_product_facet_type_aligned_ids( array $ids, array $context ): array {
-	$tokens = isset( $context['type_tokens'] ) && is_array( $context['type_tokens'] )
-		? $context['type_tokens']
-		: [];
-	if ( $tokens === [] || $ids === [] ) {
-		return $ids;
-	}
-
-	$scored = [];
-	foreach ( $ids as $pid ) {
-		$pid = (int) $pid;
-		if ( $pid <= 0 ) {
-			continue;
-		}
-		$hay   = fw_si_product_facet_product_type_haystack( $pid );
-		$score = 0;
-		foreach ( $tokens as $tok ) {
-			$tok = (string) $tok;
-			if ( $tok === '' || strlen( $tok ) < 3 ) {
-				continue;
-			}
-			// Word-ish boundary match so "hat" does not match "that".
-			if ( preg_match( '/(?:^|[^a-z0-9])' . preg_quote( $tok, '/' ) . '(?:s|es)?(?:[^a-z0-9]|$)/i', $hay ) ) {
-				$score += 2;
-			} elseif ( strpos( $hay, $tok ) !== false ) {
-				$score += 1;
-			}
-		}
-		if ( $score > 0 ) {
-			$scored[ $pid ] = $score;
-		}
-	}
-
-	if ( $scored === [] ) {
-		return $ids;
-	}
-
-	// Prefer higher scores; keep original relative order within same score via stable uasort.
-	$order = array_flip( array_values( array_map( 'intval', $ids ) ) );
-	uksort(
-		$scored,
-		static function ( $a, $b ) use ( $scored, $order ) {
-			if ( $scored[ $a ] !== $scored[ $b ] ) {
-				return $scored[ $b ] <=> $scored[ $a ];
-			}
-			return ( $order[ $a ] ?? 0 ) <=> ( $order[ $b ] ?? 0 );
-		}
-	);
-	$aligned = array_map( 'intval', array_keys( $scored ) );
-
-	$min_keep = (int) apply_filters( 'fw_si_product_facet_type_align_min', 2 );
-	if ( $min_keep < 1 ) {
-		$min_keep = 1;
-	}
-	// Only lock when we retained a meaningful slice of the pool (avoid over-narrow on weak matches).
-	$ratio = count( $aligned ) / max( 1, count( $ids ) );
-	$min_ratio = (float) apply_filters( 'fw_si_product_facet_type_align_min_ratio', 0.02 );
-	if ( count( $aligned ) < $min_keep ) {
-		return $ids;
-	}
-	if ( $ratio < $min_ratio && count( $aligned ) < 5 ) {
-		return $ids;
-	}
-
-	/**
-	 * Filter type-aligned product IDs for facet catalog.
-	 *
-	 * @param int[] $aligned Aligned IDs.
-	 * @param int[] $ids     Original IDs.
-	 * @param array $context Context.
-	 */
-	$filtered = apply_filters( 'fw_si_product_facet_type_aligned_ids', $aligned, $ids, $context );
-	return is_array( $filtered ) ? array_values( array_map( 'intval', $filtered ) ) : $aligned;
-}
-
-/**
  * Infer product line family for one product from categories + title.
  *
  * footwear | apparel | hat | accessory | unknown — used to treat the same
@@ -1345,169 +1000,640 @@ function fw_si_product_facet_product_line_family( int $product_id ): string {
  * @param int[] $cat_ids    Selected term IDs.
  * @return bool
  */
-function fw_si_product_facet_product_in_selected_cats( int $product_id, array $cat_ids ): bool {
-	if ( $cat_ids === [] ) {
-		return true;
+/**
+ * Checked options first, then options with matches, then empty ones. Order inside each group stays as given.
+ *
+ * @param array<int,array<string,mixed>> $options Options.
+ * @param string[]                        $selected Selected slugs.
+ * @return array<int,array<string,mixed>>
+ */
+function fw_si_product_facet_promote_matched_options( array $options, array $selected ): array {
+	$checked = [];
+	$matched = [];
+	$empty   = [];
+	foreach ( $options as $opt ) {
+		$slug = (string) ( $opt['slug'] ?? '' );
+		$on   = $slug !== '' && fw_si_product_facet_slug_is_selected( $slug, $selected );
+		if ( $on ) {
+			$checked[] = $opt;
+		} elseif ( (int) ( $opt['count'] ?? 0 ) > 0 ) {
+			$matched[] = $opt;
+		} else {
+			$empty[] = $opt;
+		}
 	}
-	$wanted = array_map( 'intval', $cat_ids );
-	$terms  = get_the_terms( $product_id, 'product_cat' );
-	if ( ! is_array( $terms ) ) {
-		return false;
-	}
-	$have = [];
-	foreach ( $terms as $term ) {
-		if ( ! $term || is_wp_error( $term ) ) {
+	return array_merge( $checked, $matched, $empty );
+}
+
+/**
+ * Keep the category tree, but lift branches that are checked or have matches above empty siblings.
+ *
+ * @param array<int,array<string,mixed>> $options Category rows.
+ * @param int[]                           $selected_ids Selected category IDs.
+ * @return array<int,array<string,mixed>>
+ */
+function fw_si_product_facet_order_category_options( array $options, array $selected_ids ): array {
+	$rows      = [];
+	$by_parent = [];
+	foreach ( $options as $opt ) {
+		$id = (int) ( $opt['id'] ?? 0 );
+		if ( $id <= 0 ) {
 			continue;
 		}
-		$have[] = (int) $term->term_id;
-		$anc    = get_ancestors( (int) $term->term_id, 'product_cat' );
-		if ( is_array( $anc ) ) {
-			foreach ( $anc as $aid ) {
-				$have[] = (int) $aid;
+		$rows[ $id ] = $opt;
+		$by_parent[ (int) ( $opt['parent'] ?? 0 ) ][] = $id;
+	}
+	if ( $rows === [] ) {
+		return $options;
+	}
+	$sort = static function ( array $ids ) use ( $rows, $selected_ids ): array {
+		usort(
+			$ids,
+			static function ( $a, $b ) use ( $rows, $selected_ids ) {
+				$rank = static function ( $id ) use ( $rows, $selected_ids ): int {
+					if ( in_array( (int) $id, $selected_ids, true ) ) {
+						return 0;
+					}
+					return (int) ( $rows[ $id ]['count'] ?? 0 ) > 0 ? 1 : 2;
+				};
+				$ra = $rank( $a );
+				$rb = $rank( $b );
+				if ( $ra !== $rb ) {
+					return $ra <=> $rb;
+				}
+				return strcasecmp( (string) ( $rows[ $a ]['label'] ?? '' ), (string) ( $rows[ $b ]['label'] ?? '' ) );
 			}
-		}
-	}
-	$have = array_unique( $have );
-	foreach ( $wanted as $wid ) {
-		if ( in_array( $wid, $have, true ) ) {
-			return true;
-		}
-	}
-	return false;
-}
-
-/**
- * Map size_kind tokens (legacy shoe|apparel) to product line for size facets.
- *
- * @param string|null $kind size_kind or line family.
- * @return string|null footwear|apparel|null
- */
-function fw_si_product_facet_normalize_size_family( $kind ): ?string {
-	if ( ! is_string( $kind ) || $kind === '' ) {
-		return null;
-	}
-	if ( $kind === 'shoe' || $kind === 'footwear' ) {
-		return 'footwear';
-	}
-	if ( $kind === 'apparel' ) {
-		return 'apparel';
-	}
-	return null;
-}
-
-/**
- * Resolve which size system the Size facet should show.
- *
- * Priority:
- *  1. Selected categories → majority product line of matching products
- *  2. Majority product line in the (type-aligned) result pool
- *  3. Query product-type residual (hoodie/shoes…), not raw numeric “size 7”
- *  4. Weak fallback: query size_kind from pattern (size 7 → footwear) only if pool is mixed
- *
- * Product category wins over “7 looks like a shoe size” string heuristics.
- *
- * @param int[]               $ids      Pool product IDs.
- * @param array<string,mixed> $context  Query context.
- * @param array<string,mixed> $selection Active facet selection (may have cats).
- * @return string|null footwear|apparel|null
- */
-function fw_si_product_facet_resolve_size_family( array $ids, array $context, array $selection = [] ): ?string {
-	$sel_cats = isset( $selection['cats'] ) && is_array( $selection['cats'] )
-		? array_map( 'intval', $selection['cats'] )
-		: [];
-
-	$vote_from_ids = static function ( array $pids ) : array {
-		$votes = [ 'footwear' => 0, 'apparel' => 0 ];
-		foreach ( $pids as $pid ) {
-			$fam = fw_si_product_facet_product_line_family( (int) $pid );
-			if ( $fam === 'footwear' ) {
-				$votes['footwear']++;
-			} elseif ( $fam === 'apparel' ) {
-				$votes['apparel']++;
-			} elseif ( $fam === 'accessory' ) {
-				// Accessories rarely share clothing sizes; skip for size-system vote.
-				continue;
-			}
-		}
-		return $votes;
+		);
+		return $ids;
 	};
-
-	// 1) Selected categories → product-line of those products.
-	if ( $sel_cats !== [] ) {
-		$matched = [];
-		foreach ( $ids as $pid ) {
-			if ( fw_si_product_facet_product_in_selected_cats( (int) $pid, $sel_cats ) ) {
-				$matched[] = (int) $pid;
-			}
+	$out  = [];
+	$walk = static function ( int $parent, int $depth ) use ( &$walk, &$out, $rows, $by_parent, $sort ): void {
+		foreach ( $sort( $by_parent[ $parent ] ?? [] ) as $id ) {
+			$row            = $rows[ $id ];
+			$row['depth']   = $depth;
+			$out[]          = $row;
+			$walk( (int) $id, $depth + 1 );
 		}
-		if ( $matched !== [] ) {
-			$votes = $vote_from_ids( $matched );
-			if ( $votes['footwear'] > 0 || $votes['apparel'] > 0 ) {
-				return $votes['apparel'] >= $votes['footwear'] ? 'apparel' : 'footwear';
-			}
-		}
-	}
-
-	// 2) Majority family in the current product pool.
-	$votes = $vote_from_ids( $ids );
-	$total = $votes['footwear'] + $votes['apparel'];
-	if ( $total > 0 ) {
-		// Clear majority (≥55%) locks family without query hints.
-		$top     = $votes['apparel'] >= $votes['footwear'] ? 'apparel' : 'footwear';
-		$top_n   = $votes[ $top ];
-		$share   = $top_n / $total;
-		if ( $share >= 0.55 || min( $votes['apparel'], $votes['footwear'] ) === 0 ) {
-			return $top;
-		}
-	}
-
-	// 3) Query residual type (hoodie / shoes), stronger than bare size digit.
-	$line = isset( $context['line_family'] ) ? (string) $context['line_family'] : 'unknown';
-	$from_line = fw_si_product_facet_normalize_size_family( $line );
-	if ( $from_line !== null ) {
-		return $from_line;
-	}
-
-	// 4) Weak: "size 7" style pattern only when pool is mixed/unknown.
-	$from_kind = fw_si_product_facet_normalize_size_family( $context['size_kind'] ?? null );
-	if ( $from_kind !== null ) {
-		return $from_kind;
-	}
-
-	if ( $total > 0 ) {
-		return $votes['apparel'] >= $votes['footwear'] ? 'apparel' : 'footwear';
-	}
-	return null;
+	};
+	$walk( 0, 0 );
+	return count( $out ) === count( $rows ) ? $out : $options;
 }
 
 /**
- * Size facet group label for the active family.
+ * Filter drawer request for the search service. The service turns typed words into checked boxes on a fresh
+ * search; once the shopper applied the drawer (fw_f), their boxes are sent instead.
  *
- * @param string|null $family footwear|apparel|null
+ * @param string $search_query Typed search.
+ * @return array<string,mixed>
+ */
+function fw_si_product_facet_api_request( string $search_query ): array {
+	// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- public SERP filter marker.
+	$edited = isset( $_GET['fw_f'] );
+	$req    = [ 'recognize' => ! $edited ];
+	if ( $edited ) {
+		// Black checked under Hats limits hats only. The sentence is not asked to place it.
+		$shopper_pins = fw_si_product_facet_shopper_pins_from_request();
+		if ( $shopper_pins !== null ) {
+			$req['pins']   = (object) $shopper_pins;
+			$req['groups'] = fw_si_product_facet_shopper_groups_from_request();
+		}
+		// The service is sent only the shopper's own words. The search box still has the whole sentence, so
+		// "red shoes and black hats" keeps pairing red with shoes and black with hats.
+		if ( $search_query !== '' ) {
+			$req['group_query'] = function_exists( 'fw_si_cap_search_query' ) ? fw_si_cap_search_query( $search_query ) : $search_query;
+		}
+		$sel = fw_si_parse_product_facet_selection();
+		// Slugs go as strings: PHP turns numeric slugs ("10") into integers, which the service rejects.
+		$strings = static function ( $list ): array {
+			return array_values( array_map( 'strval', (array) $list ) );
+		};
+		$attrs = [];
+		foreach ( (array) ( $sel['attrs'] ?? [] ) as $tax => $slugs ) {
+			$attrs[ (string) $tax ] = $strings( $slugs );
+		}
+		$req['selection'] = [
+			'cats'          => array_values( array_map( 'intval', (array) ( $sel['cats'] ?? [] ) ) ),
+			'attrs'         => (object) $attrs,
+			'size_apparel'  => $strings( $sel['size_apparel'] ?? [] ),
+			'size_footwear' => $strings( $sel['size_footwear'] ?? [] ),
+			'size_hat'      => $strings( $sel['size_hat'] ?? [] ),
+			'min'           => $sel['min'] ?? null,
+			'max'           => $sel['max'] ?? null,
+		];
+	}
+	if ( preg_replace( '/\s+/', '', $search_query ) === '*' && current_user_can( 'manage_options' ) ) {
+		$req['admin_all'] = true;
+	}
+	return $req;
+}
+
+/**
+ * Words sent to the search service after Apply. The search box also shows the checked categories' names
+ * ("red casual shoes"); the boxes already carry those, so only the shopper's own words (fw_t: "red") are sent.
+ *
+ * @param string $search_query Search box text.
  * @return string
  */
-function fw_si_product_facet_size_group_label( ?string $family ): string {
-	if ( $family === 'footwear' ) {
-		return __( 'Shoe size', 'searchus' );
+function fw_si_product_facet_api_words( string $search_query ): string {
+	// phpcs:disable WordPress.Security.NonceVerification.Recommended -- public SERP filter markers.
+	if ( ! isset( $_GET['fw_f'], $_GET['fw_t'] ) || ! is_scalar( $_GET['fw_t'] ) ) {
+		return $search_query;
 	}
-	if ( $family === 'apparel' ) {
-		return __( 'Clothing size', 'searchus' );
-	}
-	return __( 'Size', 'searchus' );
+	$words = sanitize_text_field( wp_unslash( (string) $_GET['fw_t'] ) );
+	// phpcs:enable WordPress.Security.NonceVerification.Recommended
+	return function_exists( 'fw_si_cap_search_query' ) ? fw_si_cap_search_query( $words ) : $words;
 }
 
 /**
- * Dominant size system among products in a pool — product category driven.
+ * Applied filters with no words left (the shopper removed the category and nothing typed remained):
+ * the results are every product matching the filters.
  *
- * @param int[] $ids Product IDs.
- * @return string|null apparel|footwear|null
+ * @return bool
  */
-function fw_si_product_facet_dominant_size_kind( array $ids ): ?string {
-	return fw_si_product_facet_resolve_size_family(
-		$ids,
-		[ 'size_kind' => null, 'line_family' => 'unknown' ],
-		[]
+function fw_si_product_facet_filters_only_request(): bool {
+	// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- public SERP filter marker.
+	if ( ! isset( $_GET['fw_f'] ) ) {
+		return false;
+	}
+	return fw_si_product_facet_selection_count( fw_si_parse_product_facet_selection() ) > 0;
+}
+
+/**
+ * Categories the checked boxes stand for, the same rule as the search service: every child checked is the
+ * parent; a checked child narrows its checked parent (Shoes + Casual Shoes is Casual Shoes).
+ *
+ * @param int[] $cats        Checked category ids.
+ * @param array $cat_options Drawer category options (id, parent).
+ * @return int[]
+ */
+function fw_si_product_facet_effective_cats( array $cats, array $cat_options ): array {
+	$checked  = array_map( 'intval', $cats );
+	$children = [];
+	foreach ( $cat_options as $opt ) {
+		$children[ (int) ( $opt['parent'] ?? 0 ) ][] = (int) ( $opt['id'] ?? 0 );
+	}
+	$below = static function ( int $id ) use ( $children ): array {
+		$out   = [];
+		$stack = $children[ $id ] ?? [];
+		while ( $stack ) {
+			$k = array_pop( $stack );
+			if ( ! in_array( $k, $out, true ) ) {
+				$out[] = $k;
+				$stack = array_merge( $stack, $children[ $k ] ?? [] );
+			}
+		}
+		return $out;
+	};
+	// Every child checked is the parent (Casual + Running Shoes is Shoes), up the tree.
+	do {
+		$added = false;
+		foreach ( $children as $parent => $kids ) {
+			if ( $parent > 0 && ! in_array( $parent, $checked, true ) && $kids && ! array_diff( $kids, $checked ) ) {
+				$checked[] = $parent;
+				$added     = true;
+			}
+		}
+	} while ( $added );
+	$eff = $checked;
+	foreach ( $checked as $c ) {
+		$kids = $children[ $c ] ?? [];
+		if ( $kids && ! array_diff( $kids, $checked ) ) {
+			$eff = array_values( array_diff( $eff, $below( $c ) ) );
+		}
+	}
+	return array_values(
+		array_filter(
+			$eff,
+			static function ( $c ) use ( $eff, $below ) {
+				return ! array_intersect( $below( (int) $c ), $eff );
+			}
+		)
 	);
+}
+
+/**
+ * Chip text when every option in a filter group is checked: "All Colors", "All Brands".
+ * English labels are made plural ("Color" → "Colors"); other languages keep the label as it is.
+ *
+ * @param string $label Group label (attribute name).
+ * @return string
+ */
+/**
+ * Plural group name for chip text ("Color" → "Colors"), English only; other languages keep the label.
+ *
+ * @param string $label Group label.
+ * @return string
+ */
+/**
+ * "Shoes" → "Shoe", "Running Shoes" → "Running Shoe". A name that does not end in s stays as it is.
+ *
+ * @param string $name Category name.
+ * @return string
+ */
+function fw_si_product_facet_singular_cat( string $name ): string {
+	$name = trim( $name );
+	if ( preg_match( '/^(.*\s)?(\S+?)s$/u', $name, $m ) && strlen( $m[2] ) >= 3 ) {
+		return $m[1] . $m[2];
+	}
+	return $name;
+}
+
+/**
+ * Label for a list that belongs to one category: "Shoe Colors", "Hat Brands", "Shoe Sizes".
+ *
+ * @param string $cat_name Category name, e.g. Shoes.
+ * @param string $kind     attr|size.
+ * @param string $label    The shared list's name, e.g. Color or Brand.
+ * @return string
+ */
+function fw_si_product_facet_scoped_label( string $cat_name, string $kind, string $label ): string {
+	$one = fw_si_product_facet_singular_cat( $cat_name );
+	if ( $kind === 'size' ) {
+		/* translators: %s: category, singular, e.g. Shoe or Hat */
+		return sprintf( __( '%s Sizes', 'searchus' ), $one );
+	}
+	/* translators: 1: category, singular, e.g. Shoe. 2: filter, plural, e.g. Colors or Brands */
+	return sprintf( __( '%1$s %2$s', 'searchus' ), $one, fw_si_product_facet_group_noun( $label ) );
+}
+
+function fw_si_product_facet_group_noun( string $label ): string {
+	if ( $label === '' || strpos( (string) get_locale(), 'en' ) !== 0 ) {
+		return $label;
+	}
+	if ( preg_match( '/s$/i', $label ) ) {
+		return $label;
+	}
+	if ( preg_match( '/(x|z|ch|sh)$/i', $label ) ) {
+		return $label . 'es';
+	}
+	if ( preg_match( '/[^aeiou]y$/i', $label ) ) {
+		return substr( $label, 0, -1 ) . 'ies';
+	}
+	return $label . 's';
+}
+
+/**
+ * "All …" row label for a filter group.
+ *
+ * @param string $label Group label.
+ * @return string
+ */
+function fw_si_product_facet_all_label( string $label ): string {
+	/* translators: %s: filter group name, plural, e.g. Colors or Brands */
+	$text = sprintf( __( 'All %s', 'searchus' ), fw_si_product_facet_group_noun( $label ) );
+	return (string) apply_filters( 'fw_si_product_facet_all_label', $text, $label );
+}
+
+/**
+ * Heading text for filters-only results ("Black, Blue, Size 10"), from the drawer's own option labels.
+ *
+ * @param array $catalog Drawer catalog.
+ * @param array $sel     Applied selection.
+ * @return string
+ */
+function fw_si_product_facet_selection_heading( array $catalog, array $sel ): string {
+	$parts    = [];
+	$cat_opts = (array) ( $catalog['categories']['options'] ?? [] );
+	$cats     = fw_si_product_facet_effective_cats( array_map( 'intval', (array) ( $sel['cats'] ?? [] ) ), $cat_opts );
+	foreach ( $cat_opts as $opt ) {
+		if ( in_array( (int) ( $opt['id'] ?? 0 ), $cats, true ) ) {
+			$parts[] = (string) $opt['label'];
+		}
+	}
+	foreach ( (array) ( $catalog['attributes'] ?? [] ) as $block ) {
+		$picked = (array) ( $sel['attrs'][ (string) ( $block['tax'] ?? '' ) ] ?? [] );
+		foreach ( (array) ( $block['options'] ?? [] ) as $opt ) {
+			if ( in_array( (string) ( $opt['slug'] ?? '' ), array_map( 'strval', $picked ), true ) ) {
+				$parts[] = (string) $opt['label'];
+			}
+		}
+	}
+	foreach ( (array) ( $catalog['size_groups'] ?? [] ) as $block ) {
+		$picked = (array) ( $sel[ 'size_' . (string) ( $block['family'] ?? '' ) ] ?? [] );
+		foreach ( (array) ( $block['options'] ?? [] ) as $opt ) {
+			if ( in_array( (string) ( $opt['slug'] ?? '' ), array_map( 'strval', $picked ), true ) ) {
+				/* translators: %s: size option, e.g. 11 or XL */
+				$parts[] = sprintf( __( 'Size %s', 'searchus' ), (string) $opt['label'] );
+			}
+		}
+	}
+	if ( ( isset( $sel['min'] ) && $sel['min'] !== null ) || ( isset( $sel['max'] ) && $sel['max'] !== null ) ) {
+		$parts[] = sprintf(
+			/* translators: 1: min price, 2: max price */
+			__( '%1$s – %2$s', 'searchus' ),
+			fw_si_product_facet_format_money( (float) ( $sel['min'] ?? 0 ) ),
+			isset( $sel['max'] ) && $sel['max'] !== null ? fw_si_product_facet_format_money( (float) $sel['max'] ) : '…'
+		);
+	}
+	return implode( ', ', $parts );
+}
+
+/**
+ * Checked boxes from the service's facets section, in the drawer's selection shape.
+ *
+ * @param array<string,mixed> $facets Service facets section.
+ * @return array<string,mixed>
+ */
+function fw_si_product_facet_selection_from_api( array $facets ): array {
+	$sel = fw_si_product_facet_empty_selection();
+	$raw = isset( $facets['selection'] ) && is_array( $facets['selection'] ) ? $facets['selection'] : [];
+	$sel['cats'] = array_values( array_map( 'intval', (array) ( $raw['cats'] ?? [] ) ) );
+	foreach ( (array) ( $raw['attrs'] ?? [] ) as $tax => $slugs ) {
+		$tax = sanitize_key( (string) $tax );
+		if ( $tax !== '' && is_array( $slugs ) && $slugs !== [] ) {
+			$sel['attrs'][ $tax ] = array_values( array_map( 'strval', $slugs ) );
+		}
+	}
+	foreach ( [ 'size_apparel', 'size_footwear', 'size_hat' ] as $key ) {
+		$sel[ $key ] = array_values( array_map( 'strval', (array) ( $raw[ $key ] ?? [] ) ) );
+	}
+	$sel['min'] = isset( $raw['min'] ) && is_numeric( $raw['min'] ) ? (float) $raw['min'] : null;
+	$sel['max'] = isset( $raw['max'] ) && is_numeric( $raw['max'] ) ? (float) $raw['max'] : null;
+	return $sel;
+}
+
+/**
+ * Drawer catalog built only from the service's facets section (no database reads).
+ *
+ * @param array<string,mixed> $facets Service facets section.
+ * @return array<string,mixed>
+ */
+function fw_si_product_facet_catalog_from_api( array $facets ): array {
+	$counts = isset( $facets['counts'] ) && is_array( $facets['counts'] ) ? $facets['counts'] : [];
+	$tree   = isset( $facets['cat_tree'] ) && is_array( $facets['cat_tree'] ) ? $facets['cat_tree'] : [];
+
+	$cat_rows = [];
+	$children = [];
+	foreach ( $tree as $id => $pair ) {
+		$id = (int) $id;
+		if ( $id <= 0 || ! is_array( $pair ) ) {
+			continue;
+		}
+		$cat_rows[ $id ] = [
+			'id'     => $id,
+			'slug'   => (string) $id,
+			'label'  => (string) ( $pair[0] ?? '' ),
+			'count'  => (int) ( $counts['cats'][ (string) $id ] ?? 0 ),
+			'parent' => (int) ( $pair[1] ?? 0 ),
+		];
+	}
+	foreach ( $cat_rows as $id => $row ) {
+		$parent = isset( $cat_rows[ $row['parent'] ] ) ? $row['parent'] : 0;
+		$children[ $parent ][] = $id;
+	}
+	$cat_options = [];
+	$walk        = static function ( int $parent, int $depth ) use ( &$walk, &$cat_options, $children, $cat_rows ): void {
+		$ids = $children[ $parent ] ?? [];
+		usort(
+			$ids,
+			static function ( $a, $b ) use ( $cat_rows ) {
+				return strcasecmp( $cat_rows[ $a ]['label'], $cat_rows[ $b ]['label'] );
+			}
+		);
+		foreach ( $ids as $id ) {
+			$row           = $cat_rows[ $id ];
+			$row['depth']  = $depth;
+			$row['parent'] = $parent;
+			$cat_options[] = $row;
+			$walk( (int) $id, $depth + 1 );
+		}
+	};
+	$walk( 0, 0 );
+
+	$price_block = null;
+	$p           = isset( $counts['price'] ) && is_array( $counts['price'] ) ? $counts['price'] : null;
+	$sel_price   = isset( $facets['selection'] ) && is_array( $facets['selection'] ) ? $facets['selection'] : [];
+	$picked_min  = isset( $sel_price['min'] ) && is_numeric( $sel_price['min'] ) ? (float) $sel_price['min'] : null;
+	$picked_max  = isset( $sel_price['max'] ) && is_numeric( $sel_price['max'] ) ? (float) $sel_price['max'] : null;
+	// The price bounds cover the whole starting set, so they do not shrink when other boxes are checked
+	// (InYourMouth leaves one $19.99 product, but "up to $50" is still a price the shopper set).
+	$set_prices = [];
+	foreach ( (array) ( $facets['facts'] ?? [] ) as $fact ) {
+		if ( is_array( $fact ) && isset( $fact['p'] ) && is_numeric( $fact['p'] ) ) {
+			$set_prices[] = (float) $fact['p'];
+		}
+	}
+	if ( $set_prices ) {
+		$p = [ 'min' => min( $set_prices ), 'max' => max( $set_prices ) ];
+	}
+	$has_range   = $p && isset( $p['min'], $p['max'] ) && (float) $p['max'] - (float) $p['min'] >= 0.01;
+	// An applied price stays editable (and gets its chip) even when one price is left in the set.
+	if ( $has_range || $picked_min !== null || $picked_max !== null ) {
+		$lo = $p && isset( $p['min'] ) ? (float) $p['min'] : 0.0;
+		$hi = $p && isset( $p['max'] ) ? (float) $p['max'] : 0.0;
+		if ( $picked_min !== null ) {
+			$lo = min( $lo, $picked_min );
+		}
+		if ( $picked_max !== null ) {
+			$hi = max( $hi, $picked_max );
+		}
+		$price_block = [
+			'key'   => 'price',
+			'label' => __( 'Price', 'searchus' ),
+			'min'   => (float) floor( $lo ),
+			'max'   => (float) ceil( max( $hi, $lo + 1 ) ),
+		];
+	}
+
+	$options     = isset( $facets['options'] ) && is_array( $facets['options'] ) ? $facets['options'] : [];
+	$labels      = isset( $facets['attr_labels'] ) && is_array( $facets['attr_labels'] ) ? $facets['attr_labels'] : [];
+	// Up to 20 filter groups (the drawer shows 8, the rest under More filters) and 500 options a group (lists scroll).
+	$max_attrs   = (int) apply_filters( 'fw_si_product_facet_max_attributes', 20 );
+	$max_options = (int) apply_filters( 'fw_si_product_facet_max_attribute_options', 500 );
+	// How many products in the starting set carry each attribute: a detail on few products ("Gift wrap" on two)
+	// is left out, and the rest are ordered by how many products use them.
+	$set_facts = isset( $facets['facts'] ) && is_array( $facets['facts'] ) ? $facets['facts'] : [];
+	$coverage  = [];
+	foreach ( $set_facts as $fact ) {
+		foreach ( (array) ( is_array( $fact ) ? ( $fact['a'] ?? [] ) : [] ) as $tax => $slugs ) {
+			if ( ! empty( $slugs ) ) {
+				$coverage[ (string) $tax ] = ( $coverage[ (string) $tax ] ?? 0 ) + 1;
+			}
+		}
+	}
+	$min_share = (float) apply_filters( 'fw_si_product_facet_min_attribute_share', 0.05 );
+	$rank        = [];
+	$picked      = isset( $facets['selection'] ) && is_array( $facets['selection'] ) ? $facets['selection'] : [];
+	// A checked option with no products in the set (typed "xl" when no hoodie comes in XL) is still listed, at 0,
+	// so the shopper can see why nothing shows and uncheck it.
+	$options['attr'] = isset( $options['attr'] ) && is_array( $options['attr'] ) ? $options['attr'] : [];
+	foreach ( (array) ( $picked['attrs'] ?? [] ) as $tax => $slugs ) {
+		foreach ( (array) $slugs as $slug ) {
+			$slug = (string) $slug;
+			if ( $slug !== '' && ! isset( $options['attr'][ (string) $tax ][ $slug ] ) ) {
+				$options['attr'][ (string) $tax ][ $slug ] = ucwords( str_replace( '-', ' ', $slug ) );
+			}
+		}
+	}
+	foreach ( [ 'apparel', 'hat', 'footwear' ] as $family ) {
+		foreach ( (array) ( $picked[ 'size_' . $family ] ?? [] ) as $slug ) {
+			$slug = (string) $slug;
+			if ( $slug !== '' && ! isset( $options['size'][ $family ][ $slug ] ) ) {
+				$options['size'][ $family ][ $slug ] = $family === 'footwear' ? $slug : strtoupper( $slug );
+			}
+		}
+	}
+	foreach ( (array) ( $options['attr'] ?? [] ) as $tax => $opts ) {
+		// A one-option group is hidden, unless that option is checked: the shopper must be able to uncheck it.
+		if ( ! is_array( $opts ) || ( count( $opts ) < 2 && empty( $picked['attrs'][ $tax ] ) ) ) {
+			continue;
+		}
+		$tax  = (string) $tax;
+		if ( $set_facts !== [] && empty( $picked['attrs'][ $tax ] ) && ( $coverage[ $tax ] ?? 0 ) < $min_share * count( $set_facts ) ) {
+			continue;
+		}
+		$pri  = in_array( $tax, [ 'pa_color', 'pa_colour' ], true ) ? 2 : ( fw_si_product_facet_tax_is_brand( $tax ) ? 1 : 0 );
+		$rank[ $tax ] = $pri * 1000000 + ( $set_facts !== [] ? ( $coverage[ $tax ] ?? 0 ) : count( $opts ) );
+	}
+	arsort( $rank );
+	$attr_blocks = [];
+	foreach ( array_keys( $rank ) as $tax ) {
+		if ( $max_attrs > 0 && count( $attr_blocks ) >= $max_attrs ) {
+			break;
+		}
+		$rows = [];
+		foreach ( $options['attr'][ $tax ] as $slug => $label ) {
+			$rows[] = [
+				'slug'  => (string) $slug,
+				'label' => (string) $label,
+				'count' => (int) ( $counts['attr'][ $tax ][ (string) $slug ] ?? 0 ),
+			];
+		}
+		usort(
+			$rows,
+			static function ( $a, $b ) {
+				return strcasecmp( $a['label'], $b['label'] );
+			}
+		);
+		// A typed word that matched this option in two groups ("orange": Color and Scent) checks neither;
+		// the service asks for both options to be listed first.
+		$first = [];
+		foreach ( (array) ( $facets['promote'] ?? [] ) as $p ) {
+			if ( is_array( $p ) && ( $p['g'] ?? '' ) === 'attr:' . $tax ) {
+				$first[] = (string) ( $p['v'] ?? '' );
+			}
+		}
+		if ( $first !== [] ) {
+			usort(
+				$rows,
+				static function ( $a, $b ) use ( $first ) {
+					return (int) ! in_array( $a['slug'], $first, true ) - (int) ! in_array( $b['slug'], $first, true );
+				}
+			);
+		}
+		if ( $max_options > 0 && count( $rows ) > $max_options ) {
+			$rows = array_slice( $rows, 0, $max_options );
+		}
+		$attr_blocks[] = [
+			'key'     => 'attr_' . $tax,
+			'tax'     => $tax,
+			'label'   => (string) ( $labels[ $tax ] ?? fw_si_product_facet_attribute_label( $tax ) ),
+			'options' => $rows,
+		];
+	}
+
+	$size_labels = [
+		'apparel'  => __( 'Clothing size', 'searchus' ),
+		'hat'      => __( 'Hat Sizes', 'searchus' ),
+		'footwear' => __( 'Shoe size', 'searchus' ),
+	];
+	$size_blocks = [];
+	foreach ( $size_labels as $family => $label ) {
+		$opts = isset( $options['size'][ $family ] ) && is_array( $options['size'][ $family ] ) ? $options['size'][ $family ] : [];
+		if ( $opts === [] || ( count( $opts ) < 2 && empty( $picked[ 'size_' . $family ] ) ) ) {
+			continue;
+		}
+		$rows = [];
+		foreach ( $opts as $slug => $opt_label ) {
+			$rows[] = [
+				'slug'  => (string) $slug,
+				'label' => (string) $opt_label,
+				'count' => (int) ( $counts['size'][ $family ][ (string) $slug ] ?? 0 ),
+			];
+		}
+		$rows = fw_si_product_facet_sort_size_options( $rows, $family === 'footwear' ? 'footwear' : 'apparel' );
+		$size_blocks[] = [
+			'key'     => 'size_' . $family,
+			'family'  => $family,
+			'label'   => $label,
+			'options' => $rows,
+		];
+	}
+
+	$cat_parent = [];
+	foreach ( $cat_rows as $id => $row ) {
+		$cat_parent[ (string) $id ] = (int) $row['parent'];
+	}
+	$client = [
+		'compact'     => true,
+		'partial'     => ! empty( $facets['partial'] ),
+		// What the starting set covers, so the browser knows when "Show N results" is exact.
+		'selection'   => isset( $facets['selection'] ) && is_array( $facets['selection'] ) ? $facets['selection'] : [],
+		// Top-level categories the starting set covers (Running Shoes loads all of Shoes).
+		'start_cats'  => isset( $facets['start_cats'] ) && is_array( $facets['start_cats'] ) ? array_map( 'intval', $facets['start_cats'] ) : null,
+		'cat_parent'  => $cat_parent,
+		'products'    => empty( $facets['partial'] ) && isset( $facets['facts'] ) && is_array( $facets['facts'] ) ? $facets['facts'] : [],
+		'recognized'  => isset( $facets['recognized'] ) && is_array( $facets['recognized'] ) ? $facets['recognized'] : [],
+		'leftover'    => (string) ( $facets['leftover'] ?? '' ),
+		'scope'       => (string) ( $facets['scope'] ?? '' ),
+		// Applied options that limit only some of the checked categories (box key → category ids): chip "M Hats".
+		'applies'     => isset( $facets['applies'] ) && is_array( $facets['applies'] ) ? $facets['applies'] : (object) [],
+		// Box key → category ids the typed words paired it with, so the drawer's live count matches the results.
+		'pins'        => isset( $facets['pins'] ) && is_array( $facets['pins'] ) ? $facets['pins'] : (object) [],
+		'groups'      => isset( $facets['groups'] ) && is_array( $facets['groups'] ) ? array_map( 'intval', $facets['groups'] ) : [],
+		'by_cat'      => isset( $facets['by_cat'] ) && is_array( $facets['by_cat'] ) ? $facets['by_cat'] : [],
+		'attr_labels' => $labels,
+		'i18n'        => [
+			// Two samples of the store's price format, so the browser writes prices the same way.
+			'money_1'      => html_entity_decode( fw_si_product_facet_format_money( 1.0 ), ENT_QUOTES, 'UTF-8' ),
+			'money_1000'   => html_entity_decode( fw_si_product_facet_format_money( 1000.0 ), ENT_QUOTES, 'UTF-8' ),
+			'empty_prompt' => __( "Type what you're looking for", 'searchus' ),
+			/* translators: %d: number of products (always 1) the checked filters would show */
+			'show_one'     => __( '%d result', 'searchus' ),
+			/* translators: %d: number of products the checked filters would show */
+			'show_many'    => __( '%d results', 'searchus' ),
+			'show_none'    => __( 'No results', 'searchus' ),
+			'pending'      => __( 'Filter edits were not saved', 'searchus' ),
+			'apply'        => __( 'Apply filters', 'searchus' ),
+			'discard'      => __( 'Discard edits', 'searchus' ),
+			'loading'      => __( 'Loading…', 'searchus' ),
+			'btn_category'   => __( 'Category', 'searchus' ),
+			'btn_category_1' => __( 'Category:', 'searchus' ),
+			'btn_categories' => __( 'Categories:', 'searchus' ),
+			'btn_filter'     => __( 'Filter', 'searchus' ),
+			'btn_filter_1'   => __( 'Filter:', 'searchus' ),
+			'btn_filters'    => __( 'Filters:', 'searchus' ),
+			/* translators: %d: number of categories or filters selected */
+			'chip_multiple' => __( 'Multiple (%d)', 'searchus' ),
+			/* translators: %d: number of categories, all of them selected */
+			'chip_all'      => __( 'All (%d)', 'searchus' ),
+			/* translators: %s: size option or options, e.g. 11 or 9, 10 */
+			'chip_size'     => __( 'Size %s', 'searchus' ),
+			/* translators: 1: filter group, plural, e.g. Shoe Sizes or Colors; 2: how many options are checked */
+			'chip_many'     => __( 'Multiple %1$s (%2$d)', 'searchus' ),
+			/* translators: 1: an applied filter option, e.g. M or Red; 2: the categories it limits, e.g. Hats */
+			'chip_scoped'   => __( '%1$s %2$s', 'searchus' ),
+			/* translators: %s: chip text, e.g. Red */
+			'chip_remove'   => __( 'Remove %s', 'searchus' ),
+		],
+	];
+
+	return [
+		'pool_ids'            => [],
+		'has_facets'          => $cat_options !== [] || $price_block !== null || $attr_blocks !== [] || $size_blocks !== [],
+		'context_locked'      => false,
+		'requires_category'   => false,
+		'categories_selected' => ! empty( $facets['selection']['cats'] ),
+		'categories'          => [
+			'key'     => 'cats',
+			'label'   => __( 'Category', 'searchus' ),
+			'options' => $cat_options,
+		],
+		'price'               => $price_block,
+		'attributes'          => $attr_blocks,
+		'size_groups'         => $size_blocks,
+		'client_index'        => $client,
+	];
 }
 
 /**
@@ -1554,23 +1680,6 @@ function fw_si_product_facet_sort_size_options( array $opts, ?string $family ): 
 }
 
 /**
- * @deprecated Kept for callers; defers to product-line resolve + sort.
- *
- * @param array               $opts     Options list.
- * @param string              $tax      Attribute taxonomy.
- * @param array<string,mixed> $context  Query context.
- * @param int[]               $pool_ids Pool used for catalog.
- * @return array
- */
-function fw_si_product_facet_filter_size_options( array $opts, string $tax, array $context, array $pool_ids ): array {
-	if ( ! fw_si_product_facet_tax_is_size( $tax ) ) {
-		return $opts;
-	}
-	$family = fw_si_product_facet_resolve_size_family( $pool_ids, $context, [] );
-	return fw_si_product_facet_sort_size_options( $opts, $family );
-}
-
-/**
  * Build facet catalog from a product result pool.
  *
  * When $query is provided, the option domain is type-locked to products that
@@ -1591,427 +1700,305 @@ function fw_si_product_facet_filter_size_options( array $opts, string $tax, arra
  *   attributes:array<int,array{key:string,tax:string,label:string,options:array<int,array{slug:string,label:string,count:int}>}>
  * }
  */
-function fw_si_build_product_facet_catalog( array $product_ids, string $query = '', array $selection = [] ): array {
-	$empty = [
-		'pool_ids'            => [],
-		'has_facets'          => false,
-		'context_locked'      => false,
-		'requires_category'   => true,
-		'categories_selected' => false,
-		'categories'          => [
-			'key'     => 'cats',
-			'label'   => __( 'Category', 'searchus' ),
-			'options' => [],
-		],
-		'price'               => null,
-		'attributes'          => [],
-		'size_groups'         => [],
-	];
-
-	$ids = fw_si_product_facet_normalize_product_ids( $product_ids );
-	if ( $ids === [] || ! function_exists( 'wc_get_product' ) ) {
-		return $empty;
-	}
-
-	$context = $query !== '' ? fw_si_product_facet_query_context( $query ) : [
-		'type_tokens' => [],
-		'size_kind'   => null,
-		'line_family' => 'unknown',
-		'residual'    => '',
-	];
-
-	$full_ids     = $ids;
-	$ids          = fw_si_product_facet_type_aligned_ids( $ids, $context );
-	$context_lock = ( $ids !== $full_ids );
-
-	$sel_cats = isset( $selection['cats'] ) && is_array( $selection['cats'] )
-		? array_map( 'intval', $selection['cats'] )
-		: [];
-	$cats_selected = $sel_cats !== [];
-
-	$empty['pool_ids'] = $ids;
-
-	$cat_counts      = []; // id => row
-	$attr_counts     = []; // tax => slug => row (non-size)
-	$size_apparel_c  = [];
-	$size_footwear_c = [];
-	$size_hat_c      = [];
-	$price_min       = null;
-	$price_max       = null;
-	$priced_n        = 0;
-
-	foreach ( $ids as $pid ) {
-		$product = wc_get_product( $pid );
-		if ( ! $product ) {
-			continue;
+/**
+ * In-stock variation attributes for variable products, loaded in one query per batch.
+ *
+ * @param int[] $parent_ids Product IDs.
+ * @return array<int,array<int,array<string,string>>> parent ID => list of [ taxonomy => slug ].
+ */
+function fw_si_product_facet_variation_rows( array $parent_ids ): array {
+	static $cache = [];
+	global $wpdb;
+	$parent_ids = array_values( array_unique( array_filter( array_map( 'intval', $parent_ids ) ) ) );
+	$missing    = array_values( array_diff( $parent_ids, array_keys( $cache ) ) );
+	foreach ( array_chunk( $missing, 400 ) as $chunk ) {
+		foreach ( $chunk as $pid ) {
+			$cache[ $pid ] = [];
 		}
-
-		$product_family = fw_si_product_facet_product_line_family( (int) $pid );
-		$in_sel_cats    = ! $cats_selected || fw_si_product_facet_product_in_selected_cats( (int) $pid, $sel_cats );
-
-		// Categories always counted from full type-aligned pool (so users can switch cats).
-		$terms = get_the_terms( $pid, 'product_cat' );
-		if ( is_array( $terms ) ) {
-			foreach ( $terms as $term ) {
-				if ( ! $term || is_wp_error( $term ) ) {
-					continue;
+		$placeholders = implode( ',', array_fill( 0, count( $chunk ), '%d' ) );
+		$attr_like    = $wpdb->esc_like( 'attribute_pa_' ) . '%';
+		// $placeholders is only "%d,%d,…" from array_fill — not user input. PHPCS cannot see that through prepare().
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+		$prepared = $wpdb->prepare(
+			"SELECT p.ID AS vid, p.post_parent AS pid, m.meta_key, m.meta_value FROM {$wpdb->posts} p INNER JOIN {$wpdb->postmeta} m ON m.post_id = p.ID WHERE p.post_type = 'product_variation' AND p.post_status = 'publish' AND p.post_parent IN ($placeholders) AND ( m.meta_key LIKE %s OR m.meta_key IN ( '_stock_status', '_price' ) )",
+			array_merge( $chunk, [ $attr_like ] )
+		);
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Batched facet pool read.
+		$rows = $wpdb->get_results( $prepared );
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+		$vars = [];
+		foreach ( (array) $rows as $row ) {
+			$vid = (int) $row->vid;
+			if ( ! isset( $vars[ $vid ] ) ) {
+				$vars[ $vid ] = [
+					'pid'   => (int) $row->pid,
+					'attrs' => [],
+					'stock' => '',
+					'price' => '',
+				];
+			}
+			$key = (string) $row->meta_key;
+			if ( $key === '_stock_status' ) {
+				$vars[ $vid ]['stock'] = (string) $row->meta_value;
+			} elseif ( $key === '_price' ) {
+				$vars[ $vid ]['price'] = (string) $row->meta_value;
+			} else {
+				$tax = sanitize_key( substr( $key, strlen( 'attribute_' ) ) );
+				if ( $tax !== '' ) {
+					$vars[ $vid ]['attrs'][ $tax ] = strtolower( trim( (string) $row->meta_value ) );
 				}
-				if ( $term->slug === 'uncategorized' ) {
-					continue;
-				}
-				$tid = (int) $term->term_id;
-				if ( ! isset( $cat_counts[ $tid ] ) ) {
-					$cat_counts[ $tid ] = [
-						'id'    => $tid,
-						'slug'  => (string) $term->slug,
-						'label' => (string) $term->name,
-						'count' => 0,
-					];
-				}
-				$cat_counts[ $tid ]['count']++;
 			}
 		}
-
-		// Secondary facets only after ≥1 category is selected.
-		if ( ! $cats_selected || ! $in_sel_cats ) {
-			continue;
-		}
-
-		if ( function_exists( 'fw_si_wc_product_effective_filter_price' ) ) {
-			$p = fw_si_wc_product_effective_filter_price( $product );
-			if ( $p !== null ) {
-				$priced_n++;
-				$price_min = $price_min === null ? $p : min( $price_min, $p );
-				$price_max = $price_max === null ? $p : max( $price_max, $p );
-			}
-		}
-
-		$amap = fw_si_product_facet_product_attribute_map( $product );
-		foreach ( $amap as $tax => $slug_labels ) {
-			$is_size = fw_si_product_facet_tax_is_size( (string) $tax );
-
-			if ( $is_size ) {
-				foreach ( $slug_labels as $slug => $label ) {
-					$row_bucket = fw_si_product_facet_size_bucket_for_product( $product_family, (string) $slug );
-					if ( $row_bucket === null ) {
-						continue;
-					}
-					if ( $row_bucket === 'footwear' ) {
-						if ( ! isset( $size_footwear_c[ $slug ] ) ) {
-							$size_footwear_c[ $slug ] = [
-								'slug'  => $slug,
-								'label' => $label,
-								'count' => 0,
-							];
-						}
-						$size_footwear_c[ $slug ]['count']++;
-					} elseif ( $row_bucket === 'hat' ) {
-						if ( ! isset( $size_hat_c[ $slug ] ) ) {
-							$size_hat_c[ $slug ] = [
-								'slug'  => $slug,
-								'label' => $label,
-								'count' => 0,
-							];
-						}
-						$size_hat_c[ $slug ]['count']++;
-					} else {
-						if ( ! isset( $size_apparel_c[ $slug ] ) ) {
-							$size_apparel_c[ $slug ] = [
-								'slug'  => $slug,
-								'label' => $label,
-								'count' => 0,
-							];
-						}
-						$size_apparel_c[ $slug ]['count']++;
-					}
-				}
+		foreach ( $vars as $var ) {
+			if ( $var['stock'] === 'outofstock' || $var['price'] === '' ) {
 				continue;
 			}
-
-			if ( ! isset( $attr_counts[ $tax ] ) ) {
-				$attr_counts[ $tax ] = [];
-			}
-			foreach ( $slug_labels as $slug => $label ) {
-				if ( ! isset( $attr_counts[ $tax ][ $slug ] ) ) {
-					$attr_counts[ $tax ][ $slug ] = [
-						'slug'  => $slug,
-						'label' => $label,
-						'count' => 0,
-					];
-				}
-				$attr_counts[ $tax ][ $slug ]['count']++;
-			}
+			$cache[ $var['pid'] ][] = $var['attrs'];
 		}
 	}
-
-	$cat_options = array_values( $cat_counts );
-	usort(
-		$cat_options,
-		static function ( $a, $b ) {
-			if ( (int) $b['count'] !== (int) $a['count'] ) {
-				return (int) $b['count'] - (int) $a['count'];
-			}
-			return strcasecmp( (string) $a['label'], (string) $b['label'] );
-		}
-	);
-	$max_cats = (int) apply_filters( 'fw_si_product_facet_max_categories', 40 );
-	if ( $max_cats > 0 && count( $cat_options ) > $max_cats ) {
-		$cat_options = array_slice( $cat_options, 0, $max_cats );
+	$out = [];
+	foreach ( $parent_ids as $pid ) {
+		$out[ $pid ] = $cache[ $pid ] ?? [];
 	}
-	if ( count( $cat_options ) < 1 ) {
-		$cat_options = [];
-	}
-
-	$price_block = null;
-	$attr_blocks = [];
-	$size_blocks = [];
-	$max_options = (int) apply_filters( 'fw_si_product_facet_max_attribute_options', 30 );
-
-	if ( $cats_selected ) {
-		if ( $priced_n >= 2 && $price_min !== null && $price_max !== null && ( $price_max - $price_min ) >= 0.01 ) {
-			$pmin = floor( $price_min );
-			$pmax = ceil( $price_max );
-			if ( $pmax <= $pmin ) {
-				$pmax = $pmin + 1;
-			}
-			$price_block = [
-				'key'   => 'price',
-				'label' => __( 'Price', 'searchus' ),
-				'min'   => (float) $pmin,
-				'max'   => (float) $pmax,
-			];
-		}
-
-		$max_attrs     = (int) apply_filters( 'fw_si_product_facet_max_attributes', 6 );
-		$attr_priority = [
-			'pa_color'      => 100,
-			'pa_colour'     => 100,
-			'pa_brand'      => 90,
-			'product_brand' => 90,
-			'pwb-brand'     => 90,
-		];
-		// Prefer canonical brand key so it outranks any residual brand attr tax.
-		$attr_priority[ fw_si_product_facet_canonical_brand_key() ] = 95;
-		$attr_rank = [];
-		foreach ( $attr_counts as $tax => $opts ) {
-			if ( count( $opts ) < 2 ) {
-				continue;
-			}
-			$pri = $attr_priority[ $tax ] ?? 0;
-			if ( $pri === 0 && fw_si_product_facet_tax_is_brand( (string) $tax ) ) {
-				$pri = 90;
-			}
-			$attr_rank[ $tax ] = ( $pri * 1000 ) + count( $opts );
-		}
-		arsort( $attr_rank );
-		$n_attr = 0;
-		foreach ( array_keys( $attr_rank ) as $tax ) {
-			if ( $max_attrs > 0 && $n_attr >= $max_attrs ) {
-				break;
-			}
-			$opts = array_values( $attr_counts[ $tax ] );
-			usort(
-				$opts,
-				static function ( $a, $b ) {
-					if ( (int) $b['count'] !== (int) $a['count'] ) {
-						return (int) $b['count'] - (int) $a['count'];
-					}
-					return strcasecmp( (string) $a['label'], (string) $b['label'] );
-				}
-			);
-			if ( count( $opts ) < 2 ) {
-				continue;
-			}
-			if ( $max_options > 0 && count( $opts ) > $max_options ) {
-				$opts = array_slice( $opts, 0, $max_options );
-			}
-			$attr_blocks[] = [
-				'key'     => 'attr_' . $tax,
-				'tax'     => $tax,
-				'label'   => fw_si_product_facet_attribute_label( $tax ),
-				'options' => $opts,
-			];
-			$n_attr++;
-		}
-
-		if ( count( $size_apparel_c ) >= 2 ) {
-			$opts = fw_si_product_facet_sort_size_options( array_values( $size_apparel_c ), 'apparel' );
-			if ( $max_options > 0 && count( $opts ) > $max_options ) {
-				$opts = array_slice( $opts, 0, $max_options );
-			}
-			$size_blocks[] = [
-				'key'     => 'size_apparel',
-				'family'  => 'apparel',
-				'label'   => __( 'Clothing size', 'searchus' ),
-				'options' => $opts,
-			];
-		}
-		if ( count( $size_hat_c ) >= 2 ) {
-			$opts = fw_si_product_facet_sort_size_options( array_values( $size_hat_c ), 'apparel' );
-			if ( $max_options > 0 && count( $opts ) > $max_options ) {
-				$opts = array_slice( $opts, 0, $max_options );
-			}
-			$size_blocks[] = [
-				'key'     => 'size_hat',
-				'family'  => 'hat',
-				'label'   => __( 'Hat Sizes', 'searchus' ),
-				'options' => $opts,
-			];
-		}
-		if ( count( $size_footwear_c ) >= 2 ) {
-			$opts = fw_si_product_facet_sort_size_options( array_values( $size_footwear_c ), 'footwear' );
-			if ( $max_options > 0 && count( $opts ) > $max_options ) {
-				$opts = array_slice( $opts, 0, $max_options );
-			}
-			$size_blocks[] = [
-				'key'     => 'size_footwear',
-				'family'  => 'footwear',
-				'label'   => __( 'Shoe size', 'searchus' ),
-				'options' => $opts,
-			];
-		}
-	}
-
-	$has = ( $cat_options !== [] );
-
-	$catalog = [
-		'pool_ids'            => $ids,
-		'has_facets'          => $has,
-		'context_locked'      => $context_lock,
-		'context'             => $context,
-		'requires_category'   => true,
-		'categories_selected' => $cats_selected,
-		'categories'          => [
-			'key'     => 'cats',
-			'label'   => __( 'Category', 'searchus' ),
-			'options' => $cat_options,
-		],
-		'price'               => $price_block,
-		'attributes'          => $attr_blocks,
-		'size_groups'         => $size_blocks,
-		// Full-pool index so the drawer can expand secondary facets on category click (no Apply needed).
-		'client_index'        => fw_si_build_product_facet_client_index( $ids ),
-	];
-
-	/**
-	 * Filter product facet catalog built from a result pool.
-	 *
-	 * @param array  $catalog Catalog.
-	 * @param int[]  $ids     Product IDs (after type lock).
-	 * @param string $query   Original query.
-	 * @param array  $selection Active selection.
-	 */
-	$filtered = apply_filters( 'fw_si_build_product_facet_catalog', $catalog, $ids, $query, $selection );
-	return is_array( $filtered ) ? $filtered : $catalog;
+	return $out;
 }
 
 /**
- * Compact per-product facet data for live drawer updates (no page reload).
+ * Facts one product needs for filtering and counting, built once per request.
  *
- * @param int[] $product_ids Type-aligned pool IDs.
- * @return array{products:array<int,array<string,mixed>>,attr_labels:array<string,string>,i18n:array<string,string>}
+ * @param int $product_id Product ID.
+ * @return array<string,mixed>|null
  */
-function fw_si_build_product_facet_client_index( array $product_ids ): array {
-	$products    = [];
-	$attr_labels = [];
-
-	foreach ( $product_ids as $pid ) {
-		$pid = (int) $pid;
-		if ( $pid <= 0 ) {
-			continue;
-		}
-		$product = function_exists( 'wc_get_product' ) ? wc_get_product( $pid ) : null;
-		if ( ! $product ) {
-			continue;
-		}
-
-		$cat_ids = [];
-		$terms   = get_the_terms( $pid, 'product_cat' );
-		if ( is_array( $terms ) ) {
-			foreach ( $terms as $term ) {
-				if ( ! $term || is_wp_error( $term ) || $term->slug === 'uncategorized' ) {
-					continue;
-				}
-				$cat_ids[] = (int) $term->term_id;
-				$anc       = get_ancestors( (int) $term->term_id, 'product_cat' );
-				if ( is_array( $anc ) ) {
-					foreach ( $anc as $aid ) {
-						$cat_ids[] = (int) $aid;
-					}
-				}
-			}
-		}
-		$cat_ids = array_values( array_unique( array_filter( $cat_ids ) ) );
-
-		$price = null;
-		if ( function_exists( 'fw_si_wc_product_effective_filter_price' ) ) {
-			$p = fw_si_wc_product_effective_filter_price( $product );
-			if ( $p !== null ) {
-				$price = round( (float) $p, 2 );
-			}
-		}
-
-		$attrs = [];
-		$sizes = [];
-		$amap  = fw_si_product_facet_product_attribute_map( $product );
-		foreach ( $amap as $tax => $slug_labels ) {
-			$tax = sanitize_key( (string) $tax );
-			if ( $tax === '' || ! is_array( $slug_labels ) || $slug_labels === [] ) {
+function fw_si_product_facet_fact( int $product_id ): ?array {
+	static $cache = [];
+	if ( array_key_exists( $product_id, $cache ) ) {
+		return $cache[ $product_id ];
+	}
+	$cache[ $product_id ] = null;
+	$product = function_exists( 'wc_get_product' ) ? wc_get_product( $product_id ) : null;
+	if ( ! $product ) {
+		return null;
+	}
+	$cats  = [];
+	$terms = get_the_terms( $product_id, 'product_cat' );
+	if ( is_array( $terms ) ) {
+		foreach ( $terms as $term ) {
+			if ( ! $term || is_wp_error( $term ) || $term->slug === 'uncategorized' ) {
 				continue;
 			}
+			$cats[] = (int) $term->term_id;
+			foreach ( (array) get_ancestors( (int) $term->term_id, 'product_cat' ) as $aid ) {
+				$cats[] = (int) $aid;
+			}
+		}
+	}
+	$price = function_exists( 'fw_si_wc_product_effective_filter_price' ) ? fw_si_wc_product_effective_filter_price( $product ) : null;
+	$family = fw_si_product_facet_product_line_family( $product_id );
+	$attrs  = [];
+	$sizes  = [];
+	foreach ( fw_si_product_facet_product_attribute_map( $product ) as $tax => $slug_labels ) {
+		$tax = sanitize_key( (string) $tax );
+		if ( $tax === '' || ! is_array( $slug_labels ) || $slug_labels === [] ) {
+			continue;
+		}
+		foreach ( $slug_labels as $slug => $label ) {
+			$slug = strtolower( (string) $slug );
+			if ( $slug === '' ) {
+				continue;
+			}
+			$label = (string) ( $label !== '' ? $label : $slug );
 			if ( fw_si_product_facet_tax_is_size( $tax ) ) {
-				foreach ( $slug_labels as $slug => $label ) {
-					$slug = (string) $slug;
-					if ( $slug === '' ) {
-						continue;
-					}
-					$sizes[ $slug ] = (string) ( $label !== '' ? $label : $slug );
-				}
-				continue;
-			}
-			if ( ! isset( $attr_labels[ $tax ] ) ) {
-				$attr_labels[ $tax ] = fw_si_product_facet_attribute_label( $tax );
-			}
-			$row = [];
-			foreach ( $slug_labels as $slug => $label ) {
-				$slug = (string) $slug;
-				if ( $slug === '' ) {
-					continue;
-				}
-				$row[ $slug ] = (string) ( $label !== '' ? $label : $slug );
-			}
-			if ( $row !== [] ) {
-				$attrs[ $tax ] = $row;
+				$sizes[ $slug ] = $label;
+			} else {
+				$attrs[ $tax ][ $slug ] = $label;
 			}
 		}
+	}
+	$vars = null;
+	$vtax = [];
+	if ( method_exists( $product, 'is_type' ) && $product->is_type( 'variable' ) ) {
+		$vars = [];
+		$rows = fw_si_product_facet_variation_rows( [ $product_id ] );
+		foreach ( $rows[ $product_id ] ?? [] as $row ) {
+			$var = [
+				'a' => [],
+				's' => null,
+			];
+			foreach ( $row as $tax => $slug ) {
+				if ( fw_si_product_facet_tax_is_size( (string) $tax ) ) {
+					$var['s']      = (string) $slug;
+					$vtax['size'] = true;
+				} else {
+					$tax                = fw_si_product_facet_normalize_attr_tax_key( (string) $tax );
+					$var['a'][ $tax ] = (string) $slug;
+					$vtax[ $tax ]      = true;
+				}
+			}
+			$vars[] = $var;
+		}
+	}
+	$cache[ $product_id ] = [
+		'id'     => $product_id,
+		'cats'   => array_values( array_unique( $cats ) ),
+		'price'  => $price === null ? null : round( (float) $price, 2 ),
+		'family' => $family,
+		'attrs'  => $attrs,
+		'sizes'  => $sizes,
+		'vars'   => $vars,
+		'vtax'   => array_keys( $vtax ),
+	];
+	return $cache[ $product_id ];
+}
 
-		$products[] = [
-			'id'     => $pid,
-			'cats'   => $cat_ids,
-			'price'  => $price,
-			'family' => fw_si_product_facet_product_line_family( $pid ),
-			'attrs'  => $attrs,
-			'sizes'  => $sizes,
+/**
+ * Size group key (size_footwear, size_apparel, size_hat) for one size on a product, or ''.
+ */
+function fw_si_product_facet_fact_size_key( array $fact, string $slug ): string {
+	$bucket = fw_si_product_facet_size_bucket_for_product( (string) ( $fact['family'] ?? '' ), $slug );
+	return $bucket === null ? '' : 'size_' . $bucket;
+}
+
+/**
+ * Whether a product passes the selection, ignoring one group so that group can be counted.
+ * Groups: cats, price, size, attr:{taxonomy}. Inside a group any checked option matches; every group must match.
+ * On a variable product, color, size, and other variation options must all be on one in-stock variation.
+ *
+ * @param array<string,mixed> $fact Product facts.
+ * @param array<string,mixed> $sel  Selection.
+ * @param string              $skip Group to ignore, or ''.
+ * @return array{ok:bool,vars:array<int,array<string,mixed>>|null}
+ */
+function fw_si_product_facet_fact_check( array $fact, array $sel, string $skip = '' ): array {
+	$fail = [
+		'ok'   => false,
+		'vars' => null,
+	];
+	if ( $skip !== 'cats' && ! empty( $sel['cats'] ) && is_array( $sel['cats'] ) ) {
+		if ( array_intersect( array_map( 'intval', $sel['cats'] ), $fact['cats'] ) === [] ) {
+			return $fail;
+		}
+	}
+	if ( $skip !== 'price' ) {
+		$min = isset( $sel['min'] ) && $sel['min'] !== null ? (float) $sel['min'] : null;
+		$max = isset( $sel['max'] ) && $sel['max'] !== null ? (float) $sel['max'] : null;
+		if ( $min !== null || $max !== null ) {
+			if ( $fact['price'] === null || ( $min !== null && $fact['price'] < $min ) || ( $max !== null && $fact['price'] > $max ) ) {
+				return $fail;
+			}
+		}
+	}
+	$vtax      = array_flip( $fact['vtax'] );
+	$is_var    = is_array( $fact['vars'] );
+	$var_attrs = [];
+	if ( ! empty( $sel['attrs'] ) && is_array( $sel['attrs'] ) ) {
+		foreach ( $sel['attrs'] as $tax => $slugs ) {
+			$tax = fw_si_product_facet_normalize_attr_tax_key( sanitize_key( (string) $tax ) );
+			if ( $tax === '' || ! is_array( $slugs ) || $slugs === [] || $skip === 'attr:' . $tax || fw_si_product_facet_tax_is_size( $tax ) ) {
+				continue;
+			}
+			if ( $is_var && isset( $vtax[ $tax ] ) ) {
+				$var_attrs[ $tax ] = $slugs;
+				continue;
+			}
+			$have = $fact['attrs'][ $tax ] ?? [];
+			if ( $have === [] || ! fw_si_product_facet_slug_labels_match_selection( $have, $slugs ) ) {
+				return $fail;
+			}
+		}
+	}
+	$size_sel = [];
+	if ( $skip !== 'size' ) {
+		foreach ( [ 'size_apparel', 'size_footwear', 'size_hat' ] as $key ) {
+			if ( ! empty( $sel[ $key ] ) && is_array( $sel[ $key ] ) ) {
+				$size_sel[ $key ] = $sel[ $key ];
+			}
+		}
+	}
+	$size_ok = static function ( string $slug ) use ( $fact, $size_sel ): bool {
+		$key = fw_si_product_facet_fact_size_key( $fact, $slug );
+		return $key !== '' && isset( $size_sel[ $key ] ) && fw_si_product_facet_slug_is_selected( $slug, $size_sel[ $key ] );
+	};
+	$var_size = $size_sel !== [] && $is_var && isset( $vtax['size'] );
+	if ( $size_sel !== [] && ! $var_size ) {
+		$hit = false;
+		foreach ( array_keys( $fact['sizes'] ) as $slug ) {
+			if ( $size_ok( (string) $slug ) ) {
+				$hit = true;
+				break;
+			}
+		}
+		if ( ! $hit ) {
+			return $fail;
+		}
+	}
+	if ( ! $is_var ) {
+		return [
+			'ok'   => true,
+			'vars' => null,
 		];
 	}
-
+	$kept = [];
+	foreach ( $fact['vars'] as $var ) {
+		foreach ( $var_attrs as $tax => $slugs ) {
+			$got = (string) ( $var['a'][ $tax ] ?? '' );
+			if ( $got !== '' && ! fw_si_product_facet_slug_is_selected( $got, $slugs ) ) {
+				continue 2;
+			}
+		}
+		if ( $var_size ) {
+			$got = (string) ( $var['s'] ?? '' );
+			if ( $got !== '' && ! $size_ok( $got ) ) {
+				continue;
+			}
+		}
+		$kept[] = $var;
+	}
+	if ( ( $var_attrs !== [] || $var_size ) && $kept === [] ) {
+		return $fail;
+	}
 	return [
-		'products'    => $products,
-		'attr_labels' => $attr_labels,
-		'i18n'        => [
-			'price'           => __( 'Price', 'searchus' ),
-			/* translators: 1: min formatted price, 2: max formatted price available in current category selection */
-			'price_range'     => __( 'Available in selection: %1$s – %2$s', 'searchus' ),
-			/* translators: 1: min price, 2: max price */
-			'price_sep'       => __( '%1$s – %2$s', 'searchus' ),
-			'min_price'       => __( 'Minimum price', 'searchus' ),
-			'max_price'       => __( 'Maximum price', 'searchus' ),
-			'size_apparel'    => __( 'Clothing size', 'searchus' ),
-			'size_footwear'   => __( 'Shoe size', 'searchus' ),
-			'size_hat'        => __( 'Hat Sizes', 'searchus' ),
-			'select_category' => __( 'Select a category to filter by price, color, size, and brand.', 'searchus' ),
-		],
+		'ok'   => true,
+		'vars' => $kept,
 	];
+}
+
+/**
+ * Options a passing product offers in one group, limited to its matching variations.
+ *
+ * @param array<string,mixed>                    $fact  Product facts.
+ * @param string                                 $group size or attr:{taxonomy}.
+ * @param array<int,array<string,mixed>>|null    $vars  Variations left by fw_si_product_facet_fact_check().
+ * @return string[] Slugs.
+ */
+function fw_si_product_facet_fact_group_options( array $fact, string $group, ?array $vars ): array {
+	$vtax = array_flip( $fact['vtax'] );
+	if ( $group === 'size' ) {
+		if ( $vars === null || ! isset( $vtax['size'] ) ) {
+			return array_map( 'strval', array_keys( $fact['sizes'] ) );
+		}
+		$out = [];
+		foreach ( $vars as $var ) {
+			$slug = (string) ( $var['s'] ?? '' );
+			if ( $slug === '' ) {
+				return array_map( 'strval', array_keys( $fact['sizes'] ) );
+			}
+			$out[ $slug ] = true;
+		}
+		return array_keys( $out );
+	}
+	$tax = substr( $group, 5 );
+	if ( $vars === null || ! isset( $vtax[ $tax ] ) ) {
+		return array_map( 'strval', array_keys( $fact['attrs'][ $tax ] ?? [] ) );
+	}
+	$out = [];
+	foreach ( $vars as $var ) {
+		$slug = (string) ( $var['a'][ $tax ] ?? '' );
+		if ( $slug === '' ) {
+			return array_map( 'strval', array_keys( $fact['attrs'][ $tax ] ?? [] ) );
+		}
+		$out[ $slug ] = true;
+	}
+	return array_keys( $out );
 }
 
 /**
@@ -2059,231 +2046,6 @@ function fw_si_product_facet_slug_labels_match_selection( array $slug_labels, ar
 }
 
 /**
- * Whether a product matches facet selection.
- *
- * @param int                 $product_id Product ID.
- * @param array<string,mixed> $sel        Selection.
- * @return bool
- */
-function fw_si_product_matches_facet_selection( int $product_id, array $sel ): bool {
-	if ( ! fw_si_product_facet_selection_active( $sel ) ) {
-		return true;
-	}
-	if ( ! function_exists( 'wc_get_product' ) ) {
-		return true;
-	}
-	$product = wc_get_product( $product_id );
-	if ( ! $product ) {
-		return false;
-	}
-
-	// Categories: match ANY selected term (including ancestors of product terms).
-	if ( ! empty( $sel['cats'] ) && is_array( $sel['cats'] ) ) {
-		$wanted = array_map( 'intval', $sel['cats'] );
-		$terms  = get_the_terms( $product_id, 'product_cat' );
-		$hit    = false;
-		if ( is_array( $terms ) ) {
-			$product_term_ids = [];
-			foreach ( $terms as $term ) {
-				if ( ! $term || is_wp_error( $term ) ) {
-					continue;
-				}
-				$product_term_ids[] = (int) $term->term_id;
-				// Include ancestors so selecting a parent matches child assignments.
-				$ancestors = get_ancestors( (int) $term->term_id, 'product_cat' );
-				if ( is_array( $ancestors ) ) {
-					foreach ( $ancestors as $aid ) {
-						$product_term_ids[] = (int) $aid;
-					}
-				}
-			}
-			$product_term_ids = array_unique( $product_term_ids );
-			foreach ( $wanted as $wid ) {
-				if ( in_array( $wid, $product_term_ids, true ) ) {
-					$hit = true;
-					break;
-				}
-			}
-		}
-		if ( ! $hit ) {
-			return false;
-		}
-	}
-
-	// Price.
-	$min = isset( $sel['min'] ) && $sel['min'] !== null ? (float) $sel['min'] : null;
-	$max = isset( $sel['max'] ) && $sel['max'] !== null ? (float) $sel['max'] : null;
-	if ( $min !== null || $max !== null ) {
-		if ( function_exists( 'fw_si_wc_product_matches_price_constraints' ) ) {
-			if ( ! fw_si_wc_product_matches_price_constraints( $product, $min, $max ) ) {
-				return false;
-			}
-		}
-	}
-
-	// Attributes: AND across taxonomies; OR within a taxonomy. (Non-size only.)
-	// Brand tax keys collapse so pa_brand selection matches taxonomy brands and vice versa.
-	if ( ! empty( $sel['attrs'] ) && is_array( $sel['attrs'] ) ) {
-		$amap = fw_si_product_facet_product_attribute_map( $product );
-		foreach ( $sel['attrs'] as $tax => $slugs ) {
-			if ( ! is_array( $slugs ) || $slugs === [] ) {
-				continue;
-			}
-			$tax = fw_si_product_facet_normalize_attr_tax_key( sanitize_key( (string) $tax ) );
-			if ( $tax === '' || fw_si_product_facet_tax_is_size( $tax ) ) {
-				continue;
-			}
-			$have_map = isset( $amap[ $tax ] ) && is_array( $amap[ $tax ] ) ? $amap[ $tax ] : [];
-			// Brand bags may also live under the other storage key if merge was skipped.
-			if ( fw_si_product_facet_tax_is_brand( $tax ) ) {
-				$canon = fw_si_product_facet_canonical_brand_key();
-				if ( isset( $amap[ $canon ] ) && is_array( $amap[ $canon ] ) ) {
-					$have_map = array_merge( $have_map, $amap[ $canon ] );
-				}
-				foreach ( $amap as $atk => $rows ) {
-					if ( fw_si_product_facet_tax_is_brand( (string) $atk ) && is_array( $rows ) ) {
-						$have_map = array_merge( $have_map, $rows );
-					}
-				}
-			}
-			if ( $have_map === [] ) {
-				return false;
-			}
-			if ( ! fw_si_product_facet_slug_labels_match_selection( $have_map, $slugs ) ) {
-				return false;
-			}
-		}
-	}
-
-	// Size systems: clothing / hat / shoe each gate only their product line.
-	$size_apparel  = isset( $sel['size_apparel'] ) && is_array( $sel['size_apparel'] ) ? $sel['size_apparel'] : [];
-	$size_footwear = isset( $sel['size_footwear'] ) && is_array( $sel['size_footwear'] ) ? $sel['size_footwear'] : [];
-	$size_hat      = isset( $sel['size_hat'] ) && is_array( $sel['size_hat'] ) ? $sel['size_hat'] : [];
-	if ( $size_apparel !== [] || $size_footwear !== [] || $size_hat !== [] ) {
-		$family = fw_si_product_facet_product_line_family( $product_id );
-		$have   = fw_si_product_facet_product_size_slugs( $product );
-
-		if ( $family === 'apparel' ) {
-			if ( $size_apparel !== [] && ! fw_si_product_facet_size_slugs_match( $have, $size_apparel ) ) {
-				return false;
-			}
-		} elseif ( $family === 'footwear' ) {
-			if ( $size_footwear !== [] && ! fw_si_product_facet_size_slugs_match( $have, $size_footwear ) ) {
-				return false;
-			}
-		} elseif ( $family === 'hat' ) {
-			if ( $size_hat !== [] && ! fw_si_product_facet_size_slugs_match( $have, $size_hat ) ) {
-				return false;
-			}
-		} elseif ( $family === 'accessory' ) {
-			// Bags / non-size lines: ignore size filters.
-		} else {
-			// Unknown line: constrain by the size-option kinds the product carries.
-			$has_app  = false;
-			$has_shoe = false;
-			foreach ( $have as $h ) {
-				$k = fw_si_product_facet_size_option_kind( (string) $h );
-				if ( $k === 'apparel' ) {
-					$has_app = true;
-				} elseif ( $k === 'shoe' ) {
-					$has_shoe = true;
-				}
-			}
-			if ( $size_apparel !== [] && ( $has_app || ! $has_shoe ) ) {
-				if ( ! fw_si_product_facet_size_slugs_match( $have, $size_apparel ) ) {
-					return false;
-				}
-			}
-			if ( $size_footwear !== [] && ( $has_shoe || ! $has_app ) ) {
-				if ( ! fw_si_product_facet_size_slugs_match( $have, $size_footwear ) ) {
-					return false;
-				}
-			}
-			// size_hat only gates products classified as hat (above).
-		}
-	}
-
-	return true;
-}
-
-/**
- * Size attribute slugs carried by a WC product.
- *
- * @param WC_Product|object $product Product.
- * @return string[]
- */
-function fw_si_product_facet_product_size_slugs( $product ): array {
-	$out  = [];
-	$amap = fw_si_product_facet_product_attribute_map( $product );
-	foreach ( $amap as $tax => $slug_labels ) {
-		if ( ! fw_si_product_facet_tax_is_size( (string) $tax ) ) {
-			continue;
-		}
-		if ( ! is_array( $slug_labels ) ) {
-			continue;
-		}
-		foreach ( array_keys( $slug_labels ) as $slug ) {
-			$out[] = (string) $slug;
-		}
-	}
-	return array_values( array_unique( $out ) );
-}
-
-/**
- * Whether any product size slug is among the wanted selection.
- *
- * @param string[] $product_slugs Product size slugs.
- * @param string[] $wanted        Selected size slugs.
- * @return bool
- */
-function fw_si_product_facet_size_slugs_match( array $product_slugs, array $wanted ): bool {
-	if ( $product_slugs === [] || $wanted === [] ) {
-		return false;
-	}
-	foreach ( $product_slugs as $slug ) {
-		if ( fw_si_product_facet_slug_is_selected( (string) $slug, $wanted ) ) {
-			return true;
-		}
-	}
-	return false;
-}
-
-/**
- * Filter a list of payload ids by facet selection (products only; keep non-products).
- *
- * @param array               $ids Payload ids.
- * @param array<string,mixed> $sel Selection.
- * @return array
- */
-function fw_si_filter_ids_by_product_facets( array $ids, array $sel ): array {
-	if ( ! fw_si_product_facet_selection_active( $sel ) ) {
-		return $ids;
-	}
-	$out = [];
-	foreach ( $ids as $id ) {
-		$pid = function_exists( 'fw_si_result_id_to_product_post_id' )
-			? fw_si_result_id_to_product_post_id( $id )
-			: 0;
-		if ( $pid <= 0 ) {
-			// In products view, drop unknown; still keep if numeric product.
-			if ( is_int( $id ) || ( is_string( $id ) && ctype_digit( (string) $id ) ) ) {
-				$pid = (int) $id;
-				if ( get_post_type( $pid ) !== 'product' ) {
-					// Not a product — on shopping tab, exclude.
-					continue;
-				}
-			} else {
-				continue;
-			}
-		}
-		if ( fw_si_product_matches_facet_selection( $pid, $sel ) ) {
-			$out[] = $id;
-		}
-	}
-	return $out;
-}
-
-/**
  * Echo hidden inputs to preserve facets on unrelated GET forms (per-page).
  *
  * @param array<string,mixed> $sel Selection.
@@ -2311,6 +2073,51 @@ function fw_si_product_facet_format_money( float $amount ): string {
 }
 
 /**
+ * Open a closed multi-select. The option list is printed by the caller, then closed.
+ *
+ * @param string[] $selected_labels Labels of checked options.
+ */
+function fw_si_product_facet_echo_multiselect_open( array $selected_labels, string $label = '' ): void {
+	$selected_labels = array_values( array_filter( array_map( 'strval', $selected_labels ) ) );
+	$empty           = __( 'Any', 'searchus' );
+	$summary         = $selected_labels !== [] ? implode( ', ', $selected_labels ) : $empty;
+	// data-fw-si-ms-label: the group name the tight layout shows inside the dropdown ("Color", "Color: Red").
+	echo '<div class="fw-si-facet-ms" data-fw-si-ms data-fw-si-ms-empty="' . esc_attr( $empty ) . '"'
+		. ( $label !== '' ? ' data-fw-si-ms-label="' . esc_attr( $label ) . '"' : '' )
+		/* translators: shown after a filter name when every option is checked, e.g. "Color: All" */
+		. ' data-fw-si-ms-allword="' . esc_attr__( 'All', 'searchus' ) . '"'
+		. ' data-fw-si-ms-find="' . esc_attr__( 'Type to find', 'searchus' ) . '">';
+	echo '<button type="button" class="fw-si-facet-ms__btn" data-fw-si-ms-toggle aria-expanded="false">';
+	echo '<span class="fw-si-facet-ms__value" data-fw-si-ms-value>' . esc_html( $summary ) . '</span>';
+	echo '</button>';
+}
+
+/**
+ * "All Colors" / "All Categories" row at the top of a dropdown: ticks or clears every option, and is ticked
+ * while every option is. Not a filter box itself (no data-fw-si-facet), so it is never sent.
+ *
+ * @param string $label   Row text.
+ * @param bool   $checked Every option is checked.
+ * @param int    $count   Options in the dropdown (no row for fewer than two).
+ */
+function fw_si_product_facet_echo_all_option( string $label, bool $checked, int $count ): void {
+	if ( $count < 2 || $label === '' ) {
+		return;
+	}
+	echo '<li class="fw-si-serp-facets__option fw-si-serp-facets__option--all"><label>';
+	echo '<input type="checkbox" data-fw-si-all-toggle' . ( $checked ? ' checked' : '' ) . ' />';
+	echo '<span class="fw-si-serp-facets__option-label">' . esc_html( $label ) . '</span>';
+	echo '</label></li>';
+}
+
+/**
+ * Close a multi-select opened by fw_si_product_facet_echo_multiselect_open().
+ */
+function fw_si_product_facet_echo_multiselect_close(): void {
+	echo '</div>';
+}
+
+/**
  * Render the filter trigger button + slide-out drawer.
  *
  * @param array               $catalog   Facet catalog.
@@ -2321,6 +2128,229 @@ function fw_si_product_facet_format_money( float $amount ): string {
  * @param string              $fw_scope_id Scope id.
  * @param int                 $per_page  Per page.
  */
+/**
+ * Pins the shopper set by checking a box under one category (fw_scoped=1). Null when the drawer has one shared list.
+ *
+ * @return array<string,int[]>|null Box key => category ids. An empty array means the split lists are showing and nothing is checked.
+ */
+function fw_si_product_facet_shopper_pins_from_request(): ?array {
+	// phpcs:disable WordPress.Security.NonceVerification.Recommended -- public SERP filter markers.
+	if ( ! isset( $_GET['fw_scoped'] ) ) {
+		return null;
+	}
+	$raw  = isset( $_GET['fw_pin'] ) && is_scalar( $_GET['fw_pin'] ) ? sanitize_text_field( wp_unslash( (string) $_GET['fw_pin'] ) ) : '';
+	$pins = [];
+	foreach ( explode( ',', $raw ) as $part ) {
+		$part = trim( $part );
+		$at   = strrpos( $part, '@' );
+		if ( $part === '' || $at === false ) {
+			continue;
+		}
+		$key = strtolower( substr( $part, 0, $at ) );
+		$cid = (int) substr( $part, $at + 1 );
+		if ( $cid <= 0 || ! preg_match( '/^(attr:[a-z0-9_]+|size_(?:apparel|footwear|hat)):[a-z0-9._-]+$/', $key ) ) {
+			continue;
+		}
+		$pins[ $key ][] = $cid;
+	}
+	// phpcs:enable WordPress.Security.NonceVerification.Recommended
+	return $pins;
+}
+
+/**
+ * Categories the split lists were drawn for.
+ *
+ * @return int[]
+ */
+function fw_si_product_facet_shopper_groups_from_request(): array {
+	// Public SERP query arg (filter marker), not a privileged form action.
+	// phpcs:disable WordPress.Security.NonceVerification.Recommended
+	if ( ! isset( $_GET['fw_grp'] ) || ! is_scalar( $_GET['fw_grp'] ) ) {
+		return [];
+	}
+	$raw = sanitize_text_field( wp_unslash( (string) $_GET['fw_grp'] ) );
+	// phpcs:enable WordPress.Security.NonceVerification.Recommended
+	$ids = [];
+	foreach ( explode( ',', $raw ) as $part ) {
+		$id = (int) $part;
+		if ( $id > 0 ) {
+			$ids[] = $id;
+		}
+	}
+	return $ids;
+}
+
+/**
+ * Checked categories that are not an ancestor of another checked category.
+ * Shoes stays when only Shoes is checked. Running and Casual stay, and Shoes drops, when both children are checked.
+ *
+ * @param int[] $selected   Checked category ids.
+ * @param array $cat_parent Child id (string) => parent id.
+ * @return int[]
+ */
+function fw_si_product_facet_leaf_ids( array $selected, array $cat_parent ): array {
+	$selected = array_values( array_unique( array_filter( array_map( 'intval', $selected ) ) ) );
+	$leaves   = [];
+	foreach ( $selected as $id ) {
+		$ancestor = false;
+		foreach ( $selected as $other ) {
+			if ( $other === $id ) {
+				continue;
+			}
+			$p     = isset( $cat_parent[ (string) $other ] ) ? (int) $cat_parent[ (string) $other ] : 0;
+			$guard = 0;
+			while ( $p > 0 && $guard < 12 ) {
+				if ( $p === $id ) {
+					$ancestor = true;
+					break;
+				}
+				$p = isset( $cat_parent[ (string) $p ] ) ? (int) $cat_parent[ (string) $p ] : 0;
+				++$guard;
+			}
+			if ( $ancestor ) {
+				break;
+			}
+		}
+		if ( ! $ancestor ) {
+			$leaves[] = $id;
+		}
+	}
+	return $leaves;
+}
+
+/**
+ * Whether this box is checked. A split list (a category id) follows the pin: Black under Hats is not Black under Shoes.
+ *
+ * @param int                  $cat      0 for a shared list.
+ * @param string               $box_key  attr:pa_color:black or size_hat:m.
+ * @param bool                 $selected The slug is in the shared selection.
+ * @param array<string,mixed>  $pins     Box key => category ids.
+ * @return bool
+ */
+function fw_si_product_facet_box_checked( int $cat, string $box_key, bool $selected, array $pins ): bool {
+	if ( $cat <= 0 ) {
+		return $selected;
+	}
+	if ( isset( $pins[ $box_key ] ) && is_array( $pins[ $box_key ] ) && $pins[ $box_key ] ) {
+		return in_array( $cat, array_map( 'intval', $pins[ $box_key ] ), true );
+	}
+	return $selected;
+}
+
+/**
+ * One row per shared filter, or one row per category when two or more categories offer that filter.
+ * A category with none of them gets no row.
+ *
+ * @param array $groups     Drawer groups (kind, block, picked).
+ * @param array $by_cat     Category id => attr/size counts.
+ * @param int[] $leaves     Categories to draw a list for.
+ * @param array $cat_labels Category id => name.
+ * @return array
+ */
+function fw_si_product_facet_split_rows( array $groups, array $by_cat, array $leaves, array $cat_labels ): array {
+	$offerers_for = static function ( array $entry ) use ( $by_cat, $leaves ): array {
+		$have = [];
+		foreach ( $leaves as $cid ) {
+			$bucket = isset( $by_cat[ (string) $cid ] ) && is_array( $by_cat[ (string) $cid ] ) ? $by_cat[ (string) $cid ] : [];
+			if ( $entry['kind'] === 'attr' ) {
+				$tax    = (string) ( $entry['block']['tax'] ?? '' );
+				$counts = isset( $bucket['attr'][ $tax ] ) && is_array( $bucket['attr'][ $tax ] ) ? $bucket['attr'][ $tax ] : [];
+			} else {
+				$fam    = (string) ( $entry['block']['family'] ?? '' );
+				$counts = isset( $bucket['size'][ $fam ] ) && is_array( $bucket['size'][ $fam ] ) ? $bucket['size'][ $fam ] : [];
+			}
+			if ( $counts !== [] ) {
+				$have[] = $cid;
+			}
+		}
+		return $have;
+	};
+	$split = [];
+	foreach ( $groups as $entry ) {
+		$have = $offerers_for( $entry );
+		if ( count( $have ) >= 2 ) {
+			$key           = $entry['kind'] === 'attr'
+				? 'a:' . (string) ( $entry['block']['tax'] ?? '' )
+				: 's:' . (string) ( $entry['block']['family'] ?? '' );
+			$split[ $key ] = $have;
+		}
+	}
+	if ( $split === [] ) {
+		$rows = [];
+		foreach ( $groups as $entry ) {
+			$entry['cat'] = 0;
+			$rows[]       = $entry;
+		}
+		return $rows;
+	}
+	$per_cat = [];
+	foreach ( $leaves as $cid ) {
+		$per_cat[ $cid ] = [];
+	}
+	$place_under = static function ( array $entry, int $cid ) use ( $by_cat, &$per_cat ): void {
+		$bucket = isset( $by_cat[ (string) $cid ] ) && is_array( $by_cat[ (string) $cid ] ) ? $by_cat[ (string) $cid ] : [];
+		$counts = $entry['kind'] === 'attr'
+			? (array) ( $bucket['attr'][ (string) ( $entry['block']['tax'] ?? '' ) ] ?? [] )
+			: (array) ( $bucket['size'][ (string) ( $entry['block']['family'] ?? '' ) ] ?? [] );
+		$opts = [];
+		foreach ( (array) ( $entry['block']['options'] ?? [] ) as $opt ) {
+			$slug = strtolower( (string) ( $opt['slug'] ?? '' ) );
+			if ( $slug === '' || ! isset( $counts[ $slug ] ) ) {
+				continue;
+			}
+			$opt['count'] = (int) $counts[ $slug ];
+			$opts[]       = $opt;
+		}
+		// One option does not narrow the category, so the list is not shown.
+		if ( count( $opts ) < 2 ) {
+			return;
+		}
+		$copy                     = $entry;
+		$copy['block']            = $entry['block'];
+		$copy['block']['options'] = $opts;
+		$copy['cat']              = $cid;
+		$per_cat[ $cid ][]        = $copy;
+	};
+	$shared = [];
+	foreach ( $groups as $entry ) {
+		$key = $entry['kind'] === 'attr'
+			? 'a:' . (string) ( $entry['block']['tax'] ?? '' )
+			: 's:' . (string) ( $entry['block']['family'] ?? '' );
+		$under = $split[ $key ] ?? $offerers_for( $entry );
+		// One category has this list (hat sizes, shoe sizes): it sits with that category, not under both.
+		if ( $under === [] ) {
+			$entry['cat'] = 0;
+			$shared[]     = $entry;
+			continue;
+		}
+		foreach ( $under as $cid ) {
+			$place_under( $entry, (int) $cid );
+			if ( ! empty( $per_cat[ $cid ] ) ) {
+				$last = count( $per_cat[ $cid ] ) - 1;
+				$per_cat[ $cid ][ $last ]['cat_label'] = (string) ( $cat_labels[ $cid ] ?? '' );
+			}
+		}
+	}
+	$rows = [];
+	foreach ( $leaves as $cid ) {
+		if ( empty( $per_cat[ $cid ] ) ) {
+			continue;
+		}
+		$rows[] = [
+			'kind'  => 'heading',
+			'cat'   => $cid,
+			'label' => (string) ( $cat_labels[ $cid ] ?? '' ),
+		];
+		foreach ( $per_cat[ $cid ] as $row ) {
+			$rows[] = $row;
+		}
+	}
+	foreach ( $shared as $row ) {
+		$rows[] = $row;
+	}
+	return $rows;
+}
+
 function fw_si_render_product_facets_ui(
 	array $catalog,
 	array $sel,
@@ -2334,10 +2364,12 @@ function fw_si_render_product_facets_ui(
 		return;
 	}
 
-	$active_n   = fw_si_product_facet_selection_count( $sel );
+	// Clear all filters keeps only the words that were not filters ("waterproof"); fw_f stops them being re-checked.
+	$leftover   = isset( $catalog['client_index']['leftover'] ) ? (string) $catalog['client_index']['leftover'] : $search_query;
 	$clear_args = [
-		's'    => $search_query,
+		's'    => $leftover,
 		'view' => $view,
+		'fw_f' => '1',
 	];
 	if ( $fw_scope_id !== '' ) {
 		$clear_args['fw_scope'] = $fw_scope_id;
@@ -2368,6 +2400,10 @@ function fw_si_render_product_facets_ui(
 	$cat_options = isset( $catalog['categories']['options'] ) && is_array( $catalog['categories']['options'] )
 		? $catalog['categories']['options']
 		: [];
+	$selected_cats_for_order = ! empty( $sel['cats'] ) && is_array( $sel['cats'] )
+		? array_map( 'intval', $sel['cats'] )
+		: [];
+	$cat_options = fw_si_product_facet_order_category_options( $cat_options, $selected_cats_for_order );
 	$attr_blocks = isset( $catalog['attributes'] ) && is_array( $catalog['attributes'] )
 		? $catalog['attributes']
 		: [];
@@ -2378,14 +2414,68 @@ function fw_si_render_product_facets_ui(
 		? array_map( 'intval', $sel['cats'] )
 		: [];
 	$cats_selected = $selected_cats !== [];
-	$show_secondary = $cats_selected && ( $price || $attr_blocks !== [] || $size_groups !== [] );
+	$show_secondary = ( $price || $attr_blocks !== [] || $size_groups !== [] );
 
-	// Live index payload (also used when PHP SSR secondary is empty until first Apply).
+	// Same order in every category: sizes, then colors, then brands, then the rest. Up to 20; the first 8
+	// shared lists show and the rest sit under More filters, unless one is checked.
+	$size_entries = [];
+	$color_groups = [];
+	$brand_groups = [];
+	$later_attrs  = [];
+	foreach ( $size_groups as $block ) {
+		$size_entries[] = [ 'kind' => 'size', 'block' => $block, 'picked' => ! empty( $sel[ 'size_' . (string) ( $block['family'] ?? '' ) ] ) ];
+	}
+	foreach ( $attr_blocks as $block ) {
+		$tax   = (string) ( $block['tax'] ?? '' );
+		$entry = [ 'kind' => 'attr', 'block' => $block, 'picked' => ! empty( $sel['attrs'][ $tax ] ) ];
+		if ( in_array( $tax, [ 'pa_color', 'pa_colour' ], true ) ) {
+			$color_groups[] = $entry;
+		} elseif ( fw_si_product_facet_tax_is_brand( $tax ) ) {
+			$brand_groups[] = $entry;
+		} else {
+			$later_attrs[] = $entry;
+		}
+	}
+	$ordered_groups = array_slice( array_merge( $size_entries, $color_groups, $brand_groups, $later_attrs ), 0, 20 );
+	$cat_labels     = [];
+	foreach ( $cat_options as $opt ) {
+		$oid = (int) ( $opt['id'] ?? 0 );
+		if ( $oid > 0 ) {
+			$cat_labels[ $oid ] = (string) ( $opt['label'] ?? '' );
+		}
+	}
+	$cat_parent = isset( $catalog['client_index']['cat_parent'] ) && is_array( $catalog['client_index']['cat_parent'] )
+		? $catalog['client_index']['cat_parent']
+		: [];
+	$by_cat     = isset( $catalog['client_index']['by_cat'] ) && is_array( $catalog['client_index']['by_cat'] )
+		? $catalog['client_index']['by_cat']
+		: [];
+	$facet_pins = isset( $catalog['client_index']['pins'] ) && is_array( $catalog['client_index']['pins'] )
+		? $catalog['client_index']['pins']
+		: [];
+	$leaves     = count( $selected_cats ) >= 2 ? fw_si_product_facet_leaf_ids( $selected_cats, $cat_parent ) : [];
+	$render_rows = fw_si_product_facet_split_rows( $ordered_groups, $by_cat, $leaves, $cat_labels );
+	$groups_first = 8;
+	$more_count   = 0;
+	$shared_i     = 0;
+	foreach ( $render_rows as $ri => $entry ) {
+		if ( ( $entry['kind'] ?? '' ) === 'heading' || (int) ( $entry['cat'] ?? 0 ) > 0 ) {
+			continue;
+		}
+		if ( $shared_i >= $groups_first && empty( $entry['picked'] ) ) {
+			$render_rows[ $ri ]['more'] = true;
+			++$more_count;
+		}
+		++$shared_i;
+	}
+	// The tighter layout (the name inside the dropdown) is added in the browser, and only when the open
+	// sections still do not fit. A count of dropdowns is not the trigger.
+	$compact = false;
+
+	// Product facts from the search service, so the browser recounts with the same rule.
 	$client_index = isset( $catalog['client_index'] ) && is_array( $catalog['client_index'] )
 		? $catalog['client_index']
-		: ( function_exists( 'fw_si_build_product_facet_client_index' ) && ! empty( $catalog['pool_ids'] ) && is_array( $catalog['pool_ids'] )
-			? fw_si_build_product_facet_client_index( $catalog['pool_ids'] )
-			: [ 'products' => [], 'attr_labels' => [], 'i18n' => [] ] );
+		: [ 'products' => [], 'attr_labels' => [], 'i18n' => [] ];
 	$client_payload = [
 		'index'     => $client_index,
 		'selection' => [
@@ -2397,31 +2487,60 @@ function fw_si_render_product_facets_ui(
 			'max'            => isset( $sel['max'] ) ? $sel['max'] : null,
 		],
 	];
+	// Buttons count separately: the Category button counts categories, the Filter button everything else.
+	$cat_n    = ( $cat_options !== [] && count( $selected_cats ) === count( $cat_options ) )
+		? count( $cat_options )
+		: count( fw_si_product_facet_effective_cats( $selected_cats, $cat_options ) );
+	// A group with every option checked is one filter ("All Colors").
+	$group_n  = static function ( array $picked, array $block ): int {
+		$n_opts = count( (array) ( $block['options'] ?? [] ) );
+		return ( $n_opts > 1 && count( $picked ) >= $n_opts ) ? 1 : count( $picked );
+	};
+	$filter_n = 0;
+	foreach ( $attr_blocks as $block ) {
+		$filter_n += $group_n( (array) ( $sel['attrs'][ (string) ( $block['tax'] ?? '' ) ] ?? [] ), $block );
+	}
+	foreach ( $size_groups as $block ) {
+		$filter_n += $group_n( (array) ( $sel[ 'size_' . (string) ( $block['family'] ?? '' ) ] ?? [] ), $block );
+	}
+	if ( ( isset( $sel['min'] ) && $sel['min'] !== null ) || ( isset( $sel['max'] ) && $sel['max'] !== null ) ) {
+		$filter_n++;
+	}
+	$filter_icon = '<svg class="fw-si-serp-filter-btn__icon" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><path d="M2 3.5h12M4 8h8M6 12.5h4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
+	$filter_svg_allowed = [
+		'svg'  => [ 'class' => true, 'width' => true, 'height' => true, 'viewbox' => true, 'fill' => true, 'aria-hidden' => true, 'xmlns' => true ],
+		'path' => [ 'd' => true, 'stroke' => true, 'stroke-width' => true, 'stroke-linecap' => true ],
+	];
 	?>
-	<button
-		type="button"
-		class="fw-si-serp-filter-btn"
-		id="fw-si-serp-filter-open"
-		aria-haspopup="dialog"
-		aria-controls="fw-si-serp-facets-drawer"
-		data-fw-si-facets-open
-	>
-		<svg class="fw-si-serp-filter-btn__icon" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
-			<path d="M2 3.5h12M4 8h8M6 12.5h4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-		</svg>
-		<span class="fw-si-serp-filter-btn__label"><?php esc_html_e( 'Filter', 'searchus' ); ?></span>
-		<?php if ( $active_n > 0 ) : ?>
-			<span class="fw-si-serp-filter-btn__count" aria-label="<?php
-				echo esc_attr(
-					sprintf(
-						/* translators: %d: number of active filters */
-						_n( '%d active filter', '%d active filters', $active_n, 'searchus' ),
-						$active_n
-					)
-				);
-			?>"><?php echo esc_html( (string) $active_n ); ?></span>
-		<?php endif; ?>
-	</button>
+	<?php if ( $cat_options !== [] ) : ?>
+	<span class="fw-si-serp-chips__group" data-fw-si-chips-cats>
+		<button
+			type="button"
+			class="fw-si-serp-filter-btn fw-si-serp-cat-btn"
+			aria-haspopup="dialog"
+			aria-controls="fw-si-serp-facets-drawer"
+			data-fw-si-cat-open
+		>
+			<?php echo wp_kses( $filter_icon, $filter_svg_allowed ); ?>
+			<span class="fw-si-serp-filter-btn__count"<?php echo $cat_n > 1 ? '' : ' hidden'; ?>><?php echo esc_html( (string) $cat_n ); ?></span>
+			<span class="fw-si-serp-filter-btn__label"><?php echo esc_html( $cat_n > 1 ? __( 'Categories:', 'searchus' ) : ( $cat_n === 1 ? __( 'Category:', 'searchus' ) : __( 'Category', 'searchus' ) ) ); ?></span>
+		</button>
+	</span>
+	<?php endif; ?>
+	<span class="fw-si-serp-chips__group" data-fw-si-chips-filters>
+		<button
+			type="button"
+			class="fw-si-serp-filter-btn"
+			id="fw-si-serp-filter-open"
+			aria-haspopup="dialog"
+			aria-controls="fw-si-serp-facets-drawer"
+			data-fw-si-facets-open
+		>
+			<?php echo wp_kses( $filter_icon, $filter_svg_allowed ); ?>
+			<span class="fw-si-serp-filter-btn__count"<?php echo $filter_n > 1 ? '' : ' hidden'; ?>><?php echo esc_html( (string) $filter_n ); ?></span>
+			<span class="fw-si-serp-filter-btn__label"><?php echo esc_html( $filter_n > 1 ? __( 'Filters:', 'searchus' ) : ( $filter_n === 1 ? __( 'Filter:', 'searchus' ) : __( 'Filter', 'searchus' ) ) ); ?></span>
+		</button>
+	</span>
 
 	<div class="fw-si-serp-facets" data-fw-si-facets hidden>
 		<div class="fw-si-serp-facets__backdrop" data-fw-si-facets-close tabindex="-1"></div>
@@ -2434,13 +2553,16 @@ function fw_si_render_product_facets_ui(
 			tabindex="-1"
 		>
 			<div class="fw-si-serp-facets__header">
-				<h2 class="fw-si-serp-facets__title" id="fw-si-serp-facets-title"><?php esc_html_e( 'Filter products', 'searchus' ); ?></h2>
+				<div class="fw-si-serp-facets__heading">
+					<h2 class="fw-si-serp-facets__title" id="fw-si-serp-facets-title"><?php esc_html_e( 'Refine Search', 'searchus' ); ?></h2>
+					<p class="fw-si-serp-facets__count" data-fw-si-facets-count aria-live="polite" hidden></p>
+				</div>
 				<button type="button" class="fw-si-serp-facets__close" data-fw-si-facets-close aria-label="<?php esc_attr_e( 'Close filters', 'searchus' ); ?>">
 					<span aria-hidden="true">×</span>
 				</button>
 			</div>
 
-			<form class="fw-si-serp-facets__form" method="get" action="<?php echo esc_url( $form_action ); ?>" data-fw-si-facets-form>
+			<form class="fw-si-serp-facets__form<?php echo $compact ? ' fw-si-serp-facets--compact' : ''; ?>" method="get" action="<?php echo esc_url( $form_action ); ?>" autocomplete="off" data-fw-si-facets-form>
 				<input type="hidden" name="s" value="<?php echo esc_attr( $search_query ); ?>" />
 				<input type="hidden" name="view" value="<?php echo esc_attr( $view ); ?>" />
 				<?php if ( $fw_scope_id !== '' ) : ?>
@@ -2453,20 +2575,39 @@ function fw_si_render_product_facets_ui(
 
 				<div class="fw-si-serp-facets__body">
 					<?php if ( $cat_options !== [] ) : ?>
-					<fieldset class="fw-si-serp-facets__group">
-						<legend class="fw-si-serp-facets__group-title"><?php echo esc_html( (string) ( $catalog['categories']['label'] ?? __( 'Category', 'searchus' ) ) ); ?></legend>
+					<h3 class="fw-si-serp-facets__section" data-fw-si-cat-section><?php esc_html_e( 'Category', 'searchus' ); ?></h3>
+					<fieldset class="fw-si-serp-facets__group" data-fw-si-cat-group>
+						<legend class="screen-reader-text"><?php echo esc_html( (string) ( $catalog['categories']['label'] ?? __( 'Category', 'searchus' ) ) ); ?></legend>
+						<?php // Applied category shows as one chip; × clears it and shows the dropdown. Filled in by the browser. ?>
+						<div class="fw-si-chip fw-si-cat-chip" data-fw-si-cat-chip hidden>
+							<button type="button" class="fw-si-chip__name" data-fw-si-cat-chip-edit></button>
+							<button type="button" class="fw-si-chip__x" data-fw-si-cat-chip-clear aria-label="<?php esc_attr_e( 'Remove category', 'searchus' ); ?>">×</button>
+						</div>
+						<?php
+						$cat_summary = [];
+						foreach ( $cat_options as $opt ) {
+							$oid = (int) ( $opt['id'] ?? 0 );
+							if ( $oid > 0 && in_array( $oid, $selected_cats, true ) ) {
+								$cat_summary[] = (string) ( $opt['label'] ?? '' );
+							}
+						}
+						$cat_summary = array_filter( $cat_summary );
+						fw_si_product_facet_echo_multiselect_open( $cat_summary );
+						?>
 						<ul class="fw-si-serp-facets__options">
+							<?php fw_si_product_facet_echo_all_option( __( 'All Categories', 'searchus' ), count( $selected_cats ) >= count( $cat_options ), count( $cat_options ) ); ?>
 							<?php foreach ( $cat_options as $opt ) :
 								$oid   = (int) ( $opt['id'] ?? 0 );
 								$olab  = (string) ( $opt['label'] ?? '' );
 								$ocnt  = (int) ( $opt['count'] ?? 0 );
+								$depth = (int) ( $opt['depth'] ?? 0 );
 								if ( $oid <= 0 || $olab === '' ) {
 									continue;
 								}
 								$checked = in_array( $oid, $selected_cats, true );
 								$input_id = 'fw-si-fcat-' . $oid;
 								?>
-								<li class="fw-si-serp-facets__option">
+								<li class="fw-si-serp-facets__option<?php echo $ocnt < 1 ? ' is-zero' : ''; ?>" style="padding-left:<?php echo esc_attr( (string) ( $depth * 0.85 ) ); ?>rem">
 									<label for="<?php echo esc_attr( $input_id ); ?>">
 										<input
 											type="checkbox"
@@ -2476,38 +2617,46 @@ function fw_si_render_product_facets_ui(
 											<?php checked( $checked ); ?>
 										/>
 										<span class="fw-si-serp-facets__option-label"><?php echo esc_html( $olab ); ?></span>
-										<?php if ( $ocnt > 0 ) : ?>
 										<span class="fw-si-serp-facets__option-count"><?php echo esc_html( (string) $ocnt ); ?></span>
-										<?php endif; ?>
 									</label>
 								</li>
 							<?php endforeach; ?>
-						</ul>
-					</fieldset>
+							</ul>
+						<?php fw_si_product_facet_echo_multiselect_close(); ?>
+						</fieldset>
 					<?php endif; ?>
-
-					<p class="fw-si-serp-facets__hint fw-si-serp-facets__hint--categories" data-fw-si-facets-hint <?php echo $cats_selected ? 'hidden' : ''; ?>>
-						<?php esc_html_e( 'Select a category to filter by price, color, size, and brand.', 'searchus' ); ?>
-					</p>
 
 					<?php /* Secondary facets: PHP SSR when cats already in URL; JS rebuilds on category click. */ ?>
 					<div class="fw-si-serp-facets__secondary" data-fw-si-facets-secondary>
+					<?php if ( $show_secondary ) : ?>
+					<h3 class="fw-si-serp-facets__section"><?php esc_html_e( 'Filters', 'searchus' ); ?></h3>
+					<?php endif; ?>
 					<?php if ( $show_secondary && $price ) : ?>
 					<fieldset class="fw-si-serp-facets__group fw-si-serp-facets__group--price">
 						<legend class="fw-si-serp-facets__group-title"><?php echo esc_html( (string) $price['label'] ); ?></legend>
-						<p class="fw-si-serp-facets__price-readout" data-fw-si-price-readout>
-							<?php
-							printf(
-								/* translators: 1: min price, 2: max price */
-								esc_html__( '%1$s – %2$s', 'searchus' ),
-								esc_html( fw_si_product_facet_format_money( $sel_min ) ),
-								esc_html( fw_si_product_facet_format_money( $sel_max ) )
-							);
-							?>
-						</p>
+						<?php
+						// The store's currency symbol sits inside each box ("$0", "0 €"), before or after per its price format.
+						$cur_sample = html_entity_decode( fw_si_product_facet_format_money( 1.0 ), ENT_QUOTES, 'UTF-8' );
+						$cur_pre    = '';
+						$cur_post   = '';
+						if ( preg_match( '/^(\D*?)\s*1(?:\D?0+)?\s*(\D*)$/u', $cur_sample, $cur_m ) ) {
+							$cur_pre  = trim( $cur_m[1] );
+							$cur_post = trim( $cur_m[2] );
+						}
+						$cur_class = $cur_pre !== '' ? ' has-cur-pre' : ( $cur_post !== '' ? ' has-cur-post' : '' );
+						// Two-handle slider over the starting set's prices; the boxes below stay in step for exact amounts.
+						$slider_lo = (int) floor( $pool_min > 0 ? min( $pool_min, $input_floor ) : $input_floor );
+						$slider_hi = (int) ceil( max( $pool_max, $slider_lo + 1 ) );
+						?>
+						<div class="fw-si-price-slider" data-fw-si-price-slider>
+							<div class="fw-si-price-slider__track" aria-hidden="true"><div class="fw-si-price-slider__fill" data-fw-si-price-fill></div></div>
+							<input type="range" class="fw-si-price-slider__range" data-fw-si-range-min min="<?php echo esc_attr( (string) $slider_lo ); ?>" max="<?php echo esc_attr( (string) $slider_hi ); ?>" step="1" value="<?php echo esc_attr( (string) (int) round( max( $slider_lo, min( $slider_hi, $sel_min ) ) ) ); ?>" aria-label="<?php esc_attr_e( 'Minimum price', 'searchus' ); ?>" />
+							<input type="range" class="fw-si-price-slider__range" data-fw-si-range-max min="<?php echo esc_attr( (string) $slider_lo ); ?>" max="<?php echo esc_attr( (string) $slider_hi ); ?>" step="1" value="<?php echo esc_attr( (string) (int) round( max( $slider_lo, min( $slider_hi, $sel_max ) ) ) ); ?>" aria-label="<?php esc_attr_e( 'Maximum price', 'searchus' ); ?>" />
+						</div>
 						<div class="fw-si-serp-facets__price-inputs">
-							<label class="fw-si-serp-facets__price-field">
+							<label class="fw-si-serp-facets__price-field<?php echo esc_attr( $cur_class ); ?>">
 								<span class="screen-reader-text"><?php esc_html_e( 'Minimum price', 'searchus' ); ?></span>
+								<?php if ( $cur_pre !== '' || $cur_post !== '' ) : ?><span class="fw-si-serp-facets__price-cur" aria-hidden="true"><?php echo esc_html( $cur_pre !== '' ? $cur_pre : $cur_post ); ?></span><?php endif; ?>
 								<input
 									type="number"
 									class="fw-si-serp-select fw-si-serp-facets__price-input"
@@ -2525,8 +2674,9 @@ function fw_si_render_product_facets_ui(
 								/>
 							</label>
 							<span class="fw-si-serp-facets__price-sep" aria-hidden="true">–</span>
-							<label class="fw-si-serp-facets__price-field">
+							<label class="fw-si-serp-facets__price-field<?php echo esc_attr( $cur_class ); ?>">
 								<span class="screen-reader-text"><?php esc_html_e( 'Maximum price', 'searchus' ); ?></span>
+								<?php if ( $cur_pre !== '' || $cur_post !== '' ) : ?><span class="fw-si-serp-facets__price-cur" aria-hidden="true"><?php echo esc_html( $cur_pre !== '' ? $cur_pre : $cur_post ); ?></span><?php endif; ?>
 								<input
 									type="number"
 									class="fw-si-serp-select fw-si-serp-facets__price-input"
@@ -2544,36 +2694,76 @@ function fw_si_render_product_facets_ui(
 								/>
 							</label>
 						</div>
-						<p class="fw-si-serp-facets__hint">
-							<?php
-							printf(
-								/* translators: 1: lowest product price in categories, 2: highest product price */
-								esc_html__( 'Available in selection: %1$s – %2$s', 'searchus' ),
-								esc_html( fw_si_product_facet_format_money( $pool_min ) ),
-								esc_html( fw_si_product_facet_format_money( $pool_max ) )
-							);
-							?>
-						</p>
 					</fieldset>
 					<?php endif; ?>
 
 					<?php
 					if ( $show_secondary ) :
-					foreach ( $attr_blocks as $block ) :
+					$cat_wrap = false;
+					foreach ( $render_rows as $entry ) :
+						$row_cat = (int) ( $entry['cat'] ?? 0 );
+						if ( ( $entry['kind'] ?? '' ) === 'heading' ) :
+							$heading = (string) ( $entry['label'] ?? '' );
+							if ( $heading === '' ) {
+								continue;
+							}
+							if ( $cat_wrap ) {
+								echo '</div></div>';
+							}
+							$cat_wrap = true;
+							?>
+							<div class="fw-si-serp-facets__cat" data-fw-si-cat-block>
+							<h3 class="fw-si-serp-facets__section fw-si-serp-facets__section--cat" data-fw-si-cat-heading="<?php echo esc_attr( (string) $row_cat ); ?>">
+								<button type="button" class="fw-si-serp-facets__cat-toggle" data-fw-si-cat-toggle aria-expanded="true"><?php echo esc_html( $heading ); ?></button>
+								<span class="fw-si-serp-facets__cat-summary" data-fw-si-cat-summary></span>
+							</h3>
+							<div data-fw-si-cat-body>
+							<?php
+							continue;
+						endif;
+						if ( $row_cat === 0 && $cat_wrap ) {
+							echo '</div></div>';
+							$cat_wrap = false;
+						}
+						$block    = $entry['block'];
+						$pin_cat  = (int) ( $entry['cat'] ?? 0 );
+						$pin_name = (string) ( $entry['cat_label'] ?? '' );
+						$is_more  = ! empty( $entry['more'] );
+						if ( $entry['kind'] === 'attr' ) :
 						$tax   = sanitize_key( (string) ( $block['tax'] ?? '' ) );
 						$label = (string) ( $block['label'] ?? '' );
+						if ( $pin_cat > 0 && $pin_name !== '' && $label !== '' ) {
+							$label = fw_si_product_facet_scoped_label( $pin_name, 'attr', $label );
+						}
 						$opts  = isset( $block['options'] ) && is_array( $block['options'] ) ? $block['options'] : [];
-						if ( $tax === '' || $opts === [] ) {
+						if ( $tax === '' || count( $opts ) < 2 ) {
 							continue;
 						}
 						$selected_slugs = isset( $sel['attrs'][ $tax ] ) && is_array( $sel['attrs'][ $tax ] )
 							? $sel['attrs'][ $tax ]
 							: [];
+						$opts = fw_si_product_facet_promote_matched_options( $opts, $selected_slugs );
+						$attr_on = [];
+						foreach ( $opts as $opt ) {
+							$slug = (string) ( $opt['slug'] ?? '' );
+							$on   = $slug !== '' && fw_si_product_facet_box_checked(
+								$pin_cat,
+								'attr:' . $tax . ':' . strtolower( $slug ),
+								fw_si_product_facet_slug_is_selected( $slug, $selected_slugs ),
+								$facet_pins
+							);
+							if ( $on ) {
+								$attr_on[ $slug ] = (string) ( $opt['label'] ?? $slug );
+							}
+						}
+						$attr_summary = array_values( $attr_on );
 						// No name= on checkboxes — Apply navigates with CSV query args (reliable rehydrate).
 						?>
-						<fieldset class="fw-si-serp-facets__group">
+						<fieldset class="fw-si-serp-facets__group" data-fw-si-all="<?php echo esc_attr( fw_si_product_facet_all_label( $label ) ); ?>" data-fw-si-noun="<?php echo esc_attr( fw_si_product_facet_group_noun( $label ) ); ?>"<?php echo $is_more ? ' data-fw-si-more hidden' : ''; ?>>
 							<legend class="fw-si-serp-facets__group-title"><?php echo esc_html( $label ); ?></legend>
+							<?php fw_si_product_facet_echo_multiselect_open( $attr_summary, $label ); ?>
 							<ul class="fw-si-serp-facets__options">
+								<?php fw_si_product_facet_echo_all_option( fw_si_product_facet_all_label( $label ), count( $opts ) > 1 && count( $attr_summary ) >= count( $opts ), count( $opts ) ); ?>
 								<?php foreach ( $opts as $opt ) :
 									$slug = (string) ( $opt['slug'] ?? '' );
 									$olab = (string) ( $opt['label'] ?? $slug );
@@ -2581,38 +2771,34 @@ function fw_si_render_product_facets_ui(
 									if ( $slug === '' ) {
 										continue;
 									}
-									$checked  = function_exists( 'fw_si_product_facet_slug_is_selected' )
-										? fw_si_product_facet_slug_is_selected( $slug, $selected_slugs )
-										: in_array( $slug, $selected_slugs, true );
-									$input_id = 'fw-si-fa-' . $tax . '-' . sanitize_html_class( $slug );
+									$checked  = isset( $attr_on[ $slug ] );
+									$input_id = 'fw-si-fa-' . $tax . '-' . sanitize_html_class( $slug ) . ( $pin_cat > 0 ? '-c' . $pin_cat : '' );
 									?>
-									<li class="fw-si-serp-facets__option">
+									<li class="fw-si-serp-facets__option<?php echo $ocnt < 1 ? ' is-zero' : ''; ?>">
 										<label for="<?php echo esc_attr( $input_id ); ?>">
 											<input
 												type="checkbox"
 												data-fw-si-facet="attr"
 												data-fw-si-attr-tax="<?php echo esc_attr( $tax ); ?>"
+												<?php echo $pin_cat > 0 ? 'data-fw-si-pin-cat="' . esc_attr( (string) $pin_cat ) . '"' : ''; ?>
 												id="<?php echo esc_attr( $input_id ); ?>"
 												value="<?php echo esc_attr( $slug ); ?>"
 												<?php checked( $checked ); ?>
 											/>
 											<span class="fw-si-serp-facets__option-label"><?php echo esc_html( $olab ); ?></span>
-											<?php if ( $ocnt > 0 ) : ?>
 											<span class="fw-si-serp-facets__option-count"><?php echo esc_html( (string) $ocnt ); ?></span>
-											<?php endif; ?>
 										</label>
 									</li>
 								<?php endforeach; ?>
 							</ul>
+							<?php fw_si_product_facet_echo_multiselect_close(); ?>
 						</fieldset>
 					<?php
-					endforeach;
-
-					foreach ( $size_groups as $block ) :
+						else :
 						$family = sanitize_key( (string) ( $block['family'] ?? '' ) );
 						$label  = (string) ( $block['label'] ?? '' );
 						$opts   = isset( $block['options'] ) && is_array( $block['options'] ) ? $block['options'] : [];
-						if ( ! in_array( $family, [ 'apparel', 'footwear', 'hat' ], true ) || $opts === [] ) {
+						if ( ! in_array( $family, [ 'apparel', 'footwear', 'hat' ], true ) || count( $opts ) < 2 ) {
 							continue;
 						}
 						$sel_key = 'size_apparel';
@@ -2622,16 +2808,51 @@ function fw_si_render_product_facets_ui(
 							$sel_key = 'size_hat';
 						}
 						$selected_slugs = isset( $sel[ $sel_key ] ) && is_array( $sel[ $sel_key ] ) ? $sel[ $sel_key ] : [];
+						$size_on = [];
+						foreach ( $opts as $opt ) {
+							$slug = (string) ( $opt['slug'] ?? '' );
+							$on   = $slug !== '' && fw_si_product_facet_box_checked(
+								$pin_cat,
+								'size_' . $family . ':' . strtolower( $slug ),
+								fw_si_product_facet_slug_is_selected( $slug, $selected_slugs ),
+								$facet_pins
+							);
+							if ( $on ) {
+								$size_on[ $slug ] = (string) ( $opt['label'] ?? $slug );
+							}
+						}
+						$size_summary = array_values( $size_on );
 						$fallback_label = __( 'Clothing size', 'searchus' );
 						if ( $family === 'footwear' ) {
 							$fallback_label = __( 'Shoe size', 'searchus' );
 						} elseif ( $family === 'hat' ) {
 							$fallback_label = __( 'Hat Sizes', 'searchus' );
 						}
+						// One size group reads "All Sizes"; with shoes and clothing both listed, name which sizes.
+						// The collapsed chip always names which sizes ("Multiple Shoe Sizes"); the "All" row stays
+						// "All Sizes" when this is the only size group on the page.
+						$size_noun = __( 'Clothing Sizes', 'searchus' );
+						if ( $family === 'footwear' ) {
+							$size_noun = __( 'Shoe Sizes', 'searchus' );
+						} elseif ( $family === 'hat' ) {
+							$size_noun = __( 'Hat Sizes', 'searchus' );
+						}
+						$all_sizes = __( 'All Sizes', 'searchus' );
+						if ( count( $size_groups ) > 1 ) {
+							$all_sizes = $family === 'footwear' ? __( 'All Shoe Sizes', 'searchus' ) : ( $family === 'hat' ? __( 'All Hat Sizes', 'searchus' ) : __( 'All Clothing Sizes', 'searchus' ) );
+						}
+						if ( $pin_cat > 0 && $pin_name !== '' ) {
+							$label     = fw_si_product_facet_scoped_label( $pin_name, 'size', '' );
+							$size_noun = $label;
+							/* translators: %s: size list, e.g. Shoe Sizes */
+							$all_sizes = sprintf( __( 'All %s', 'searchus' ), $label );
+						}
 						?>
-						<fieldset class="fw-si-serp-facets__group">
+						<fieldset class="fw-si-serp-facets__group" data-fw-si-all="<?php echo esc_attr( $all_sizes ); ?>" data-fw-si-noun="<?php echo esc_attr( $size_noun ); ?>"<?php echo $is_more ? ' data-fw-si-more hidden' : ''; ?>>
 							<legend class="fw-si-serp-facets__group-title"><?php echo esc_html( $label !== '' ? $label : $fallback_label ); ?></legend>
+							<?php fw_si_product_facet_echo_multiselect_open( $size_summary, $label !== '' ? $label : $fallback_label ); ?>
 							<ul class="fw-si-serp-facets__options">
+								<?php fw_si_product_facet_echo_all_option( $all_sizes, count( $opts ) > 1 && count( $size_summary ) >= count( $opts ), count( $opts ) ); ?>
 								<?php foreach ( $opts as $opt ) :
 									$slug = (string) ( $opt['slug'] ?? '' );
 									$olab = (string) ( $opt['label'] ?? $slug );
@@ -2639,30 +2860,41 @@ function fw_si_render_product_facets_ui(
 									if ( $slug === '' ) {
 										continue;
 									}
-									$checked  = fw_si_product_facet_slug_is_selected( $slug, $selected_slugs );
-									$input_id = 'fw-si-fsz-' . $family . '-' . sanitize_html_class( $slug );
+									$checked  = isset( $size_on[ $slug ] );
+									$input_id = 'fw-si-fsz-' . $family . '-' . sanitize_html_class( $slug ) . ( $pin_cat > 0 ? '-c' . $pin_cat : '' );
 									?>
-									<li class="fw-si-serp-facets__option">
+									<li class="fw-si-serp-facets__option<?php echo $ocnt < 1 ? ' is-zero' : ''; ?>">
 										<label for="<?php echo esc_attr( $input_id ); ?>">
 											<input
 												type="checkbox"
 												data-fw-si-facet="size"
 												data-fw-si-size-family="<?php echo esc_attr( $family ); ?>"
+												<?php echo $pin_cat > 0 ? 'data-fw-si-pin-cat="' . esc_attr( (string) $pin_cat ) . '"' : ''; ?>
 												id="<?php echo esc_attr( $input_id ); ?>"
 												value="<?php echo esc_attr( $slug ); ?>"
 												<?php checked( $checked ); ?>
 											/>
 											<span class="fw-si-serp-facets__option-label"><?php echo esc_html( $olab ); ?></span>
-											<?php if ( $ocnt > 0 ) : ?>
 											<span class="fw-si-serp-facets__option-count"><?php echo esc_html( (string) $ocnt ); ?></span>
-											<?php endif; ?>
 										</label>
 									</li>
 								<?php endforeach; ?>
 							</ul>
+							<?php fw_si_product_facet_echo_multiselect_close(); ?>
 						</fieldset>
 					<?php
+						endif;
 					endforeach;
+					if ( $cat_wrap ) {
+						echo '</div></div>';
+					}
+					if ( $more_count > 0 ) :
+						?>
+						<button type="button" class="fw-si-serp-facets__more" data-fw-si-more-toggle aria-expanded="false"
+							data-more="<?php /* translators: %d: number of filter groups not shown */ echo esc_attr( sprintf( __( 'More filters (%d)', 'searchus' ), $more_count ) ); ?>"
+							data-less="<?php esc_attr_e( 'Fewer filters', 'searchus' ); ?>"><?php /* translators: %d: number of filter groups not shown */ echo esc_html( sprintf( __( 'More filters (%d)', 'searchus' ), $more_count ) ); ?></button>
+						<?php
+					endif;
 					endif;
 					?>
 					</div>
@@ -2674,8 +2906,8 @@ function fw_si_render_product_facets_ui(
 				</div>
 
 				<div class="fw-si-serp-facets__footer">
-					<a class="fw-si-serp-facets__clear" href="<?php echo esc_url( $clear_url ); ?>">
-						<?php esc_html_e( 'Clear all', 'searchus' ); ?>
+					<a class="fw-si-serp-facets__clear" href="<?php echo esc_url( $clear_url ); ?>" role="button" data-fw-si-facets-clear>
+						<?php esc_html_e( 'Clear filters', 'searchus' ); ?>
 					</a>
 					<button type="submit" class="fw-si-serp-facets__apply">
 						<?php esc_html_e( 'Apply filters', 'searchus' ); ?>
@@ -2685,158 +2917,4 @@ function fw_si_render_product_facets_ui(
 		</div>
 	</div>
 	<?php
-}
-
-/**
- * Normalize GET multi-value checkbox style (fw_fcat[] / fw_fa_x[]) into parseable selection.
- * Call after parse — parse already handles arrays.
- *
- * When form posts fw_fcat as array, WP puts it in $_GET['fw_fcat']. Good.
- * When price is at full pool range, strip min/max from selection so we don't count "active" noise.
- *
- * @param array<string,mixed> $sel     Selection.
- * @param array               $catalog Catalog.
- * @return array<string,mixed>
- */
-function fw_si_product_facet_normalize_selection_against_catalog( array $sel, array $catalog ): array {
-	$price = isset( $catalog['price'] ) && is_array( $catalog['price'] ) ? $catalog['price'] : null;
-	if ( $price ) {
-		$pmin = (float) $price['min'];
-		$pmax = (float) $price['max'];
-		// $0 (or below data floor) min means “no min filter”.
-		if ( isset( $sel['min'] ) && $sel['min'] !== null && (float) $sel['min'] <= 0.51 ) {
-			$sel['min'] = null;
-		} elseif ( isset( $sel['min'] ) && $sel['min'] !== null && abs( (float) $sel['min'] - $pmin ) < 0.51 ) {
-			// Legacy URLs that used pool min as the default “open” bound.
-			$sel['min'] = null;
-		}
-		// Max at or above the highest available price excludes nothing → not an active filter.
-		if ( isset( $sel['max'] ) && $sel['max'] !== null && ( (float) $sel['max'] + 0.51 ) >= $pmax ) {
-			$sel['max'] = null;
-		}
-	}
-
-	// Preserve selection taxonomies even if not currently listed (options still re-check when present).
-	// Only drop empty attr buckets.
-	if ( ! empty( $sel['attrs'] ) && is_array( $sel['attrs'] ) ) {
-		foreach ( $sel['attrs'] as $tax => $slugs ) {
-			if ( ! is_array( $slugs ) || $slugs === [] ) {
-				unset( $sel['attrs'][ $tax ] );
-				continue;
-			}
-			// Soft-trim: if the attr block exists, keep only slugs still offered (so counts stay honest).
-			// If the whole attr was temporarily absent, keep selection for round-trip.
-			$allowed_slugs = null;
-			if ( ! empty( $catalog['attributes'] ) && is_array( $catalog['attributes'] ) ) {
-				foreach ( $catalog['attributes'] as $block ) {
-					if ( sanitize_key( (string) ( $block['tax'] ?? '' ) ) !== sanitize_key( (string) $tax ) ) {
-						continue;
-					}
-					$allowed_slugs = [];
-					$opts          = isset( $block['options'] ) && is_array( $block['options'] ) ? $block['options'] : [];
-					foreach ( $opts as $opt ) {
-						if ( ! empty( $opt['slug'] ) ) {
-							$allowed_slugs[ strtolower( (string) $opt['slug'] ) ] = true;
-							$allowed_slugs[ sanitize_title( (string) $opt['slug'] ) ] = true;
-						}
-					}
-					break;
-				}
-			}
-			if ( is_array( $allowed_slugs ) && $allowed_slugs !== [] ) {
-				$kept = [];
-				foreach ( $slugs as $slug ) {
-					$slug = (string) $slug;
-					if ( isset( $allowed_slugs[ strtolower( $slug ) ] ) || isset( $allowed_slugs[ sanitize_title( $slug ) ] ) ) {
-						$kept[] = $slug;
-					} elseif ( function_exists( 'fw_si_product_facet_slug_is_selected' ) && fw_si_product_facet_slug_is_selected( $slug, array_keys( $allowed_slugs ) ) ) {
-						// Map back to a catalog slug when possible.
-						$kept[] = $slug;
-					}
-				}
-				// Never wipe a non-empty selection solely because of a soft mismatch — keep originals for UI.
-				if ( $kept !== [] ) {
-					$sel['attrs'][ $tax ] = array_values( array_unique( $kept ) );
-				}
-			}
-		}
-	}
-
-	// Categories: prefer ones still listed, but keep original when catalog has no category facet.
-	if ( ! empty( $sel['cats'] ) && is_array( $sel['cats'] ) ) {
-		$allowed = [];
-		$opts    = isset( $catalog['categories']['options'] ) && is_array( $catalog['categories']['options'] )
-			? $catalog['categories']['options']
-			: [];
-		foreach ( $opts as $opt ) {
-			if ( ! empty( $opt['id'] ) ) {
-				$allowed[ (int) $opt['id'] ] = true;
-			}
-		}
-		if ( $allowed !== [] ) {
-			$kept = array_values(
-				array_filter(
-					array_map( 'intval', $sel['cats'] ),
-					static function ( $id ) use ( $allowed ) {
-						return isset( $allowed[ $id ] );
-					}
-				)
-			);
-			// Keep selection for UI/filter if still has members; do not empty when none match?
-			// Empty on mismatch so stale cats do not silently zero results — but then UI unchecks.
-			// Prefer keeping cats that still match; if all stale, clear.
-			$sel['cats'] = $kept;
-		}
-	}
-
-	// When categories cleared by catalog normalize, drop secondary size filters.
-	if ( empty( $sel['cats'] ) ) {
-		$sel['min']           = null;
-		$sel['max']           = null;
-		$sel['attrs']         = [];
-		$sel['size_apparel']  = [];
-		$sel['size_footwear'] = [];
-		$sel['size_hat']      = [];
-		return $sel;
-	}
-
-	// Soft-trim size groups against catalog options when listed.
-	foreach ( [ 'size_apparel' => 'apparel', 'size_footwear' => 'footwear', 'size_hat' => 'hat' ] as $sel_key => $family ) {
-		if ( empty( $sel[ $sel_key ] ) || ! is_array( $sel[ $sel_key ] ) ) {
-			$sel[ $sel_key ] = [];
-			continue;
-		}
-		$allowed = null;
-		if ( ! empty( $catalog['size_groups'] ) && is_array( $catalog['size_groups'] ) ) {
-			foreach ( $catalog['size_groups'] as $block ) {
-				if ( sanitize_key( (string) ( $block['family'] ?? '' ) ) !== $family ) {
-					continue;
-				}
-				$allowed = [];
-				$opts    = isset( $block['options'] ) && is_array( $block['options'] ) ? $block['options'] : [];
-				foreach ( $opts as $opt ) {
-					if ( ! empty( $opt['slug'] ) ) {
-						$allowed[ strtolower( (string) $opt['slug'] ) ]  = true;
-						$allowed[ sanitize_title( (string) $opt['slug'] ) ] = true;
-					}
-				}
-				break;
-			}
-		}
-		if ( ! is_array( $allowed ) || $allowed === [] ) {
-			continue;
-		}
-		$kept = [];
-		foreach ( $sel[ $sel_key ] as $slug ) {
-			$slug = (string) $slug;
-			if ( isset( $allowed[ strtolower( $slug ) ] ) || isset( $allowed[ sanitize_title( $slug ) ] ) ) {
-				$kept[] = $slug;
-			}
-		}
-		if ( $kept !== [] ) {
-			$sel[ $sel_key ] = array_values( array_unique( $kept ) );
-		}
-	}
-
-	return $sel;
 }

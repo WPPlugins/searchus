@@ -19,8 +19,8 @@ if ( ! defined( 'FW_SI_DISPLAY_SCALE' ) ) {
 function fw_si_config_defaults() {
   return [
 
-    // Which post types are indexed
-    'index_post_types' => ['page', 'post'],
+    // Which post types are indexed (include products so WooCommerce stores index them without a first save).
+    'index_post_types' => ['page', 'post', 'product'],
 
     // Vertical display order (left → right OR top → bottom)
     'vertical_order' => [
@@ -357,7 +357,7 @@ function fw_si_get_all_tab_settings( string $context = 'serp' ): array {
  * @return array<string,bool>
  */
 function fw_si_all_tab_indexed_types(): array {
-  $post_types = fw_si_config( 'index_post_types', [ 'page', 'post' ] );
+  $post_types = fw_si_config( 'index_post_types', [ 'page', 'post', 'product' ] );
   $post_types = is_array( $post_types ) ? $post_types : [];
   $media_on   = (bool) get_option( 'fw_si_enable_media', true );
   $all_media  = function_exists( 'fw_si_media_types' ) ? fw_si_media_types() : [ 'image', 'pdf', 'document', 'video', 'audio', 'embed' ];

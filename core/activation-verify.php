@@ -117,7 +117,7 @@ function fw_si_domain_proof_complete( $license_key, $domain, array $activate_dat
 	}
 	fw_si_domain_proof_save_token( $token );
 
-	$base = function_exists( 'fw_si_get_api_base_url' ) ? fw_si_get_api_base_url() : 'https://api.funnelwon.com';
+	$base = function_exists( 'fw_si_get_api_base_url' ) ? fw_si_get_api_base_url() : 'https://query.searchus.io';
 	$res  = wp_remote_post(
 		rtrim( $base, '/' ) . '/v1/license/verify-domain',
 		array(

@@ -152,6 +152,9 @@ function fw_si_extract_raw_zones_from_post( $post_id, $head = null, $post = null
       return [];
     }
     if ( $dom !== null ) {
+      if ( function_exists( 'fw_si_inbound_links_enabled' ) && fw_si_inbound_links_enabled() && function_exists( 'fw_si_inbound_collect_and_strip' ) ) {
+        $GLOBALS['fw_si_inbound_content_links'][ (int) $post_id ] = fw_si_inbound_collect_and_strip( $dom );
+      }
       $h1_text = [];
       foreach ( $dom->getElementsByTagName( 'h1' ) as $n ) {
         $h1_text[] = trim( fw_si_dom_block_text( $n ) );
@@ -809,6 +812,35 @@ function fw_si_build_product_filter_meta( int $post_id, $product = null ): array
   }
   if ( $created_ts !== null && $created_ts > 0 ) {
     $out['created_ts'] = $created_ts;
+  }
+
+  // Search filter drawer: category IDs (with parents), product line, options by slug, and in-stock variations.
+  if ( function_exists( 'fw_si_product_facet_fact' ) ) {
+    $fact = fw_si_product_facet_fact( $post_id );
+    if ( is_array( $fact ) ) {
+      // Category id => [ name, parent id ], so the API can name boxes and draw the tree without WordPress.
+      $cat_tree = [];
+      foreach ( $fact['cats'] as $cat_id ) {
+        $term = get_term( (int) $cat_id, 'product_cat' );
+        if ( $term && ! is_wp_error( $term ) ) {
+          $cat_tree[ (string) $cat_id ] = [ (string) $term->name, (int) $term->parent ];
+        }
+      }
+      $attr_labels = [];
+      foreach ( array_keys( $fact['attrs'] ) as $tax ) {
+        $attr_labels[ (string) $tax ] = function_exists( 'fw_si_product_facet_attribute_label' ) ? fw_si_product_facet_attribute_label( (string) $tax ) : (string) $tax;
+      }
+      $out['facet'] = [
+        'cats'        => $fact['cats'],
+        'cat_tree'    => $cat_tree,
+        'family'      => $fact['family'],
+        'attrs'       => $fact['attrs'],
+        'attr_labels' => $attr_labels,
+        'sizes'       => $fact['sizes'],
+        'vars'        => $fact['vars'],
+        'vtax'        => $fact['vtax'],
+      ];
+    }
   }
 
   /**

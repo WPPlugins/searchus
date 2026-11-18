@@ -232,7 +232,7 @@ add_action( 'wp_ajax_fw_si_reactivate_domain', function () {
 		$activate_body = fw_si_domain_proof_activate_fields( $activate_body );
 	}
 
-	$base = function_exists( 'fw_si_get_api_base_url' ) ? fw_si_get_api_base_url() : 'https://api.funnelwon.com';
+	$base = function_exists( 'fw_si_get_api_base_url' ) ? fw_si_get_api_base_url() : 'https://query.searchus.io';
 	$url  = rtrim( $base, '/' ) . '/v1/license/activate';
 	$res  = wp_remote_post(
 		$url,

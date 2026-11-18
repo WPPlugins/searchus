@@ -31,6 +31,97 @@
     if (clearBtn) clearBtn.style.display = input.value ? 'flex' : 'none';
   }
 
+  /**
+   * Cross out, inside the search box, the words the heading shows crossed out (they matched nothing).
+   * A copy of the text is drawn over the input; a word is no longer crossed out once it is edited ("nik").
+   */
+  function initDroppedWordStrike(input) {
+    var dropped = {};
+    var any = false;
+    var nodes = document.querySelectorAll('.fw-si-serp-heading-query .fw-si-serp-dropped-word');
+    for (var i = 0; i < nodes.length; i++) {
+      var w = (nodes[i].textContent || '').trim().toLowerCase();
+      if (w) {
+        dropped[w] = true;
+        any = true;
+      }
+    }
+    // Spelling/partial replacements ("shoe" when results are for "shot") — input only, not the heading.
+    var extras = document.querySelectorAll('.fw-si-serp-input-strike-words [data-fw-si-strike-word]');
+    for (var j = 0; j < extras.length; j++) {
+      var ew = (extras[j].getAttribute('data-fw-si-strike-word') || '').trim().toLowerCase();
+      if (ew) {
+        dropped[ew] = true;
+        any = true;
+      }
+    }
+    var box = input.parentNode;
+    if (!any || !box) return;
+
+    var layer = document.createElement('div');
+    layer.className = 'fw-si-serp-search-strike';
+    layer.setAttribute('aria-hidden', 'true');
+    var inner = document.createElement('span');
+    layer.appendChild(inner);
+    box.appendChild(layer);
+
+    function esc(s) {
+      return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    function place() {
+      var cs = window.getComputedStyle(input);
+      layer.style.left = input.offsetLeft + 'px';
+      layer.style.top = input.offsetTop + 'px';
+      layer.style.width = input.clientWidth + 'px';
+      layer.style.height = input.clientHeight + 'px';
+      ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'letterSpacing', 'lineHeight', 'paddingLeft', 'paddingRight', 'paddingTop', 'paddingBottom', 'textAlign'].forEach(function (p) {
+        layer.style[p] = cs[p];
+      });
+      layer.style.color = input.getAttribute('data-fw-si-text-color') || cs.color;
+      layer.style.display = 'flex';
+      layer.style.alignItems = 'center';
+    }
+
+    function render() {
+      var parts = input.value.split(/(\s+)/);
+      var struck = false;
+      var html = parts.map(function (part) {
+        if (part && dropped[part.toLowerCase()]) {
+          struck = true;
+          return '<del>' + esc(part) + '</del>';
+        }
+        return esc(part);
+      }).join('');
+      if (!struck) {
+        input.classList.remove('has-strike');
+        layer.style.visibility = 'hidden';
+        return;
+      }
+      if (!input.classList.contains('has-strike')) {
+        // Keep the caret in the text color while the input's own text is hidden.
+        var color = window.getComputedStyle(input).color;
+        input.setAttribute('data-fw-si-text-color', color);
+        input.style.caretColor = color;
+        input.classList.add('has-strike');
+      }
+      place();
+      inner.innerHTML = html;
+      inner.style.transform = 'translateX(' + (-input.scrollLeft) + 'px)';
+      layer.style.visibility = 'visible';
+    }
+
+    input.addEventListener('input', render);
+    input.addEventListener('scroll', render);
+    input.addEventListener('keyup', render);
+    window.addEventListener('resize', function () {
+      if (input.classList.contains('has-strike')) {
+        place();
+      }
+    });
+    render();
+  }
+
   function init() {
     var form = document.querySelector('.fw-si-serp-search-form');
     if (!form) return;
@@ -45,6 +136,7 @@
 
     clearBtn.addEventListener('click', function() {
       input.value = '';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
       input.focus();
       clearBtn.style.display = 'none';
     });
@@ -58,6 +150,8 @@
     });
     input.addEventListener('keyup', toggleClear);
     toggleClear();
+    // After toggleClear: the X button's width moves where the input's text starts.
+    initDroppedWordStrike(input);
     document.addEventListener('fw-si-serp-updated', function() {
       edited = false;
       toggleClear();

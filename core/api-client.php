@@ -372,7 +372,7 @@ function fw_si_record_index_push_diagnostics( $endpoint, $raw_decoded, array $un
  * @return array{allowed:bool,retry_after_seconds:int,limit_code:string,message:string,source:string}|null Null on transport/unknown.
  */
 function fw_si_probe_full_reindex_allowed_via_api() {
-  $base    = function_exists( 'fw_si_get_api_base_url' ) ? fw_si_get_api_base_url() : '';
+  $base    = function_exists( 'fw_si_get_api_base_for_path' ) ? fw_si_get_api_base_for_path( '/v1/reindex' ) : ( function_exists( 'fw_si_get_api_base_url' ) ? fw_si_get_api_base_url() : '' );
   $site_id = function_exists( 'fw_si_get_site_id' ) ? fw_si_get_site_id() : '';
   if ( $base === '' || $site_id === '' ) {
     return null;
@@ -684,14 +684,17 @@ function fw_si_record_index_push_diagnostics_failed( array $attempts ) {
   $snap      = get_option( 'fw_si_last_api_index_doc_map', null );
   $snap_at   = ( is_array( $snap ) && isset( $snap['updated_at'] ) ) ? (int) $snap['updated_at'] : 0;
   $last_rx   = (int) get_option( 'fw_si_last_full_reindex_at', 0 );
-  $base      = function_exists( 'fw_si_get_api_base_url' ) ? fw_si_get_api_base_url() : '';
+  $base      = function_exists( 'fw_si_get_api_base_for_path' ) ? fw_si_get_api_base_for_path( '/v1/reindex' ) : ( function_exists( 'fw_si_get_api_base_url' ) ? fw_si_get_api_base_url() : '' );
   $host      = $base !== '' ? (string) wp_parse_url( $base, PHP_URL_HOST ) : '';
+  $query_base = function_exists( 'fw_si_get_api_base_url' ) ? fw_si_get_api_base_url() : '';
   $row       = array(
     'recorded_at'                      => time(),
     'recorded_at_readable'             => gmdate( 'c', time() ),
     'push_succeeded'                   => false,
     'attempts'                       => $attempts,
     'api_base_url_host'              => $host,
+    'query_base_url_host'            => $query_base !== '' ? (string) wp_parse_url( $query_base, PHP_URL_HOST ) : '',
+    'worker_base_url_host'           => $host,
     'site_id_configured'             => function_exists( 'fw_si_get_site_id' ) && fw_si_get_site_id() !== '',
     'snapshot_doc_map_updated_at'    => $snap_at,
     'snapshot_doc_map_updated_readable'=> $snap_at > 0 ? gmdate( 'c', $snap_at ) : null,
@@ -924,7 +927,7 @@ function fw_si_fetch_index_snapshot_from_api( $force = false ) {
       return false;
     }
   }
-  $base    = function_exists( 'fw_si_get_api_base_url' ) ? fw_si_get_api_base_url() : '';
+  $base    = function_exists( 'fw_si_get_api_base_for_path' ) ? fw_si_get_api_base_for_path( '/v1/index/snapshot' ) : ( function_exists( 'fw_si_get_api_base_url' ) ? fw_si_get_api_base_url() : '' );
   $site_id = function_exists( 'fw_si_get_site_id' ) ? fw_si_get_site_id() : '';
   if ( $base === '' || $site_id === '' ) {
     return false;
@@ -1018,9 +1021,9 @@ function fw_si_merge_delta_into_last_api_index_doc_map( array $items, array $rem
  * @return array|null { job_id, status, job_type, result?, error?, ... } or null on failure.
  */
 function fw_si_poll_job_status( $job_id ) {
-  $base    = fw_si_get_api_base_url();
+  $base    = function_exists( 'fw_si_get_api_base_for_path' ) ? fw_si_get_api_base_for_path( '/v1/jobs' ) : fw_si_get_api_base_url();
   $site_id = fw_si_get_site_id();
-  if ( $site_id === '' || $job_id === '' ) {
+  if ( $site_id === '' || $job_id === '' || $base === '' ) {
     return null;
   }
   $url = rtrim( $base, '/' ) . '/v1/jobs/' . rawurlencode( $job_id );
@@ -1059,10 +1062,14 @@ function fw_si_poll_job_status( $job_id ) {
  * @return array|null Decoded index blob on success; null on failure or if API does not support endpoint.
  */
 function fw_si_post_reindex_to_api( array $items, $synonym_map, array $config ) {
-  $base = fw_si_get_api_base_url();
+  $base = function_exists( 'fw_si_get_api_base_for_path' ) ? fw_si_get_api_base_for_path( '/v1/reindex' ) : fw_si_get_api_base_url();
   $site_id = fw_si_get_site_id();
   if ( $site_id === '' ) {
     fw_si_push_attempt_fail( 'v1/reindex', 'empty_site_id', 'Set Site ID in plugin Tools / licensing.' );
+    return null;
+  }
+  if ( $base === '' ) {
+    fw_si_push_attempt_fail( 'v1/reindex', 'empty_base_url', 'Worker/Query API base URL is missing or blocked.' );
     return null;
   }
   $url = rtrim( $base, '/' ) . '/v1/reindex';
@@ -1479,18 +1486,21 @@ function fw_si_index_to_api_items( array $index ) {
         ? $entry['raw_zones']
         : null;
       if ( $raw_zones !== null ) {
+        // Omit primary_token so the API derives it at index time (R1-b). Do not hardcode null.
         $items[] = [
-          'id'            => (string) ( isset( $entry['id'] ) ? $entry['id'] : $id ),
-          'type'          => (string) ( $entry['type'] ?? $bucket_key ),
-          'vertical'      => $vertical,
-          'title'         => (string) ( $entry['title'] ?? '' ),
-          'raw_zones'     => $raw_zones,
-          'meta'          => is_array( $entry['meta'] ?? null ) ? $entry['meta'] : [],
-          'excerpt'       => (string) ( $entry['excerpt'] ?? '' ),
-          'primary_token' => null,
-          'media_type'    => isset( $entry['media_type'] ) ? (string) $entry['media_type'] : null,
-          'parent'        => isset( $entry['parent'] ) ? (int) $entry['parent'] : null,
+          'id'         => (string) ( isset( $entry['id'] ) ? $entry['id'] : $id ),
+          'type'       => (string) ( $entry['type'] ?? $bucket_key ),
+          'vertical'   => $vertical,
+          'title'      => (string) ( $entry['title'] ?? '' ),
+          'raw_zones'  => $raw_zones,
+          'meta'       => is_array( $entry['meta'] ?? null ) ? $entry['meta'] : [],
+          'excerpt'    => (string) ( $entry['excerpt'] ?? '' ),
+          'media_type' => isset( $entry['media_type'] ) ? (string) $entry['media_type'] : null,
+          'parent'     => isset( $entry['parent'] ) ? (int) $entry['parent'] : null,
         ];
+        if ( ! empty( $entry['links'] ) && is_array( $entry['links'] ) ) {
+          $items[ count( $items ) - 1 ]['links'] = $entry['links'];
+        }
         continue;
       }
       $keywords = isset( $entry['keywords']['absolute'] ) && is_array( $entry['keywords']['absolute'] )
@@ -1593,7 +1603,7 @@ function fw_si_enrich_api_items_hero( array $items ) {
  */
 function fw_si_push_index_delta( array $items, array $remove_ids = [], $defer_commit = false, array $fingerprints = [] ) {
   $GLOBALS['fw_si_last_delta_ack'] = [];
-  $base = fw_si_get_api_base_url();
+  $base = function_exists( 'fw_si_get_api_base_for_path' ) ? fw_si_get_api_base_for_path( '/v1/index' ) : fw_si_get_api_base_url();
   $site_id = fw_si_get_site_id();
   if ( $site_id === '' ) {
     if ( function_exists( 'fw_si_record_delta_index_diagnostics' ) ) {
@@ -1782,10 +1792,14 @@ function fw_si_push_index_delta( array $items, array $remove_ids = [], $defer_co
  * @return array|null Decoded index blob (token_map, content, media, product, etc.) or null.
  */
 function fw_si_post_index_to_api( array $items, $synonym_map = null ) {
-  $base = fw_si_get_api_base_url();
+  $base = function_exists( 'fw_si_get_api_base_for_path' ) ? fw_si_get_api_base_for_path( '/v1/index' ) : fw_si_get_api_base_url();
   $site_id = fw_si_get_site_id();
   if ( $site_id === '' ) {
     fw_si_push_attempt_fail( 'v1/index', 'empty_site_id', 'Set Site ID in plugin Tools / licensing.' );
+    return null;
+  }
+  if ( $base === '' ) {
+    fw_si_push_attempt_fail( 'v1/index', 'empty_base_url', 'Worker/Query API base URL is missing or blocked.' );
     return null;
   }
   $url = $base . '/v1/index';
@@ -2039,6 +2053,11 @@ function fw_si_query_api( string $query, array $options = [] ) {
     unset( $filter_value );
   }
   $filters_cache = empty( $filters ) ? '' : wp_json_encode( $filters );
+  // Shopping view filter drawer: recognized words, starting set, counts. Part of the cache key.
+  $facets = isset( $options['facets'] ) && is_array( $options['facets'] ) ? $options['facets'] : null;
+  if ( $facets !== null ) {
+    $filters_cache .= "\0facets:" . wp_json_encode( $facets );
+  }
   $query_norm = preg_replace( '/\s+/', '', trim( $query ) );
   $is_wildcard = ( $query_norm === '*' );
   $cache_ttl = $is_debug ? 0 : apply_filters( 'fw_si_query_api_cache_ttl', function_exists( 'fw_si_query_cache_ttl_seconds_until_3am' ) ? fw_si_query_cache_ttl_seconds_until_3am() : ( 30 * DAY_IN_SECONDS ) );
@@ -2121,6 +2140,9 @@ function fw_si_query_api( string $query, array $options = [] ) {
   }
   if ( ! empty( $filters ) ) {
     $body['filters'] = $filters;
+  }
+  if ( $facets !== null && $live_preview === 0 ) {
+    $body['facets'] = $facets;
   }
   if ( $live_session !== '' ) {
     $body['live_session'] = $live_session;

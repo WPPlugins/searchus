@@ -1652,6 +1652,97 @@ function fw_si_live_sort_products_by_attr_tier( array $items, string $query ): a
 }
 
 /**
+ * Results-page All tab: same attr-tier promote as Predictive All (e.g. "red shoe size 8").
+ * Looks at the first engine hits plus top Shopping products, floats full color/size matches
+ * to the front of payload['all'], then keeps the rest in engine order. Skipped when the query
+ * names no option slugs. Live preview does its own slice sort and must not call this.
+ *
+ * @param array<string,mixed> $payload Search payload.
+ * @param string              $query   Keyword query used for variation matching.
+ * @return array<string,mixed>
+ */
+function fw_si_serp_promote_attr_matched_in_all( array $payload, string $query ): array {
+	$query = trim( $query );
+	if ( $query === '' || ! function_exists( 'fw_si_live_product_attr_tier' ) ) {
+		return $payload;
+	}
+	$wanted = function_exists( 'fw_si_wc_query_variant_option_slugs' )
+		? fw_si_wc_query_variant_option_slugs( $query )
+		: [];
+	if ( ! is_array( $wanted ) || $wanted === [] ) {
+		return $payload;
+	}
+	$all = isset( $payload['all'] ) && is_array( $payload['all'] ) ? array_values( $payload['all'] ) : [];
+	if ( count( $all ) < 2 ) {
+		return $payload;
+	}
+	$product_list = isset( $payload['products'] ) && is_array( $payload['products'] ) ? $payload['products'] : [];
+	$seen         = [];
+	$candidates   = [];
+	foreach ( array_slice( $all, 0, 24 ) as $pid ) {
+		$k = (string) $pid;
+		if ( isset( $seen[ $k ] ) ) {
+			continue;
+		}
+		$seen[ $k ]   = true;
+		$candidates[] = $pid;
+	}
+	foreach ( array_slice( $product_list, 0, 24 ) as $pid ) {
+		$k = (string) $pid;
+		if ( isset( $seen[ $k ] ) ) {
+			continue;
+		}
+		$seen[ $k ]   = true;
+		$candidates[] = $pid;
+	}
+	if ( count( $candidates ) < 2 ) {
+		return $payload;
+	}
+	$decorated = [];
+	foreach ( $candidates as $i => $pid ) {
+		$row = fw_si_live_preview_row( $pid, $payload, $query );
+		$decorated[] = [
+			'tier' => $row ? fw_si_live_product_attr_tier( $row, $query ) : 2,
+			'i'    => $i,
+			'pid'  => $pid,
+		];
+	}
+	usort(
+		$decorated,
+		static function ( $a, $b ) {
+			if ( $a['tier'] === $b['tier'] ) {
+				return $a['i'] <=> $b['i'];
+			}
+			return $a['tier'] <=> $b['tier'];
+		}
+	);
+	// Only rewrite All when a stronger match moves ahead of engine order.
+	$promoted = [];
+	$moved    = false;
+	foreach ( $decorated as $j => $d ) {
+		$promoted[] = $d['pid'];
+		if ( (string) $d['pid'] !== (string) $candidates[ $j ] ) {
+			$moved = true;
+		}
+	}
+	if ( ! $moved ) {
+		return $payload;
+	}
+	$front_keys = [];
+	foreach ( $promoted as $pid ) {
+		$front_keys[ (string) $pid ] = true;
+	}
+	$rest = [];
+	foreach ( $all as $pid ) {
+		if ( ! isset( $front_keys[ (string) $pid ] ) ) {
+			$rest[] = $pid;
+		}
+	}
+	$payload['all'] = array_merge( $promoted, $rest );
+	return $payload;
+}
+
+/**
  * Overlay rows from a search payload: products and pages/posts, top $limit each.
  *
  * @param string $q       Query typed.
@@ -1694,11 +1785,20 @@ function fw_si_live_build_preview( string $q, array $payload, int $limit, string
 				];
 			}
 		}
+		// Include spell_dropped for spelling/partial too (~~pink~~ on "pink shot"), not only dropped/suggest.
+		$spell_dropped_words = [];
+		if ( ! empty( $payload['spell_dropped'] ) && is_array( $payload['spell_dropped'] ) ) {
+			foreach ( $payload['spell_dropped'] as $dropped_word ) {
+				if ( is_string( $dropped_word ) && $dropped_word !== '' ) {
+					$spell_dropped_words[] = $dropped_word;
+				}
+			}
+		}
 		$out['spell'] = [
 			'kind'         => $spell_kind,
 			'suggestion'   => $fixed ? $spell_fix : '',
 			'original'     => $spell_original,
-			'dropped'      => $left_out ? array_values( array_filter( $payload['spell_dropped'], 'is_string' ) ) : [],
+			'dropped'      => $spell_dropped_words,
 			'alternatives' => $alternatives,
 		];
 		if ( $fixed ) {
@@ -1727,9 +1827,28 @@ function fw_si_live_build_preview( string $q, array $payload, int $limit, string
 			continue;
 		}
 		$items = [];
-		// Shopping: look deeper than the visible limit so a full attr match outside top N can still float up.
-		$slice_n = ( $tab_id === 'products' ) ? min( count( $list ), 24 ) : $limit;
-		foreach ( array_slice( $list, 0, $slice_n ) as $pid ) {
+		// Shopping + All: look deeper so a full attr match (e.g. "red shoe size 8") outside the
+		// first few engine hits can float up. All also pulls Shopping candidates — those matches
+		// often rank mid-list on All while they are already near the top of products.
+		$look_deeper = ( $tab_id === 'products' || $tab_id === 'all' );
+		$slice_n     = $look_deeper ? min( count( $list ), 24 ) : $limit;
+		$pids        = array_slice( $list, 0, $slice_n );
+		if ( $tab_id === 'all' ) {
+			$product_list = isset( $payload['products'] ) && is_array( $payload['products'] ) ? $payload['products'] : [];
+			$seen         = [];
+			foreach ( $pids as $pid ) {
+				$seen[ (string) $pid ] = true;
+			}
+			foreach ( array_slice( $product_list, 0, 24 ) as $pid ) {
+				$k = (string) $pid;
+				if ( isset( $seen[ $k ] ) ) {
+					continue;
+				}
+				$seen[ $k ] = true;
+				$pids[]     = $pid;
+			}
+		}
+		foreach ( $pids as $pid ) {
 			$key = (string) $pid;
 			if ( ! array_key_exists( $key, $rows_cache ) ) {
 				$rows_cache[ $key ] = fw_si_live_preview_row( $pid, $payload, $match_q );
@@ -1741,8 +1860,8 @@ function fw_si_live_build_preview( string $q, array $payload, int $limit, string
 		if ( $items === [] ) {
 			continue;
 		}
-		// Live only: hard-tier attr match on Shopping. All tab left in engine score order for now.
-		if ( $tab_id === 'products' ) {
+		// Live: hard-tier attr match on Shopping and All (size/color Buy Now ready first).
+		if ( $look_deeper ) {
 			$items = array_slice( fw_si_live_sort_products_by_attr_tier( $items, $match_q ), 0, $limit );
 		}
 		$out['tabs'][] = [

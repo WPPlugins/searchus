@@ -29,6 +29,33 @@ define( 'FW_SI_CRAWL_LAST_STARTED',   'fw_si_crawl_last_started' );
 define( 'FW_SI_CRAWL_LAST_FINISHED',  'fw_si_crawl_last_finished' );
 
 
+/**
+ * Trim the shared activity log to FW_SI_CRAWL_RECENT_MAX entries, but keep the last 10 full reindexes
+ * even when many single-page updates came after them (Reindex Logs reads only those).
+ *
+ * @param array $recent Log entries, newest first.
+ * @return array
+ */
+function fw_si_trim_recent_log( array $recent ): array {
+	$kept      = array_slice( $recent, 0, FW_SI_CRAWL_RECENT_MAX );
+	$reindexes = 0;
+	foreach ( $kept as $item ) {
+		if ( is_array( $item ) && ( $item['action'] ?? '' ) === 'full_reindex' ) {
+			$reindexes++;
+		}
+	}
+	foreach ( array_slice( $recent, FW_SI_CRAWL_RECENT_MAX ) as $item ) {
+		if ( $reindexes >= 10 ) {
+			break;
+		}
+		if ( is_array( $item ) && ( $item['action'] ?? '' ) === 'full_reindex' ) {
+			$kept[] = $item;
+			$reindexes++;
+		}
+	}
+	return $kept;
+}
+
 /* =========================================================
    INDEX ENGINE METADATA
 ========================================================= */
@@ -159,7 +186,10 @@ function fw_si_process_next_crawl_item( $is_manual = false ) {
       $stored_fingerprint = (string) $stored_meta[ $post_id ]['content_fingerprint'];
     }
   }
+  // Price, stock, and variation changes are sent even when the text is unchanged.
+  $forced = function_exists( 'fw_si_consume_crawl_force' ) && fw_si_consume_crawl_force( $post_id );
   if (
+    ! $forced &&
     $content_fingerprint !== '' &&
     $stored_fingerprint !== '' &&
     hash_equals( $stored_fingerprint, $content_fingerprint )
@@ -174,7 +204,7 @@ function fw_si_process_next_crawl_item( $is_manual = false ) {
 
   // This version is already sent and waiting for confirmation. Only a fresh save sends it again (written now).
   $commit_now_map = function_exists( 'fw_si_get_crawl_commit_now_map' ) ? fw_si_get_crawl_commit_now_map() : [];
-  if ( empty( $commit_now_map[ $post_id ] ) && fw_si_crawl_is_awaiting_same( $post_id, $content_fingerprint, 'index' ) ) {
+  if ( ! $forced && empty( $commit_now_map[ $post_id ] ) && fw_si_crawl_is_awaiting_same( $post_id, $content_fingerprint, 'index' ) ) {
     fw_si_crawl_finish_if_queue_empty();
     return;
   }
@@ -243,7 +273,7 @@ function fw_si_process_next_crawl_item( $is_manual = false ) {
     'action'  => $action,
     'reason'  => null,
   ] );
-  update_option( FW_SI_CRAWL_RECENT, array_slice( $recent, 0, FW_SI_CRAWL_RECENT_MAX ), false );
+  update_option( FW_SI_CRAWL_RECENT, fw_si_trim_recent_log( $recent ), false );
   update_option( FW_SI_CRAWL_LAST_RUN, time(), false );
   update_option( FW_SI_CRAWL_LAST_POST, $post_id, false );
   update_option( 'fw_si_crawl_last_ui_refresh', time(), false );
@@ -307,7 +337,7 @@ function fw_si_commit_crawl_index_meta( $post_id, $sent_fingerprint = '', $recen
     'action'  => $is_first ? 'indexed_first' : 'reindexed',
     'reason'  => null,
   ] );
-  update_option( FW_SI_CRAWL_RECENT, array_slice( $recent, 0, FW_SI_CRAWL_RECENT_MAX ), false );
+  update_option( FW_SI_CRAWL_RECENT, fw_si_trim_recent_log( $recent ), false );
   update_option( FW_SI_CRAWL_LAST_RUN, time(), false );
   update_option( FW_SI_CRAWL_LAST_POST, $post_id, false );
   update_option( 'fw_si_crawl_last_ui_refresh', time(), false );
@@ -347,7 +377,7 @@ function fw_si_commit_crawl_removal_meta( $post_id, $post = null, $recent = null
     'reason'  => $reason,
     'label'   => $post ? get_the_title( $post_id ) : null,
   ] );
-  update_option( FW_SI_CRAWL_RECENT, array_slice( $recent, 0, FW_SI_CRAWL_RECENT_MAX ), false );
+  update_option( FW_SI_CRAWL_RECENT, fw_si_trim_recent_log( $recent ), false );
   update_option( FW_SI_CRAWL_LAST_RUN, time(), false );
   update_option( FW_SI_CRAWL_LAST_POST, $post_id, false );
   update_option( 'fw_si_crawl_last_ui_refresh', time(), false );

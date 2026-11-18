@@ -4,7 +4,7 @@
  *
  * Plugin Name: SearchUs – Site Search for WordPress and WooCommerce
  * Description: Intelligent indexing, intent scoring, and SERP control for WordPress.
- * Version: 3.1.6
+ * Version: 3.1.7
  * Author: FunnelWon
  * Author URI: https://searchus.io
  * License: GPL v2 or later
@@ -76,6 +76,7 @@ function fw_si_prime_search_options(): void {
 			'fw_si_site_id',
 			'fw_si_api_site_binding',
 			'fw_si_api_base_url',
+			'fw_si_worker_base_url',
 			'fw_si_license_plan',
 			'fw_si_api_backoff',
 			'fw_si_query_cache_refresh',
@@ -198,7 +199,7 @@ add_action( 'init', function () {
    CONSTANTS
 ========================================================= */
 
-define( 'FW_SI_VERSION', '3.1.6' );
+define( 'FW_SI_VERSION', '3.1.7' );
 define( 'FW_SI_PATCH', 13 );
 define( 'FW_SI_PLUGIN_DIR', __DIR__ );
 /** Send cap + this many extra candidates to API; server keeps first cap with tokens (matches FunnelWon API FW_SI_INDEX_OVERSEND default 1000). */
@@ -236,8 +237,10 @@ define( 'FW_SI_OPTION_EXCLUDE_URLS',           'fw_si_exclude_urls_raw' );
 define( 'FW_SI_OPTION_EXCLUDE_CLASSES',        'fw_si_exclude_classes' );
 define( 'FW_SI_OPTION_EXCLUDE_IDS',            'fw_si_exclude_ids' );
 define( 'FW_SI_OPTION_STOP_WORDS',             'fw_si_stop_words_raw' );
+define( 'FW_SI_OPTION_SHORT_WORDS_KEEP',       'fw_si_short_words_keep_raw' );
+define( 'FW_SI_OPTION_SHORT_WORDS_IGNORE',     'fw_si_short_words_ignore_raw' );
 define( 'FW_SI_DEFAULT_EXCLUDE_URLS',          '/' );
-define( 'FW_SI_DEFAULT_EXCLUDE_CLASSES',       "footer\nheader\nnav\nsite-header\nsite-footer\nnavigation" );
+define( 'FW_SI_DEFAULT_EXCLUDE_CLASSES',       "footer\nheader\nnav\nsite-header\nsite-footer\nnavigation\nrelated\nupsells\nup-sells" );
 define( 'FW_SI_DEFAULT_EXCLUDE_IDS',           "footer\nheader\nnav\nsite-header\nsite-footer\nnavigation" );
 define( 'FW_SI_DEFAULT_STOP_WORDS',            "the\nand\nwith\nfor\nthat\nthis\nfrom\ninto\nyour\nare\nwas\nwere\nhas\nhave\nhad\nnot\nbut\nyou\nthey\ntheir\nits\nour\nall\ncan\nwill\nimg\nthese\nthose\nthem\nthen\nthan\nthere\nhere\nwhat\nwhich\nwho\nwhom\nwhen\nwhere\nwhy\nhow\nbeen\nbeing\nwould\ncould\nshould\nalso\njust\nvery\na\nan\nof\nto\nin\non\nat\nis\nit\nbe\nby\nor\nas\nif\nso\ndo\nam\nmy\nme\nwe\nhe\ni" );
 define( 'FW_SI_OPTION_FIRST_ACTIVATED_AT',     'fw_si_first_activated_at' );
@@ -411,6 +414,10 @@ add_filter( 'pre_update_option', function ( $value, $option ) {
   $fw_si_lock_bypass[] = 'fw_si_search_fallback';
   $fw_si_lock_bypass[] = 'fw_si_attribution_check';
   $fw_si_lock_bypass[] = 'fw_si_api_backoff';
+  // Plan, URL cap, and env type from activation / usage sync. Service state — not merchant settings (ST-001).
+  $fw_si_lock_bypass[] = 'fw_si_license_plan';
+  $fw_si_lock_bypass[] = 'fw_si_tier_url_cap';
+  $fw_si_lock_bypass[] = 'fw_si_site_env_type';
   if ( in_array( $option, $fw_si_lock_bypass, true ) ) {
     return $value;
   }
@@ -622,6 +629,40 @@ add_action( 'admin_enqueue_scripts', function ( $hook ) {
     $localize['allTab'] = [
       /* translators: 1: result type (e.g. Pages), 2: new position, 3: number of rows. Read out after reordering the All tab. */
       'moved' => __( '%1$s: position %2$d of %3$d', 'searchus' ),
+    ];
+    // Intent → Words: conflict alerts (Keep / Ignore / Stop).
+    $fw_si_sw_auto = [];
+    if ( function_exists( 'fw_si_short_words_groups' ) ) {
+      $fw_si_sw_g = fw_si_short_words_groups();
+      $fw_si_sw_auto = array_values(
+        array_unique(
+          array_merge(
+            $fw_si_sw_g['catalog'] ?? [],
+            $fw_si_sw_g['built_in'] ?? [],
+            $fw_si_sw_g['effective'] ?? []
+          )
+        )
+      );
+      foreach ( $fw_si_sw_g['packs'] ?? [] as $fw_si_sw_pw ) {
+        if ( is_array( $fw_si_sw_pw ) ) {
+          $fw_si_sw_auto = array_values( array_unique( array_merge( $fw_si_sw_auto, $fw_si_sw_pw ) ) );
+        }
+      }
+    }
+    $localize['shortWords'] = [
+      'never' => function_exists( 'fw_si_short_words_never' ) ? fw_si_short_words_never() : [],
+      'auto'  => $fw_si_sw_auto,
+      /* translators: %s: comma-separated two-letter words */
+      'i18nKeepIgnore' => __( 'Also in Ignore: %s. Ignore wins — these words will not be kept.', 'searchus' ),
+      /* translators: %s: comma-separated two-letter words */
+      'i18nKeepStop'   => __( 'Also in Stop Words: %s. Keep still wins for these two-letter words (they stay searchable). Remove from Stop Words if you only want them dropped as filler elsewhere.', 'searchus' ),
+      /* translators: %s: comma-separated two-letter words */
+      'i18nKeepNever'  => __( 'Normally blocked as filler: %s. Keeping them matches both the acronym and everyday use (e.g. “it” matches IT and “it”). Prefer capital-letter indexing for acronyms when you can.', 'searchus' ),
+      /* translators: %s: comma-separated two-letter words */
+      'i18nIgnoreKeep' => __( 'Also in Keep: %s. Ignore wins — remove from Keep, or clear Ignore, so the lists stay clear.', 'searchus' ),
+      /* translators: %s: comma-separated two-letter words */
+      'i18nIgnoreOnly' => __( 'Not on the auto list or Keep: %s. Harmless, but they do nothing until those words appear.', 'searchus' ),
+      'i18nCaseNote'   => __( '“IT” and “it” are the same word (always lowercase). You cannot keep one spelling and block the other.', 'searchus' ),
     ];
     wp_localize_script( 'fw-si-admin-js', 'fwSiData', $localize );
 
@@ -903,6 +944,7 @@ require_once FW_SI_PLUGIN_DIR . '/crawler/frontend-head.php';
 
 require_once FW_SI_PLUGIN_DIR . '/indexing/tokenizer.php';
 require_once FW_SI_PLUGIN_DIR . '/indexing/dom-stripper.php';
+require_once FW_SI_PLUGIN_DIR . '/indexing/inbound-links.php';
 require_once FW_SI_PLUGIN_DIR . '/indexing/keyword-extractor.php';
 require_once FW_SI_PLUGIN_DIR . '/indexing/serp-description.php';
 require_once FW_SI_PLUGIN_DIR . '/indexing/media-extractor.php';
@@ -933,6 +975,7 @@ require_once FW_SI_PLUGIN_DIR . '/serp/titles.php';
    INTENT (scoring runs on the search service)
 ========================================================= */
 require_once FW_SI_PLUGIN_DIR . '/intent/synonyms.php';
+require_once FW_SI_PLUGIN_DIR . '/intent/short-words.php';
 
 /* =========================================================
    CRAWLER / FRONTEND PARSING

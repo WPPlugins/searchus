@@ -172,7 +172,6 @@ function fw_si_build_post_content_fingerprint( $post_id, $post = null ): string 
     'menu_order'   => (int) $post->menu_order,
     'thumb_id'     => (int) get_post_thumbnail_id( $post_id ),
   ];
-
   $json = wp_json_encode( $payload );
   return is_string( $json ) ? sha1( $json ) : '';
 }
@@ -553,7 +552,7 @@ function fw_si_seed_crawl_queue_from_sitemap( bool $force = false ): int {
     return 0;
   }
 
-  $allowed_post_types = fw_si_config( 'index_post_types', [ 'post', 'page' ] );
+  $allowed_post_types = fw_si_config( 'index_post_types', [ 'post', 'page', 'product' ] );
   if ( ! is_array( $allowed_post_types ) || empty( $allowed_post_types ) ) {
     $allowed_post_types = [ 'post', 'page' ];
   }
@@ -735,7 +734,7 @@ function fw_si_queue_post_for_crawl( $post_id, $skip_content_gate = false, $prep
   }
 
   // Already sent and waiting for confirmation: a background re-queue would only send it again.
-  if ( ! $commit_now && ! $is_removal && function_exists( 'fw_si_crawl_is_awaiting_same' )
+  if ( ! $commit_now && ! $is_removal && ! fw_si_crawl_is_forced( $post_id ) && function_exists( 'fw_si_crawl_is_awaiting_same' )
     && fw_si_crawl_is_awaiting_same( $post_id, fw_si_build_post_content_fingerprint( $post_id, $post ), 'index' ) ) {
     return;
   }
@@ -862,6 +861,65 @@ add_action( 'transition_post_status', 'fw_si_handle_status_transition', 10, 3 );
 add_action( 'save_post', 'fw_si_handle_save_post_queue', 20, 2 );
 
 /**
+ * Queue a product when it or one of its variations goes in or out of stock (orders, imports, quick edit).
+ * A variation queues its parent, so search filters and Buy Now dropdowns drop sold-out sizes and colors.
+ *
+ * @param int    $product_id Product or variation ID.
+ * @param string $status     New stock status.
+ * @param mixed  $product    WC_Product.
+ */
+function fw_si_queue_product_on_stock_status( $product_id, $status = '', $product = null ) {
+  $product_id = (int) $product_id;
+  if ( is_object( $product ) && method_exists( $product, 'get_parent_id' ) && (int) $product->get_parent_id() > 0 ) {
+    $product_id = (int) $product->get_parent_id();
+  } elseif ( get_post_type( $product_id ) === 'product_variation' ) {
+    $product_id = (int) wp_get_post_parent_id( $product_id );
+  }
+  if ( $product_id <= 0 || ! in_array( 'product', (array) fw_si_config( 'index_post_types', [ 'post', 'page', 'product' ] ), true ) ) {
+    return;
+  }
+  // Price and stock are not part of the content fingerprint: mark this product to be sent even though its text is unchanged.
+  fw_si_mark_crawl_force( $product_id );
+  fw_si_queue_post_for_crawl( $product_id, true, false, false );
+}
+add_action( 'woocommerce_product_set_stock_status', 'fw_si_queue_product_on_stock_status', 20, 3 );
+add_action( 'woocommerce_variation_set_stock_status', 'fw_si_queue_product_on_stock_status', 20, 3 );
+// Variation edits in the product screen (price, attributes) save the variation, not the parent.
+add_action( 'woocommerce_save_product_variation', 'fw_si_queue_product_on_stock_status', 20, 1 );
+
+/**
+ * Products to send once even when their content fingerprint matches (price, stock, or variation changed).
+ *
+ * @param int $post_id Product ID.
+ */
+function fw_si_mark_crawl_force( $post_id ) {
+  $map = get_option( 'fw_si_crawl_force', [] );
+  $map = is_array( $map ) ? $map : [];
+  $map[ (int) $post_id ] = time();
+  update_option( 'fw_si_crawl_force', $map, false );
+}
+
+function fw_si_crawl_is_forced( $post_id ): bool {
+  $map = get_option( 'fw_si_crawl_force', [] );
+  return is_array( $map ) && isset( $map[ (int) $post_id ] );
+}
+
+/**
+ * Clear the force mark; returns whether it was set.
+ *
+ * @param int $post_id Product ID.
+ */
+function fw_si_consume_crawl_force( $post_id ): bool {
+  $map = get_option( 'fw_si_crawl_force', [] );
+  if ( ! is_array( $map ) || ! isset( $map[ (int) $post_id ] ) ) {
+    return false;
+  }
+  unset( $map[ (int) $post_id ] );
+  update_option( 'fw_si_crawl_force', $map, false );
+  return true;
+}
+
+/**
  * Block editor saves via REST API; rest_after_insert_* fires after update.
  * Queue published post/page so we catch Gutenberg "Update" regardless of transition_post_status.
  */
@@ -884,7 +942,7 @@ function fw_si_handle_after_insert_post( $post_id, $post, $update, $post_before 
     return;
   }
 
-  $allowed = fw_si_config( 'index_post_types', [ 'post', 'page' ] );
+  $allowed = fw_si_config( 'index_post_types', [ 'post', 'page', 'product' ] );
   if ( ! in_array( $post->post_type, $allowed, true ) ) {
     return;
   }
@@ -928,7 +986,7 @@ function fw_si_handle_rest_after_insert( $post, $request, $creating ) {
     return;
   }
 
-  $allowed = fw_si_config( 'index_post_types', [ 'post', 'page' ] );
+  $allowed = fw_si_config( 'index_post_types', [ 'post', 'page', 'product' ] );
   if ( ! in_array( $post->post_type, $allowed, true ) ) {
     if ( function_exists( 'fw_si_debug_plugin_log_enabled' ) && fw_si_debug_plugin_log_enabled() ) {
       fw_si_plugin_diagnostic_log( '[FW_SI] rest_after_insert: type ' . $post->post_type . ' not in allowed ' . implode( ',', $allowed ) );
@@ -961,7 +1019,7 @@ function fw_si_handle_save_post_queue( $post_id, $post ) {
     return;
   }
 
-  $allowed = fw_si_config( 'index_post_types', [ 'post', 'page' ] );
+  $allowed = fw_si_config( 'index_post_types', [ 'post', 'page', 'product' ] );
   if ( ! in_array( $post->post_type, $allowed, true ) ) {
     if ( function_exists( 'fw_si_debug_plugin_log_enabled' ) && fw_si_debug_plugin_log_enabled() ) {
       fw_si_plugin_diagnostic_log( '[FW_SI] save_post: type ' . $post->post_type . ' not in allowed' );
@@ -971,6 +1029,10 @@ function fw_si_handle_save_post_queue( $post_id, $post ) {
 
   if ( function_exists( 'fw_si_debug_plugin_log_enabled' ) && fw_si_debug_plugin_log_enabled() ) {
     fw_si_plugin_diagnostic_log( '[FW_SI] save_post: queueing post ' . $post_id );
+  }
+  // A product save may change only price, stock, or options, none of which are in the content fingerprint.
+  if ( $post->post_type === 'product' ) {
+    fw_si_mark_crawl_force( $post_id );
   }
   fw_si_queue_post_for_crawl( $post_id, false, false, true );
 }
@@ -983,7 +1045,7 @@ function fw_si_handle_status_transition( $new, $old, $post ) {
   }
 
   // Only index configured post types
-  $allowed = fw_si_config( 'index_post_types', ['post','page'] );
+  $allowed = fw_si_config( 'index_post_types', [ 'post', 'page', 'product' ] );
   if ( ! in_array( $post->post_type, $allowed, true ) ) {
     return;
   }
@@ -1029,7 +1091,7 @@ function fw_si_handle_before_delete_post( $post_id, $post = null ) {
   if ( wp_is_post_revision( $post->ID ) || wp_is_post_autosave( $post->ID ) ) {
     return;
   }
-  $allowed = fw_si_config( 'index_post_types', [ 'post', 'page' ] );
+  $allowed = fw_si_config( 'index_post_types', [ 'post', 'page', 'product' ] );
   if ( ! in_array( $post->post_type, $allowed, true ) ) {
     return;
   }

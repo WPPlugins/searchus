@@ -352,7 +352,7 @@ function fw_si_index_single_post( $post_id, array &$index, $post = null, $synony
         }
       }
     }
-    $index[ $vertical ][ (int) $post_id ] = [
+    $entry = [
       'id'         => (int) $post_id,
       'type'       => $post->post_type,
       'vertical'   => $vertical,
@@ -363,6 +363,15 @@ function fw_si_index_single_post( $post_id, array &$index, $post = null, $synony
       'meta'       => $meta,
       '_hero_checked' => true,
     ];
+    if ( function_exists( 'fw_si_inbound_links_enabled' ) && fw_si_inbound_links_enabled() ) {
+      $content_links = $GLOBALS['fw_si_inbound_content_links'][ (int) $post_id ] ?? [];
+      $menu_links    = function_exists( 'fw_si_inbound_nav_menu_links' ) ? fw_si_inbound_nav_menu_links() : [];
+      $links         = array_merge( is_array( $content_links ) ? $content_links : [], $menu_links );
+      if ( $links !== [] ) {
+        $entry['links'] = $links;
+      }
+    }
+    $index[ $vertical ][ (int) $post_id ] = $entry;
     return true;
   }
 
@@ -513,7 +522,7 @@ function fw_si_index_media_attachments( array &$index, $max_items = null ) {
 function fw_si_reindex_disabled_removal_log_entries( array $old_index, $run_time ) {
   $run_time = (int) $run_time;
   $entries = [];
-  $allowed_post_types = function_exists( 'fw_si_config' ) ? fw_si_config( 'index_post_types', [ 'post', 'page' ] ) : [ 'post', 'page' ];
+  $allowed_post_types = function_exists( 'fw_si_config' ) ? fw_si_config( 'index_post_types', [ 'post', 'page', 'product' ] ) : [ 'post', 'page', 'product' ];
   if ( ! is_array( $allowed_post_types ) ) {
     $allowed_post_types = [ 'post', 'page' ];
   }
@@ -680,7 +689,8 @@ function fw_si_prepend_full_reindex_log_row( array &$recent, array $post_types, 
     }
   }
   if ( get_option( 'fw_si_enable_media', true ) ) {
-    $enabled = get_option( 'fw_si_enabled_media_types', [] );
+    // Match extractors: unset option means all media types (ST-003 log display).
+    $enabled = get_option( 'fw_si_enabled_media_types', function_exists( 'fw_si_media_types' ) ? fw_si_media_types() : [] );
     if ( is_array( $enabled ) ) {
       foreach ( array_keys( $media_labels ) as $mt ) {
         if ( in_array( $mt, $enabled, true ) && isset( $media_labels[ $mt ] ) ) {
@@ -740,7 +750,7 @@ function fw_si_execute_full_reindex() {
   // No stored index; pass empty for disabled-type removal log (no prior state to diff).
   $old_index = [];
 
-  $post_types = fw_si_config( 'index_post_types', [ 'post', 'page' ] );
+  $post_types = fw_si_config( 'index_post_types', [ 'post', 'page', 'product' ] );
   if ( empty( $post_types ) || ! is_array( $post_types ) ) {
     $post_types = [ 'post', 'page' ];
   }
@@ -961,8 +971,7 @@ function fw_si_execute_full_reindex() {
     }
     $async_reason = 'Async API — job_id=' . $async_job_id;
     fw_si_prepend_full_reindex_log_row( $recent, $post_types, $reindex_completed_at, $async_reason );
-    $recent_max = defined( 'FW_SI_CRAWL_RECENT_MAX' ) ? (int) FW_SI_CRAWL_RECENT_MAX : 100;
-    update_option( 'fw_si_crawl_recent', array_slice( $recent, 0, $recent_max ), false );
+    update_option( 'fw_si_crawl_recent', function_exists( 'fw_si_trim_recent_log' ) ? fw_si_trim_recent_log( $recent ) : array_slice( $recent, 0, 100 ), false );
     wp_cache_delete( 'fw_si_crawl_recent', 'options' );
 
     // Precache runs when async job completes (poll handler), not when the job is only queued.
@@ -1026,8 +1035,7 @@ function fw_si_execute_full_reindex() {
     array_unshift( $recent, $entry );
   }
   fw_si_prepend_full_reindex_log_row( $recent, $post_types, $reindex_completed_at, null );
-  $recent_max = defined( 'FW_SI_CRAWL_RECENT_MAX' ) ? (int) FW_SI_CRAWL_RECENT_MAX : 100;
-  update_option( 'fw_si_crawl_recent', array_slice( $recent, 0, $recent_max ), false );
+  update_option( 'fw_si_crawl_recent', function_exists( 'fw_si_trim_recent_log' ) ? fw_si_trim_recent_log( $recent ) : array_slice( $recent, 0, 100 ), false );
   wp_cache_delete( 'fw_si_crawl_recent', 'options' );
 
   if ( function_exists( 'fw_si_trigger_post_reindex_precache' ) ) {

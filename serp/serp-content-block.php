@@ -32,6 +32,28 @@ function fw_si_serp_query_with_dropped_html( string $query, array $dropped ): st
 }
 
 /**
+ * Typed words replaced by a spelling/partial fix ("shoe" when results are for "shot").
+ * Used to cross them out in the search box; not the same as spell_dropped (unmatched words).
+ *
+ * @return string[]
+ */
+function fw_si_serp_spell_replaced_words( string $original, string $suggestion ): array {
+  $suggestion_keys = [];
+  foreach ( preg_split( '/\s+/', strtolower( trim( $suggestion ) ) ) as $word ) {
+    if ( $word !== '' ) {
+      $suggestion_keys[ $word ] = true;
+    }
+  }
+  $out = [];
+  foreach ( preg_split( '/\s+/', trim( $original ) ) as $word ) {
+    if ( $word !== '' && empty( $suggestion_keys[ strtolower( $word ) ] ) ) {
+      $out[] = $word;
+    }
+  }
+  return $out;
+}
+
+/**
  * "Did you mean A, B or C?" for the other words the service offered after a spelling fix (each has results).
  *
  * @param string[] $links Up to three link HTML strings, already escaped.
@@ -1359,7 +1381,7 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
       $search_query = function_exists( 'get_search_query' ) ? get_search_query() : '';
     }
   }
-  $current_view = $view !== null ? $view : ( function_exists( 'fw_si_get_serp_view' ) ? fw_si_get_serp_view() : 'all' );
+	$current_view = $view !== null ? $view : ( function_exists( 'fw_si_get_serp_view' ) ? fw_si_get_serp_view() : 'all' );
 
   // Media tab omitted: child tabs (Images, Videos, Documents, Audio) are enough; no separate "Media" tab in the tab bar.
   $tabs = [
@@ -1606,12 +1628,26 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
       $fw_facet_query_args = [];
       $qt_serp_debug = function_exists( 'fw_si_debug_plugin_log_enabled' ) && fw_si_debug_plugin_log_enabled();
       $qt_serp_block_start = $qt_serp_debug ? microtime( true ) : 0;
-      if ( $search_query !== '' && ( $payload !== null || function_exists( 'fw_si_get_search_results' ) ) ) {
+      // Filters applied with no words left (the category was removed): show every product matching them.
+      $fw_si_filters_only = ( $search_query === '' && ! $is_404_recovery
+        && function_exists( 'fw_si_product_facet_filters_only_request' ) && fw_si_product_facet_filters_only_request()
+        && function_exists( 'fw_si_serp_is_product_facet_mode' )
+        && fw_si_serp_is_product_facet_mode( $current_view, is_array( $fw_scope_embed ) ? $fw_scope_embed : null ) );
+	if ( ( $search_query !== '' || $fw_si_filters_only ) && ( $payload !== null || function_exists( 'fw_si_get_search_results' ) ) ) {
         $fw_si_payload_reused_from_loop = false;
+        // Shopping view: the search service returns the filter drawer with the results.
+        $fw_facet_request = ( ! $is_404_recovery && $payload === null
+          && function_exists( 'fw_si_product_facets_enabled' ) && fw_si_product_facets_enabled()
+          && function_exists( 'fw_si_serp_is_product_facet_mode' )
+          && fw_si_serp_is_product_facet_mode( $current_view, is_array( $fw_scope_embed ) ? $fw_scope_embed : null )
+          && function_exists( 'fw_si_product_facet_api_request' ) )
+          ? fw_si_product_facet_api_request( $search_query )
+          : null;
         if ( $payload === null && ! $is_404_recovery
           && isset( $GLOBALS['fw_si_search_payload'], $GLOBALS['fw_si_search_payload_query_key'] )
           && is_array( $GLOBALS['fw_si_search_payload'] )
-          && (string) $GLOBALS['fw_si_search_payload_query_key'] === (string) $search_query ) {
+          && (string) $GLOBALS['fw_si_search_payload_query_key'] === (string) $search_query
+          && ( $fw_facet_request === null || isset( $GLOBALS['fw_si_search_payload']['facets'] ) ) ) {
           $payload                        = $GLOBALS['fw_si_search_payload'];
           $fw_si_payload_reused_from_loop = true;
         }
@@ -1619,7 +1655,12 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
           $rc_opts = function_exists( 'fw_si_result_control_search_options_for_block' )
             ? fw_si_result_control_search_options_for_block( $is_404_recovery )
             : [];
-          $payload = fw_si_get_search_results( $search_query, $rc_opts );
+          $fw_si_api_words = $search_query;
+          if ( $fw_facet_request !== null ) {
+            $rc_opts['facets'] = $fw_facet_request;
+            $fw_si_api_words   = function_exists( 'fw_si_product_facet_api_words' ) ? fw_si_product_facet_api_words( $search_query ) : $search_query;
+          }
+          $payload = fw_si_get_search_results( $fw_si_api_words, $rc_opts );
         }
         if ( $qt_serp_debug ) { fw_si_plugin_diagnostic_log( '[FW_SI_QT] serp_payload_ready=' . round( ( microtime( true ) - $qt_serp_block_start ) * 1000 ) . 'ms' ); }
         if ( ! $is_404_recovery ) {
@@ -1659,24 +1700,16 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
         $fw_facet_mode    = ! $is_404_recovery
           && function_exists( 'fw_si_serp_is_product_facet_mode' )
           && fw_si_serp_is_product_facet_mode( $current_view, is_array( $fw_scope_embed ) ? $fw_scope_embed : null );
-        if ( $fw_facet_mode && function_exists( 'fw_si_build_product_facet_catalog' ) ) {
-          $pool_source = isset( $payload['products'] ) && is_array( $payload['products'] )
-            ? $payload['products']
-            : $view_ids;
-          // Parse selection first so Size/options recompute from selected cats (product-line aware).
-          if ( function_exists( 'fw_si_parse_product_facet_selection' ) ) {
-            $fw_facet_sel = fw_si_parse_product_facet_selection();
-          }
-          $fw_facet_catalog = fw_si_build_product_facet_catalog( $pool_source, $search_query, $fw_facet_sel );
-          if ( is_array( $fw_facet_catalog ) && function_exists( 'fw_si_product_facet_normalize_selection_against_catalog' ) ) {
-            $fw_facet_sel = fw_si_product_facet_normalize_selection_against_catalog( $fw_facet_sel, $fw_facet_catalog );
-          }
-          if ( is_array( $fw_facet_catalog ) && ! empty( $fw_facet_catalog['has_facets'] )
-            && function_exists( 'fw_si_product_facet_selection_active' )
-            && fw_si_product_facet_selection_active( $fw_facet_sel )
-            && function_exists( 'fw_si_filter_ids_by_product_facets' ) ) {
-            $view_ids = fw_si_filter_ids_by_product_facets( $view_ids, $fw_facet_sel );
-          }
+        // The service already filtered products by the checked boxes; WordPress only draws the drawer.
+        if ( $fw_facet_mode && is_array( $payload['facets'] ?? null ) && function_exists( 'fw_si_product_facet_catalog_from_api' ) ) {
+          $fw_facet_sel     = fw_si_product_facet_selection_from_api( $payload['facets'] );
+          $fw_facet_catalog = fw_si_product_facet_catalog_from_api( $payload['facets'] );
+          $GLOBALS['fw_si_facet_selection'] = $fw_facet_sel;
+          // Card dropdowns read these: a paired color applies only to its category.
+          $fw_si_groups = $payload['facets']['groups'] ?? [];
+          $fw_si_pins   = $payload['facets']['pins'] ?? [];
+          $GLOBALS['fw_si_facet_groups'] = is_array( $fw_si_groups ) ? array_map( 'intval', $fw_si_groups ) : [];
+          $GLOBALS['fw_si_facet_pins']   = is_array( $fw_si_pins ) ? $fw_si_pins : [];
           if ( function_exists( 'fw_si_product_facet_query_args' ) ) {
             $fw_facet_query_args = fw_si_product_facet_query_args( $fw_facet_sel );
           }
@@ -1732,11 +1765,12 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
           $fw_si_analytics_bp = fw_si_analytics_broken_path_from_request();
         }
         $fw_si_analytics_src = $fw_si_results_source;
-        $fw_si_is_junk = function_exists( 'fw_si_is_junk_query' ) && fw_si_is_junk_query( $search_query );
+        // Filters-only results have no words to record.
+        $fw_si_is_junk = $fw_si_filters_only || ( function_exists( 'fw_si_is_junk_query' ) && fw_si_is_junk_query( $search_query ) );
         $fw_si_usage_counted = is_array( $payload ) && ! empty( $payload['_fw_usage_counted'] );
         $fw_si_usage_queued  = is_array( $payload ) && ! empty( $payload['_fw_usage_queued'] ) && function_exists( 'fw_si_cached_search_queue_note_analytics' );
         // Continued from live search: the API counted the session already, but this is still the visitor's search.
-        if ( ! $fw_si_usage_counted && ! $fw_si_usage_queued && ! $is_404_recovery && is_array( $payload ) && function_exists( 'fw_si_live_claim_serp_session' ) ) {
+        if ( ! $fw_si_usage_counted && ! $fw_si_usage_queued && ! $is_404_recovery && ! $fw_si_filters_only && is_array( $payload ) && function_exists( 'fw_si_live_claim_serp_session' ) ) {
           $fw_si_usage_counted = fw_si_live_claim_serp_session( $search_query );
         }
         if ( ! $fw_si_payload_reused_from_loop && ! $fw_si_is_junk && $fw_si_usage_queued ) {
@@ -1760,7 +1794,7 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
 
       $fw_si_api0_u = '';
       $fw_si_api0_b = '';
-      if ( $search_query !== '' && isset( $payload ) && is_array( $payload ) ) {
+      if ( ( $search_query !== '' || $fw_si_filters_only ) && isset( $payload ) && is_array( $payload ) ) {
         $fw_si_bb = function_exists( 'fw_si_serp_api0_slots_from_payload' ) ? fw_si_serp_api0_slots_from_payload( $payload ) : [ 'below' => '', 'under' => '' ];
         $fw_si_api0_u = $fw_si_bb['under'];
       } elseif ( $search_query === '' && function_exists( 'fw_si_service_attribution_ensure' ) ) {
@@ -1772,12 +1806,12 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
       if ( function_exists( 'fw_si_serp_api0_emit_under' ) && $fw_si_api0_u !== '' ) {
         fw_si_serp_api0_emit_under( $fw_si_api0_u );
       }
-      if ( $search_query === '' && function_exists( 'fw_si_serp_api0_emit_below' ) && $fw_si_api0_b !== '' ) {
+      if ( $search_query === '' && ! $fw_si_filters_only && function_exists( 'fw_si_serp_api0_emit_below' ) && $fw_si_api0_b !== '' ) {
         fw_si_serp_api0_emit_below( $fw_si_api0_b, true );
       }
       ?>
 
-      <?php if ( $search_query !== '' && $payload !== null ) : ?>
+      <?php if ( ( $search_query !== '' || $fw_si_filters_only ) && $payload !== null ) : ?>
         <?php
         // Spelling help from the service (spell_kind):
         // - spelling: what was typed found nothing; the heading shows the fixed words, the line under it says so.
@@ -1795,12 +1829,14 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
         $spell_fix      = is_string( $payload['spell_suggestion'] ?? null ) ? trim( $payload['spell_suggestion'] ) : '';
         if ( ! $is_404_recovery && in_array( $spell_kind, [ 'spelling', 'partial', 'suggest', 'dropped' ], true ) ) {
           $spell_words = is_array( $payload['spell_alternatives'] ?? null ) ? $payload['spell_alternatives'] : [];
-          if ( in_array( $spell_kind, [ 'dropped', 'suggest' ], true ) ) {
-            foreach ( is_array( $payload['spell_dropped'] ?? null ) ? $payload['spell_dropped'] : [] as $dropped_word ) {
-              if ( is_string( $dropped_word ) && $dropped_word !== '' ) {
-                $spell_dropped[ strtolower( $dropped_word ) ] = true;
-              }
+          // Cross out left-out words for dropped/suggest and for spelling/partial headings ("pink shot"
+          // after "pink shoes" still crosses out pink when it matches nothing).
+          foreach ( is_array( $payload['spell_dropped'] ?? null ) ? $payload['spell_dropped'] : [] as $dropped_word ) {
+            if ( is_string( $dropped_word ) && $dropped_word !== '' ) {
+              $spell_dropped[ strtolower( $dropped_word ) ] = true;
             }
+          }
+          if ( in_array( $spell_kind, [ 'dropped', 'suggest' ], true ) ) {
             if ( $spell_kind === 'suggest' && $spell_fix !== '' ) {
               array_unshift( $spell_words, $spell_fix );
             }
@@ -1824,12 +1860,26 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
             $spell_line = trim( $spell_line . ' ' . fw_si_serp_did_you_mean_html( $spell_links ) );
           }
         }
+        // Typed words the spelling fix replaced ("shoe" → "shot"): cross out in the search box only.
+        $spell_input_strike = [];
+        if ( ! $is_404_recovery && in_array( $spell_kind, [ 'spelling', 'partial' ], true ) && $spell_fix !== '' ) {
+          foreach ( fw_si_serp_spell_replaced_words( $spell_original, $spell_fix ) as $replaced_word ) {
+            $spell_input_strike[ strtolower( $replaced_word ) ] = $replaced_word;
+          }
+        }
         // Product options and colour photos follow the words the results are for.
         $spell_match_query = $spell_heading !== '' ? $spell_heading : $search_query;
         if ( function_exists( 'fw_si_wc_serp_results_query' ) ) {
           fw_si_wc_serp_results_query( $spell_heading );
         }
         ?>
+        <?php if ( $spell_input_strike ) : ?>
+        <span class="fw-si-serp-input-strike-words" hidden aria-hidden="true">
+          <?php foreach ( $spell_input_strike as $strike_word ) : ?>
+            <span data-fw-si-strike-word="<?php echo esc_attr( $strike_word ); ?>"></span>
+          <?php endforeach; ?>
+        </span>
+        <?php endif; ?>
         <?php if ( ! $is_404_recovery ) : ?>
         <?php
             $tabs_to_render = array_values( array_filter( $tabs, function ( $tab ) use ( $tab_visibility ) {
@@ -1863,46 +1913,12 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
         <?php endif; ?>
         <?php endif; ?>
 
-        <?php if ( ! ( $is_404_recovery && empty( $serp_display ) ) ) : ?>
-        <h2 class="fw-si-serp-heading">
-          <?php
-          if ( $is_404_recovery ) {
-            $recovery_query_text = is_string( $recovery_query_text ) ? trim( $recovery_query_text ) : '';
-            if ( $hide_recovery_detail || $recovery_query_text === '' ) {
-              esc_html_e( 'Page not found; here are similar results.', 'searchus' );
-            } else {
-              printf(
-                /* translators: %s: search query used to find similar results */
-                esc_html__( 'Page not found; here are similar results for %s', 'searchus' ),
-                '<span class="fw-si-serp-heading-query">' . esc_html( $recovery_query_text ) . '</span>'
-              );
-            }
-          } else {
-            printf(
-              /* translators: %s: search query */
-              esc_html__( 'Search Results for: %s', 'searchus' ),
-              '<span class="fw-si-serp-heading-query">' . ( $spell_dropped ? fw_si_serp_query_with_dropped_html( $search_query, $spell_dropped ) : esc_html( $spell_heading !== '' ? $spell_heading : $search_query ) ) . '</span>' // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Built from esc_html pieces.
-            );
-          }
-          $synonym = $payload['synonym_match'] ?? null;
-          if ( ! ( $is_404_recovery && $hide_recovery_detail ) && $synonym && ! empty( $synonym['query'] ) && ! empty( $synonym['canonical'] ) ) {
-            printf(
-              /* translators: 1: matched query term, 2: canonical synonym */
-              esc_html__( ' (%1$s is a synonym of %2$s)', 'searchus' ),
-              '<span class="fw-si-serp-synonym-query">' . esc_html( $synonym['query'] ) . '</span>',
-              '<span class="fw-si-serp-synonym-canonical">' . esc_html( $synonym['canonical'] ) . '</span>'
-            );
-          }
-          ?>
-        </h2>
-        <?php endif; ?>
-        <?php if ( $spell_line !== '' ) : ?>
-        <p class="fw-si-serp-spell-suggestion"><?php echo $spell_line; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Translated text is escaped; links are built with esc_url / esc_html above. ?></p>
-        <?php endif; ?>
         <?php
         // Use payload result_count for "all" view so video variants count as 2 (Option C); otherwise count of current view IDs.
         $count = $is_404_recovery ? count( $serp_display ) : ( ( $current_view === 'all' && isset( $payload['result_count'] ) && empty( $fw_facet_query_args ) ) ? (int) $payload['result_count'] : count( $view_ids ) );
         $show_per_page_control = ( ! $is_404_recovery && $pagination_mode === 'regular' && $count > min( $per_page_allowed ) );
+        $fw_si_show_pager      = ( ! $is_404_recovery && $pagination_mode === 'regular' && $count > 0 && $total_pages > 1 );
+        $fw_si_show_facets     = ( $fw_facet_mode && is_array( $fw_facet_catalog ) && ! empty( $fw_facet_catalog['has_facets'] ) && function_exists( 'fw_si_render_product_facets_ui' ) );
         $fw_si_page_link_args = array_merge(
           [
             's'        => $search_query,
@@ -1912,9 +1928,64 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
           is_array( $fw_facet_query_args ) ? $fw_facet_query_args : []
         );
         ?>
-        <?php if ( $count > 0 || ( $fw_facet_mode && is_array( $fw_facet_catalog ) && ! empty( $fw_facet_catalog['has_facets'] ) ) ) : ?>
+        <?php if ( ! ( $is_404_recovery && empty( $serp_display ) ) || $spell_line !== '' ) : ?>
+        <div class="fw-si-serp-status">
+          <?php if ( $spell_line !== '' ) : ?>
+          <p class="fw-si-serp-status__group fw-si-serp-spell-suggestion"><?php echo $spell_line; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Translated text is escaped; links are built with esc_url / esc_html above. ?></p>
+          <?php endif; ?>
+          <?php if ( ! ( $is_404_recovery && empty( $serp_display ) ) ) : ?>
+          <h2 class="fw-si-serp-status__group fw-si-serp-heading">
+            <?php
+            if ( $is_404_recovery ) {
+              $recovery_query_text = is_string( $recovery_query_text ) ? trim( $recovery_query_text ) : '';
+              if ( $hide_recovery_detail || $recovery_query_text === '' ) {
+                esc_html_e( 'Page not found; here are similar results.', 'searchus' );
+              } else {
+                printf(
+                  /* translators: %s: search query used to find similar results */
+                  esc_html__( 'Page not found; here are similar results for %s', 'searchus' ),
+                  '<span class="fw-si-serp-heading-query">' . esc_html( $recovery_query_text ) . '</span>'
+                );
+              }
+            } else {
+              if ( $fw_si_filters_only && is_array( $fw_facet_catalog ) && function_exists( 'fw_si_product_facet_selection_heading' ) ) {
+                // No words: the heading names the filters ("Black, Blue, Size 10").
+                $fw_si_heading_query = esc_html( fw_si_product_facet_selection_heading( $fw_facet_catalog, $fw_facet_sel ) );
+              } else {
+                $fw_si_heading_query = $spell_dropped ? fw_si_serp_query_with_dropped_html( $spell_heading !== '' ? $spell_heading : $search_query, $spell_dropped ) : esc_html( $spell_heading !== '' ? $spell_heading : $search_query );
+              }
+              $fw_si_heading_query = '<span class="fw-si-serp-heading-query">' . $fw_si_heading_query . '</span>';
+              if ( $count > 0 ) {
+                printf(
+                  /* translators: 1: number of results, 2: search query */
+                  esc_html( _n( '%1$s Search Result for: %2$s', '%1$s Search Results for: %2$s', $count, 'searchus' ) ),
+                  esc_html( number_format_i18n( $count ) ),
+                  $fw_si_heading_query // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Built from esc_html pieces.
+                );
+              } else {
+                printf(
+                  /* translators: %s: search query */
+                  esc_html__( 'Search Results for: %s', 'searchus' ),
+                  $fw_si_heading_query // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Built from esc_html pieces.
+                );
+              }
+            }
+            $synonym = $payload['synonym_match'] ?? null;
+            if ( ! ( $is_404_recovery && $hide_recovery_detail ) && $synonym && ! empty( $synonym['query'] ) && ! empty( $synonym['canonical'] ) ) {
+              printf(
+                /* translators: 1: matched query term, 2: canonical synonym */
+                esc_html__( ' (%1$s is a synonym of %2$s)', 'searchus' ),
+                '<span class="fw-si-serp-synonym-query">' . esc_html( $synonym['query'] ) . '</span>',
+                '<span class="fw-si-serp-synonym-canonical">' . esc_html( $synonym['canonical'] ) . '</span>'
+              );
+            }
+            ?>
+          </h2>
+          <?php endif; ?>
+        </div>
+        <?php endif; ?>
+        <?php if ( $is_404_recovery && $count > 0 ) : ?>
           <div class="fw-si-serp-results-meta">
-            <?php if ( $count > 0 ) : ?>
             <p class="fw-si-serp-result-count">
               <?php
               printf(
@@ -1924,8 +1995,27 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
               );
               ?>
             </p>
-            <?php if ( ! $is_404_recovery && $pagination_mode === 'regular' && $total_pages > 1 ) : ?>
-              <span class="fw-si-serp-results-meta-sep" aria-hidden="true">-</span>
+          </div>
+        <?php endif; ?>
+        <?php if ( $fw_si_show_facets ) : ?>
+          <?php // Category and Filter buttons with their chips; the browser fills in the chips. ?>
+          <div class="fw-si-serp-chips" data-fw-si-chips>
+            <?php
+            fw_si_render_product_facets_ui(
+              $fw_facet_catalog,
+              $fw_facet_sel,
+              $form_action,
+              $search_query,
+              $current_view,
+              $fw_scope_id,
+              $per_page
+            );
+            ?>
+          </div>
+        <?php endif; ?>
+        <?php if ( $fw_si_show_pager || $show_per_page_control ) : ?>
+          <div class="fw-si-serp-results-meta fw-si-serp-results-meta--pager">
+            <?php if ( $fw_si_show_pager ) : ?>
               <nav class="fw-si-serp-pagination fw-si-serp-pagination--inline" aria-label="<?php esc_attr_e( 'Pagination', 'searchus' ); ?>">
                 <?php if ( $current_page > 1 ) : ?>
                   <a class="fw-si-serp-pagination__link" href="<?php echo esc_url( add_query_arg( array_merge( $fw_si_page_link_args, [ 'fw_page' => $current_page - 1 ] ), $form_action ) ); ?>">
@@ -1949,21 +2039,9 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
                 <?php endif; ?>
               </nav>
             <?php endif; ?>
-            <?php endif; ?>
-            <?php if ( $fw_facet_mode && is_array( $fw_facet_catalog ) && ! empty( $fw_facet_catalog['has_facets'] ) && function_exists( 'fw_si_render_product_facets_ui' ) ) : ?>
-              <div class="fw-si-serp-results-meta__facets">
-                <?php
-                fw_si_render_product_facets_ui(
-                  $fw_facet_catalog,
-                  $fw_facet_sel,
-                  $form_action,
-                  $search_query,
-                  $current_view,
-                  $fw_scope_id,
-                  $per_page
-                );
-                ?>
-              </div>
+            <?php if ( $fw_si_show_pager && $show_per_page_control ) : ?>
+              <?php // Desktop: pages left, per page right. Phones: side by side with this dash between. ?>
+              <span class="fw-si-serp-results-meta-sep fw-si-serp-results-meta-sep--join" aria-hidden="true">–</span>
             <?php endif; ?>
             <?php if ( $show_per_page_control ) : ?>
               <form class="fw-si-serp-per-page-form" method="get" action="<?php echo esc_url( $form_action ); ?>">
@@ -2672,7 +2750,8 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
                       $titles_map = $payload['titles'] ?? [];
                       $title_raw  = fw_si_serp_payload_map_lookup( $titles_map, $lookup_rid, $post_id );
                       $title      = is_string( $title_raw ) && $title_raw !== '' ? $title_raw : get_the_title( $post_id );
-                      $display_title = ( $is_media_card || $is_product_card ) ? fw_si_serp_title_case_preserve_acronyms( (string) $title ) : (string) $title;
+                      // Product/media cards keep the stored title (USB-C, Zip-Off). ST-010.
+                      $display_title = (string) $title;
                       $title_class = 'fw-si-serp-result-title';
                       if ( $is_grid_card && ( $is_media_card || $is_product_card ) ) {
                         $title_class .= ' fw-si-serp-result-title--clamp-2';
@@ -2688,6 +2767,12 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
                           <?php if ( $mm_variants_json !== '' ) : ?>data-media-variants="<?php echo esc_attr( $mm_variants_json ); ?>"<?php endif; ?>
                           <?php if ( $mm_captions_json !== '' ) : ?>data-media-captions="<?php echo esc_attr( $mm_captions_json ); ?>"<?php endif; ?>
                         <?php endif; ?>><?php echo esc_html( $display_title ); ?></a>
+                        <?php
+                        $fw_si_meaning_id = isset( $payload['meaning_lifted'] ) ? (string) $payload['meaning_lifted'] : '';
+                        if ( $fw_si_meaning_id !== '' && ( $fw_si_meaning_id === (string) $lookup_rid || $fw_si_meaning_id === (string) $post_id ) ) {
+                          echo ' <span class="fw-si-meaning-mark" title="' . esc_attr__( 'Added from the meaning of your search', 'searchus' ) . '">' . esc_html__( 'AI', 'searchus' ) . '</span>';
+                        }
+                        ?>
                       </h2>
                       <div class="fw-si-serp-result-url fw-si-serp-result-url--breadcrumb">
                         <?php

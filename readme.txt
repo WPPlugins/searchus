@@ -3,7 +3,7 @@ Contributors: funnelwon
 Tags: site search, wordpress search, woocommerce search, internal search, product search
 Requires at least: 5.9
 Tested up to: 7.1
-Stable tag: 3.1.6
+Stable tag: 3.1.7
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -192,7 +192,7 @@ See **Privacy** and **External services**. In short: your **site URL**, **API ke
 
 = What are the minimum requirements? =
 
-* WordPress 5.9 or higher (see header above for the “Tested up to” value).
+* WordPress 5.9 or higher (see “Tested up to” at the top of this readme).
 * PHP 7.4 or higher (see header above).
 * Outbound **HTTPS** connectivity from your server to FunnelWon’s SearchUs API for **license activation**, **indexing**, and **visitor search** once setup is complete.
 * A modern hosting stack; `curl` or equivalent is used via WordPress HTTP APIs.
@@ -201,7 +201,7 @@ MySQL/MariaDB versions follow WordPress core requirements for your WordPress ver
 
 = What does “Tested up to” mean? =
 
-The **Tested up to** value in the plugin header is the latest WordPress release the authors have smoke-tested with this plugin version. Use a current, supported WordPress version on your site.
+The **Tested up to** value in this readme is the latest WordPress release the authors have smoke-tested with this plugin version. Use a current, supported WordPress version on your site.
 
 = Why do I need license activation for search and indexing? =
 
@@ -238,6 +238,21 @@ In most cases, yes. **After license activation**, the plugin adds a dedicated se
 When reporting issues, include WordPress version, PHP version, active theme, and (if asked) a paste of **Tools → Site Health → Info**—see the Privacy section.
 
 == Changelog ==
+
+= 3.1.7 =
+* Improved: Spelling help is clearer. “No results for …” appears in red above the results heading; unmatched words stay crossed out on spelling and partial fixes; words the spelling fix replaced are crossed out in the search box until you edit them. Predictive Search uses the same order and crosses out unmatched words on the query being shown.
+* New: Short words under Intent → Words. SearchUs can keep catalog two-letter words (TV, HP, sizes), you can Keep or Ignore your own list, and changing the list asks for a reindex so older pages match.
+* New: Optional Internal Backlink Text (inbound) under Ranking. When on, words from links that open a page help that page rank for those words after a full reindex.
+* Improved: Curly quotes, inch marks, and similar punctuation match normal typing. No reindex required.
+* Improved: On WooCommerce stores, products are indexed from a fresh install without an extra content-types save. Price, stock, and option changes are sent even when the product text did not change.
+* Improved: Product and media titles keep hyphens and model spelling as stored (USB-C, Zip-Off).
+* Improved: Shopping filters follow typed categories, colors, and sizes more accurately; the drawer shows live counts, “All …” options, filters-only browsing, and a prompt if you close with unapplied edits. Variant aliases also drive which filters get checked.
+* Improved: Add to Cart / Buy Now preselect follows the drawer and typed options together (including paired color-by-category), so the wrong shade is not chosen via aliases.
+* Improved: Suggest More for synonyms and variant aliases; color starter lists include your store’s colors and editable built-in color words.
+* Improved: Settings Lock no longer blocks plan, URL allowance, or environment updates from SearchUs.
+* Improved: The first save of search settings (and short words / aliases / synonyms) pushes them to SearchUs, not only later saves.
+* Improved: After a full reindex, the completion summary can show the URL count from the job when the service sends it.
+* More automated junk probes are ignored and are not counted.
 
 = 3.1.6 =
 * Improved: Smarter spelling help. Misspelled searches show results for the corrected words, with up to three "Did you mean" suggestions that always have results.
@@ -407,6 +422,9 @@ When reporting issues, include WordPress version, PHP version, active theme, and
 * WordPress.org compliance: all plugin settings available on every plan; plan limits (indexed URLs, monthly queries, reindex allowance, attribution) enforced by the SearchUs API only. Readme and External services documentation updated accordingly.
 
 == Upgrade Notice ==
+
+= 3.1.7 =
+Short words (TV, HP, sizes), clearer spelling help, better Shopping filters and variant matching, Changing short words or Internal Backlink Text needs a reindex.
 
 = 3.1.6 =
 Smarter spelling help, and faster page loading. No reindex required.

@@ -102,6 +102,27 @@ function fw_si_service_refusal_code( int $http_code, string $detail ): string {
 }
 
 /**
+ * True when this request should use WordPress search because the service is unreachable or overloaded (F1).
+ * Unlike a 403 refusal, this is per-request — the next search tries SearchUs again.
+ *
+ * @param int    $http_code Error code from the API client (0 = transport / timeout).
+ * @param string $detail    Error detail string.
+ */
+function fw_si_api_outage_should_fallback( int $http_code, string $detail = '' ): bool {
+	if ( $http_code === 0 ) {
+		return true;
+	}
+	if ( $http_code === 429 || $http_code >= 500 ) {
+		return true;
+	}
+	// Backoff message while searches are paused after the service was busy/unreachable.
+	if ( $detail !== '' && strpos( $detail, 'Searches paused' ) === 0 ) {
+		return true;
+	}
+	return false;
+}
+
+/**
  * Hourly while suspended: GET /usage carries the check status, so a restored site goes back to SearchUs
  * search without waiting for a visitor.
  */

@@ -222,7 +222,7 @@ function fw_si_schedule_crawl_confirm_check( $map = null ) {
  * @return array{states: array<string, string>, flush_at: int}|string|null
  */
 function fw_si_crawl_confirm_request( array $due ) {
-  $base    = function_exists( 'fw_si_get_api_base_url' ) ? fw_si_get_api_base_url() : '';
+  $base    = function_exists( 'fw_si_get_api_base_for_path' ) ? fw_si_get_api_base_for_path( '/v1/index/confirm' ) : ( function_exists( 'fw_si_get_api_base_url' ) ? fw_si_get_api_base_url() : '' );
   $site_id = function_exists( 'fw_si_get_site_id' ) ? fw_si_get_site_id() : '';
   if ( $base === '' || $site_id === '' ) {
     return null;

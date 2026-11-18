@@ -66,7 +66,32 @@ function fw_si_tokenize( $text ) {
     'has','have','had','not','but','you','they','their','its','our','all','can','will'
   ];
 
-  $text = mb_strtolower( fw_si_decode_extracted_text( $text ), 'UTF-8' );
+  // Merchant stop-word list (Intent → Words) when set; else built-in above.
+  $opt_key = defined( 'FW_SI_OPTION_STOP_WORDS' ) ? FW_SI_OPTION_STOP_WORDS : 'fw_si_stop_words_raw';
+  $raw     = get_option( $opt_key, false );
+  if ( $raw === false && defined( 'FW_SI_DEFAULT_STOP_WORDS' ) ) {
+    $raw = FW_SI_DEFAULT_STOP_WORDS;
+  }
+  if ( is_string( $raw ) && trim( $raw ) !== '' ) {
+    $custom = [];
+    foreach ( preg_split( '/\r\n|\r|\n/', $raw ) ?: [] as $line ) {
+      $sw = strtolower( trim( (string) $line ) );
+      if ( $sw !== '' ) {
+        $custom[] = $sw;
+      }
+    }
+    if ( $custom !== [] ) {
+      $stop = $custom;
+    }
+  }
+
+  $short_keep = function_exists( 'fw_si_short_words_keep_map' ) ? fw_si_short_words_keep_map() : [];
+
+  $decoded = fw_si_decode_extracted_text( $text );
+  if ( function_exists( 'fw_si_fold_typography' ) ) {
+    $decoded = fw_si_fold_typography( $decoded );
+  }
+  $text = mb_strtolower( $decoded, 'UTF-8' );
   $text = preg_replace( '/[^\p{L}\p{N}\s]/u', ' ', $text );
   $text = preg_replace( '/\s+/', ' ', trim( $text ) );
 
@@ -80,7 +105,20 @@ function fw_si_tokenize( $text ) {
     $is_alpha = preg_match( '/^\p{L}+$/u', $w );
 
     if ( $is_alpha ) {
-      if ( mb_strlen( $w, 'UTF-8' ) < 3 || in_array( $w, $stop, true ) ) {
+      $len = mb_strlen( $w, 'UTF-8' );
+      // Intent → Words: listed shorts beat the stop list (so Keep “it” for IT support works).
+      if ( $len === 2 && isset( $short_keep[ $w ] ) ) {
+        $tokens[] = $w;
+        continue;
+      }
+      if ( $len === 3 && str_ends_with( $w, 's' ) && isset( $short_keep[ substr( $w, 0, 2 ) ] ) ) {
+        $tokens[] = substr( $w, 0, 2 );
+        continue;
+      }
+      if ( in_array( $w, $stop, true ) ) {
+        continue;
+      }
+      if ( $len < 3 ) {
         continue;
       }
       $tokens[] = fw_si_is_ascii( $w ) ? fw_si_normalize_plural( $w ) : $w;

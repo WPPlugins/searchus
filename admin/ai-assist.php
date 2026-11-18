@@ -800,7 +800,9 @@ function fw_si_ai_request_suggest( string $kind, string $existing_raw ): array {
 		&& function_exists( 'fw_si_get_api_base_url' ) && fw_si_get_api_base_url() !== '';
 
 	if ( $can_api && function_exists( 'fw_si_get_site_id' ) ) {
-		$base = rtrim( (string) fw_si_get_api_base_url(), '/' );
+		$base = function_exists( 'fw_si_get_api_base_for_path' )
+			? rtrim( (string) fw_si_get_api_base_for_path( '/v1/ai/suggest-config' ), '/' )
+			: rtrim( (string) fw_si_get_api_base_url(), '/' );
 		$url  = $base . '/v1/ai/suggest-config';
 		$site = function_exists( 'fw_si_get_site_id' ) ? (string) fw_si_get_site_id() : '';
 		$encoded = wp_json_encode( $body );
@@ -851,6 +853,14 @@ function fw_si_ai_request_suggest( string $kind, string $existing_raw ): array {
 		}
 	} else {
 		$engine_note = __( 'Merged suggestions from SearchUs assist.', 'searchus' );
+	}
+
+	// Colors: the built-in color words are written into the list (store colors, then the rest of the list),
+	// so everything search uses is visible and editable in the box.
+	if ( $kind === 'variant_aliases' && function_exists( 'fw_si_wc_merge_color_lines' ) ) {
+		$color_merge           = fw_si_wc_merge_color_lines( (string) $result['merged_raw'] );
+		$result['merged_raw']  = $color_merge[0];
+		$result['added_count'] = (int) $result['added_count'] + (int) $color_merge[1];
 	}
 
 	// Free: count under-cap runs. Always return a draft (paid unlimited; free still drafts when over budget).

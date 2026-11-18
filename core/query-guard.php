@@ -121,6 +121,23 @@ function fw_si_is_junk_query( $query ) {
 		}
 	}
 
+	// Spaced WordPress path probes (scanners turn wp-content/... into "wp content ...").
+	// Do not match lone words like "uploads", "themes", or "login".
+	if ( str_starts_with( $collapsed, 'wp content' )
+		|| strpos( $collapsed, 'wordpress wp admin' ) !== false
+		|| strpos( $collapsed, 'tinymce plugins' ) !== false ) {
+		return true;
+	}
+	// Default-theme asset path probes once spaces replace slashes (not bare "twentytwentyfour").
+	if ( preg_match( '/\btwentytwenty(?:one|two|three|four|five)?\b.*\b(?:assets|patterns|fonts|styles|templates|parts|theme\.json)\b/i', $collapsed )
+		|| preg_match( '/\b(?:assets|patterns|fonts|styles|templates|parts|theme\.json)\b.*\btwentytwenty/i', $collapsed ) ) {
+		return true;
+	}
+	// Hex / octal XSS escape probes (\x27, \047, URL-encoded \x…).
+	if ( preg_match( '/\\\\x[0-9a-f]{2}|\\\\0[0-7]{2}/i', $q ) || preg_match( '/%5cx[0-9a-f]{2}/i', $lower ) ) {
+		return true;
+	}
+
 	// Scanner signatures that reach search as words once "/" and "-" become spaces (Smart 404),
 	// and torrent listings pasted as searches. Same rules as the SearchUs API.
 	if ( preg_match( '/\bproc\s+self\b|(?:^|\s)@fs(?:\s|$)|\btfvars\b|\btfstate\b|\bapi_server\b|\bbafk[a-z2-7]{20,}|\bz9x8c7v6b5\b/i', $lower ) ) {
@@ -317,12 +334,17 @@ function fw_si_is_stop_words_only_query( $query ): bool {
 	if ( ! $stop ) {
 		return false;
 	}
+	// Short words on Keep (or auto list) are searchable; do not treat them as stop-only.
+	$keep = function_exists( 'fw_si_short_words_keep_map' ) ? fw_si_short_words_keep_map() : [];
 	$lower = function_exists( 'mb_strtolower' ) ? mb_strtolower( trim( (string) $query ), 'UTF-8' ) : strtolower( trim( (string) $query ) );
 	$words = preg_split( '/[^\p{L}\p{N}]+/u', $lower, -1, PREG_SPLIT_NO_EMPTY );
 	if ( ! is_array( $words ) || ! $words ) {
 		return false;
 	}
 	foreach ( $words as $w ) {
+		if ( isset( $keep[ $w ] ) ) {
+			return false;
+		}
 		if ( ! isset( $stop[ $w ] ) ) {
 			return false;
 		}

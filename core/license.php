@@ -147,7 +147,7 @@ function fw_si_fetch_usage_from_api_uncached() {
 		}
 		$domain = is_string( $domain ) ? $domain : '';
 	}
-	$base   = function_exists( 'fw_si_get_api_base_url' ) ? fw_si_get_api_base_url() : 'https://api.funnelwon.com';
+	$base   = function_exists( 'fw_si_get_api_base_url' ) ? fw_si_get_api_base_url() : 'https://query.searchus.io';
 	$url    = rtrim( $base, '/' ) . '/v1/usage';
 	$usage_headers = array(
 		'X-Site-ID'     => $domain,
@@ -256,8 +256,12 @@ function fw_si_sync_local_index_stats_from_api() {
 	}
 	if ( isset( $usage['index_count'] ) && $usage['index_count'] !== '' && $usage['index_count'] !== null ) {
 		$n = max( 0, (int) $usage['index_count'] );
-		update_option( 'fw_si_api_indexed_url_count', $n, false );
-		wp_cache_delete( 'fw_si_api_indexed_url_count', 'options' );
+		// ST-005: usage can lag the index write; do not wipe a known-good local count with a stale 0.
+		$existing = (int) get_option( 'fw_si_api_indexed_url_count', 0 );
+		if ( $n > 0 || $existing <= 0 ) {
+			update_option( 'fw_si_api_indexed_url_count', $n, false );
+			wp_cache_delete( 'fw_si_api_indexed_url_count', 'options' );
+		}
 	}
 	if ( isset( $usage['index_cap'] ) && $usage['index_cap'] !== '' && $usage['index_cap'] !== null ) {
 		$cap = max( 0, (int) $usage['index_cap'] );

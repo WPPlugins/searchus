@@ -80,24 +80,387 @@ function fw_si_wc_default_variant_aliases_raw(): string {
 		$lines[] = '';
 	}
 
-	$lines = array_merge(
-		$lines,
-		[
-			'# --- Colors ---',
-			'black:',
-			'white:',
-			'navy:',
-			'red:',
-			'olive:',
-			'tan:',
-			'blue:',
-			'gray:',
-			'- grey',
-			'',
-		]
-	);
+	// Colors: the built-in color words written out (the store's own colors first, then the rest of the list).
+	// What is here is exactly what search uses; edit or delete any line.
+	[ $text ] = fw_si_wc_merge_color_lines( implode( "\n", $lines ) );
+	return $text;
+}
 
-	return implode( "\n", $lines );
+/**
+ * Built-in color words. Typed basic word => [ single-word shades, full-phrase shades ] it reaches.
+ * Written into the alias box (starter list and Suggest More) so every mapping is visible and editable there;
+ * the search service uses only what the box says. Words that mean other things count only as full phrases
+ * ("hunter green", not "hunter"); khaki, cherry, lime, amber, peach and bone are left out on purpose.
+ *
+ * @return array<string, array{0: string[], 1: string[]}>
+ */
+function fw_si_wc_color_families(): array {
+	return [
+		'red'        => [ [ 'burgundy', 'maroon', 'wine', 'crimson', 'scarlet', 'ruby', 'brick' ], [] ],
+		'orange'     => [ [ 'rust', 'tangerine', 'coral' ], [ 'burnt orange' ] ],
+		'yellow'     => [ [ 'mustard', 'lemon', 'canary', 'butter' ], [] ],
+		'green'      => [ [ 'olive', 'sage', 'emerald', 'mint', 'teal' ], [ 'forest green', 'hunter green', 'army green', 'lime green' ] ],
+		'blue'       => [ [ 'navy', 'cobalt', 'indigo', 'denim', 'aqua', 'turquoise', 'teal' ], [ 'navy blue', 'royal blue', 'sky blue' ] ],
+		'purple'     => [ [ 'violet', 'lavender', 'plum', 'lilac', 'eggplant', 'mauve' ], [] ],
+		'pink'       => [ [ 'blush', 'rose', 'fuchsia', 'magenta', 'salmon', 'coral', 'mauve' ], [] ],
+		'brown'      => [ [ 'tan', 'camel', 'chocolate', 'mocha', 'espresso', 'chestnut', 'coffee', 'taupe' ], [] ],
+		'black'      => [ [ 'onyx', 'ebony' ], [ 'jet black' ] ],
+		'white'      => [ [ 'ivory', 'off white', 'eggshell', 'cream' ], [ 'snow white' ] ],
+		'gray'       => [ [ 'charcoal', 'slate', 'graphite', 'pewter', 'taupe' ], [ 'heather gray', 'heather grey', 'ash gray', 'ash grey' ] ],
+		'beige'      => [ [ 'sand', 'oatmeal', 'nude', 'stone', 'ecru', 'tan', 'taupe' ], [] ],
+		'metallic'   => [ [ 'gold', 'silver', 'bronze', 'copper', 'champagne' ], [ 'rose gold' ] ],
+		'multicolor' => [ [ 'multi', 'multicolor', 'rainbow', 'assorted' ], [ 'multi color' ] ],
+	];
+}
+
+/**
+ * Shade words that almost always mean the color, pointing back to the basic color ("onyx" → Black).
+ * Ambiguous shades (coffee, wine, olive, sand, rose, cream, gold, charcoal, ivory, ebony, mint, plum, navy) are not here.
+ *
+ * @return array<string, string[]>
+ */
+function fw_si_wc_color_point_back(): array {
+	return [
+		'black'  => [ 'onyx', 'jet black' ],
+		'red'    => [ 'crimson', 'scarlet' ],
+		'blue'   => [ 'cobalt' ],
+		'purple' => [ 'lavender', 'violet', 'lilac' ],
+		'pink'   => [ 'fuchsia', 'magenta' ],
+		'green'  => [ 'emerald' ],
+		'white'  => [ 'eggshell', 'off white' ],
+	];
+}
+
+/**
+ * The words a shopper types for each basic color.
+ *
+ * @return array<string, string[]>
+ */
+function fw_si_wc_color_spellings(): array {
+	$out = [];
+	foreach ( array_keys( fw_si_wc_color_families() ) as $family ) {
+		$out[ $family ] = [ $family ];
+	}
+	$out['gray']       = [ 'gray', 'grey' ];
+	$out['multicolor'] = [ 'multicolor', 'multi', 'rainbow' ];
+	return $out;
+}
+
+/**
+ * Phrases ending in a basic color word ("royal blue", "dark green"). They always mean that color, so each one
+ * is written under the store color it should check (see fw_si_wc_color_alias_entries).
+ *
+ * @return array<string, string[]> Basic color => phrases.
+ */
+function fw_si_wc_color_phrases(): array {
+	$spellings = fw_si_wc_color_spellings();
+	$out       = [];
+	foreach ( fw_si_wc_color_families() as $family => $shades ) {
+		foreach ( $shades[1] as $phrase ) {
+			foreach ( $spellings[ $family ] as $w ) {
+				if ( substr( $phrase, -strlen( ' ' . $w ) ) === ' ' . $w ) {
+					$out[ $family ][] = $phrase;
+				}
+			}
+		}
+	}
+	foreach ( [ 'red', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink', 'brown', 'gray' ] as $family ) {
+		foreach ( $spellings[ $family ] as $w ) {
+			$out[ $family ][] = 'light ' . $w;
+			$out[ $family ][] = 'dark ' . $w;
+		}
+	}
+	return $out;
+}
+
+/**
+ * Words a shopper types for one color, from the built-in list: the basic words that reach it ("olive" ← green,
+ * "light blue" ← blue) and, for a basic color, the shade words that point back ("black" ← onyx).
+ *
+ * @param string $label Color name.
+ * @return string[]
+ */
+function fw_si_wc_color_words_for( string $label ): array {
+	$name  = fw_si_wc_normalize_alias_phrase( $label );
+	$has   = static function ( string $haystack, string $phrase ): bool {
+		return strpos( ' ' . $haystack . ' ', ' ' . $phrase . ' ' ) !== false;
+	};
+	$typed = fw_si_wc_color_spellings();
+	$out   = [];
+	foreach ( fw_si_wc_color_families() as $family => $shades ) {
+		$words    = $typed[ $family ];
+		$is_basic = in_array( $name, $words, true );
+		if ( $is_basic ) {
+			// The basic color itself: its other spelling and the shade words that point back.
+			foreach ( $words as $w ) {
+				if ( $w !== $name ) {
+					$out[] = $w;
+				}
+			}
+			foreach ( fw_si_wc_color_point_back()[ $family ] ?? [] as $w ) {
+				$out[] = $w;
+			}
+			continue;
+		}
+		$reached = false;
+		foreach ( $words as $w ) {
+			$reached = $reached || $has( $name, $w );
+		}
+		foreach ( $shades[0] as $s ) {
+			$reached = $reached || $name === $s || $has( $name, $s );
+		}
+		foreach ( $shades[1] as $p ) {
+			$reached = $reached || $has( $name, $p );
+		}
+		if ( $reached ) {
+			foreach ( $words as $w ) {
+				$out[] = $w;
+			}
+		}
+	}
+	return array_values( array_unique( $out ) );
+}
+
+/**
+ * Color entries for the alias box: the store's own colors first, then every other color in the built-in list
+ * (used as soon as the store adds that color).
+ *
+ * @return array{sold: array<string, string[]>, more: array<string, string[]>}
+ */
+function fw_si_wc_color_alias_entries(): array {
+	$sold  = [];
+	$names = [];
+	foreach ( fw_si_wc_store_colors() as $slug => $label ) {
+		$sold[ $slug ] = fw_si_wc_color_words_for( $label );
+		$names[ fw_si_wc_normalize_alias_phrase( $label ) ] = (string) $slug;
+	}
+	// "royal blue" goes under a store shade it names ("navy blue" → Navy), else the basic color ("royal blue"
+	// → Blue), else every color the basic word reaches. A phrase that is a store color's own name needs no line.
+	$spellings = fw_si_wc_color_spellings();
+	foreach ( fw_si_wc_color_phrases() as $family => $phrases ) {
+		$own = null;
+		foreach ( $spellings[ $family ] as $w ) {
+			if ( $own === null && isset( $names[ $w ] ) ) {
+				$own = $names[ $w ];
+			}
+		}
+		foreach ( array_unique( $phrases ) as $phrase ) {
+			if ( isset( $names[ $phrase ] ) ) {
+				continue;
+			}
+			$targets = [];
+			foreach ( $names as $name => $slug ) {
+				if ( ! in_array( $name, $spellings[ $family ], true ) && strpos( ' ' . $phrase . ' ', ' ' . $name . ' ' ) !== false ) {
+					$targets[] = $slug;
+				}
+			}
+			if ( $targets === [] && $own !== null ) {
+				$targets[] = $own;
+			}
+			if ( $targets === [] ) {
+				foreach ( $sold as $slug => $words ) {
+					if ( array_intersect( $spellings[ $family ], $words ) !== [] ) {
+						$targets[] = (string) $slug;
+					}
+				}
+			}
+			foreach ( $targets as $slug ) {
+				if ( ! in_array( $phrase, $sold[ $slug ], true ) ) {
+					$sold[ $slug ][] = $phrase;
+				}
+			}
+		}
+	}
+	$more = [];
+	$list = [];
+	foreach ( fw_si_wc_color_families() as $family => $shades ) {
+		$list[] = $family === 'multicolor' ? '' : $family;
+		foreach ( array_merge( $shades[0], $shades[1] ) as $shade ) {
+			$list[] = $shade;
+		}
+	}
+	foreach ( array_unique( array_filter( $list ) ) as $color ) {
+		if ( isset( $names[ $color ] ) || in_array( $color, [ 'metallic' ], true ) ) {
+			continue;
+		}
+		$words = fw_si_wc_color_words_for( $color );
+		if ( $words !== [] ) {
+			$more[ sanitize_title( $color ) ] = $words;
+		}
+	}
+	return [ 'sold' => $sold, 'more' => $more ];
+}
+
+/**
+ * Add the built-in color words to an alias list without reordering it: new lines go under their existing
+ * entry; colors the list does not have yet are added at the end ("Colors you sell", then "More colors").
+ *
+ * @param string $raw Alias box text.
+ * @return array{0: string, 1: int} New text and the number of lines added.
+ */
+function fw_si_wc_merge_color_lines( string $raw ): array {
+	$lines   = preg_split( '/\r\n|\r|\n/', $raw );
+	$lines   = is_array( $lines ) ? $lines : [];
+	$have    = fw_si_wc_parse_alias_text( $raw );
+	$last    = [];
+	$current = null;
+	foreach ( $lines as $i => $line ) {
+		$st = trim( (string) $line );
+		if ( substr( $st, -1 ) === ':' && $st[0] !== '#' && $st[0] !== '-' ) {
+			$current          = fw_si_wc_normalize_alias_phrase( rtrim( $st, ':' ) );
+			$last[ $current ] = $i;
+		} elseif ( $current !== null && preg_match( '/^-\s*\S/', $st ) ) {
+			$last[ $current ] = $i;
+		} elseif ( $st === '' || $st[0] === '#' ) {
+			$current = null;
+		}
+	}
+	$entries = fw_si_wc_color_alias_entries();
+	$inserts = [];
+	$append  = [ 'sold' => [], 'more' => [] ];
+	$added   = 0;
+	foreach ( $entries as $part => $map ) {
+		foreach ( $map as $slug => $words ) {
+			$key   = fw_si_wc_normalize_alias_phrase( (string) $slug );
+			$known = $have[ $key ] ?? [];
+			$fresh = array_values( array_diff( $words, $known ) );
+			if ( isset( $last[ $key ] ) ) {
+				if ( $fresh !== [] ) {
+					$inserts[ $last[ $key ] ] = array_merge( $inserts[ $last[ $key ] ] ?? [], $fresh );
+					$added += count( $fresh );
+				}
+			} else {
+				$append[ $part ][ $slug ] = $words;
+				$added                   += max( 1, count( $words ) );
+			}
+		}
+	}
+	$out = [];
+	foreach ( $lines as $i => $line ) {
+		$out[] = $line;
+		foreach ( $inserts[ $i ] ?? [] as $w ) {
+			$out[] = '- ' . $w;
+		}
+	}
+	$headings = [
+		'sold' => '# --- Colors you sell ---',
+		'more' => '# --- More colors (used as soon as you add the color) ---',
+	];
+	foreach ( $append as $part => $map ) {
+		if ( $map === [] ) {
+			continue;
+		}
+		if ( $out !== [] && trim( (string) end( $out ) ) !== '' ) {
+			$out[] = '';
+		}
+		$out[] = $headings[ $part ];
+		foreach ( $map as $slug => $words ) {
+			$out[] = $slug . ':';
+			foreach ( $words as $w ) {
+				$out[] = '- ' . $w;
+			}
+		}
+		$out[] = '';
+	}
+	return [ rtrim( implode( "\n", $out ) ) . "\n", $added ];
+}
+
+/**
+ * Parse alias text into normalized entry => normalized phrases (no filter, no cache).
+ *
+ * @param string $raw Alias box text.
+ * @return array<string, string[]>
+ */
+function fw_si_wc_parse_alias_text( string $raw ): array {
+	$map     = [];
+	$current = null;
+	foreach ( preg_split( '/\r\n|\r|\n/', $raw ) ?: [] as $line ) {
+		$line = trim( (string) $line );
+		if ( $line === '' || $line[0] === '#' ) {
+			continue;
+		}
+		if ( substr( $line, -1 ) === ':' ) {
+			$current         = fw_si_wc_normalize_alias_phrase( rtrim( $line, ':' ) );
+			$map[ $current ] = $map[ $current ] ?? [];
+			continue;
+		}
+		if ( $current !== null && preg_match( '/^-\s*(.+)$/', $line, $m ) ) {
+			$map[ $current ][] = fw_si_wc_normalize_alias_phrase( $m[1] );
+		}
+	}
+	return $map;
+}
+
+/**
+ * The store's color options (WooCommerce attributes named Color / Colour): slug => name.
+ *
+ * @return array<string, string>
+ */
+function fw_si_wc_store_colors(): array {
+	static $cached = null;
+	if ( $cached !== null ) {
+		return $cached;
+	}
+	$cached = [];
+	if ( ! function_exists( 'wc_get_attribute_taxonomies' ) ) {
+		return $cached;
+	}
+	foreach ( (array) wc_get_attribute_taxonomies() as $tax ) {
+		$name  = isset( $tax->attribute_name ) ? strtolower( (string) $tax->attribute_name ) : '';
+		$label = isset( $tax->attribute_label ) ? strtolower( (string) $tax->attribute_label ) : '';
+		if ( ! preg_match( '/colou?r/', $name . ' ' . $label ) ) {
+			continue;
+		}
+		$taxonomy = function_exists( 'wc_attribute_taxonomy_name' ) ? wc_attribute_taxonomy_name( $name ) : 'pa_' . $name;
+		if ( ! taxonomy_exists( $taxonomy ) ) {
+			continue;
+		}
+		$terms = get_terms( [ 'taxonomy' => $taxonomy, 'hide_empty' => true, 'number' => 200 ] );
+		if ( is_array( $terms ) ) {
+			foreach ( $terms as $term ) {
+				if ( is_object( $term ) ) {
+					$cached[ strtolower( (string) $term->slug ) ] = (string) $term->name;
+				}
+			}
+		}
+	}
+	return $cached;
+}
+
+/**
+ * Slugs of the store's color options (WooCommerce attributes named Color / Colour), for the starter list.
+ *
+ * @return string[]
+ */
+function fw_si_wc_store_color_slugs(): array {
+	static $cached = null;
+	if ( $cached !== null ) {
+		return $cached;
+	}
+	if ( ! function_exists( 'wc_get_attribute_taxonomies' ) ) {
+		$cached = [];
+		return $cached;
+	}
+	$out = [];
+	foreach ( (array) wc_get_attribute_taxonomies() as $tax ) {
+		$name  = isset( $tax->attribute_name ) ? strtolower( (string) $tax->attribute_name ) : '';
+		$label = isset( $tax->attribute_label ) ? strtolower( (string) $tax->attribute_label ) : '';
+		if ( ! preg_match( '/colou?r/', $name . ' ' . $label ) ) {
+			continue;
+		}
+		$taxonomy = function_exists( 'wc_attribute_taxonomy_name' ) ? wc_attribute_taxonomy_name( $name ) : 'pa_' . $name;
+		if ( ! taxonomy_exists( $taxonomy ) ) {
+			continue;
+		}
+		$terms = get_terms( [ 'taxonomy' => $taxonomy, 'hide_empty' => true, 'number' => 200, 'fields' => 'slugs' ] );
+		if ( is_array( $terms ) ) {
+			foreach ( $terms as $slug ) {
+				$out[] = strtolower( (string) $slug );
+			}
+		}
+	}
+	$cached = array_values( array_unique( $out ) );
+	return $cached;
 }
 
 /**
@@ -122,10 +485,245 @@ function fw_si_wc_get_variant_aliases_raw(): string {
  * @return string Lowercase, hyphens→spaces, collapsed whitespace.
  */
 function fw_si_wc_normalize_alias_phrase( string $text ): string {
+	if ( function_exists( 'fw_si_fold_typography' ) ) {
+		$text = fw_si_fold_typography( $text );
+	}
 	$text = strtolower( $text );
 	$text = str_replace( [ '-', '_' ], ' ', $text );
 	$text = preg_replace( '/\s+/', ' ', $text );
 	return is_string( $text ) ? trim( $text ) : '';
+}
+
+/**
+ * Number + unit phrases shoppers type ("16 oz", "256 gb", "12oz") for option-name matching.
+ *
+ * @param string $q_norm Normalized query (spaces, lowercased).
+ * @return list<string> Distinct phrases, longest first.
+ */
+function fw_si_wc_query_measure_phrases( string $q_norm ): array {
+	if ( $q_norm === '' || ! preg_match( '/\d/', $q_norm ) ) {
+		return [];
+	}
+	$units = 'oz|lb|lbs|pound|pounds|kg|g|mg|ml|l|cl|dl|qt|pt|gal|gb|tb|mb|kb|mm|cm|m|in|ft|hz|khz|mhz|ghz|v|w|wh|mah|mp';
+	$out   = [];
+	$norm_unit = static function ( string $u ): string {
+		$u = strtolower( $u );
+		if ( $u === 'pound' || $u === 'pounds' || $u === 'lbs' ) {
+			return 'lb';
+		}
+		return $u;
+	};
+	if ( preg_match_all( '/\b(\d+(?:\.\d+)?)\s+(' . $units . ')\b/u', $q_norm, $m, PREG_SET_ORDER ) ) {
+		foreach ( $m as $row ) {
+			$u     = $norm_unit( (string) $row[2] );
+			$out[] = $row[1] . ' ' . $u;
+			$out[] = $row[1] . $u;
+			// Keep the typed unit too so "1 pound" still matches a label that says pound.
+			if ( $u !== strtolower( (string) $row[2] ) ) {
+				$out[] = $row[1] . ' ' . strtolower( (string) $row[2] );
+				$out[] = $row[1] . strtolower( (string) $row[2] );
+			}
+		}
+	}
+	if ( preg_match_all( '/\b(\d+(?:\.\d+)?)(' . $units . ')\b/u', $q_norm, $m, PREG_SET_ORDER ) ) {
+		foreach ( $m as $row ) {
+			$u     = $norm_unit( (string) $row[2] );
+			$out[] = $row[1] . $u;
+			$out[] = $row[1] . ' ' . $u;
+			if ( $u !== strtolower( (string) $row[2] ) ) {
+				$out[] = $row[1] . strtolower( (string) $row[2] );
+				$out[] = $row[1] . ' ' . strtolower( (string) $row[2] );
+			}
+		}
+	}
+	// Size-system prefixes ("eu 42", "us10") — same extraction as number+unit so longer queries can match.
+	$systems = 'eu|us|uk|jp|au|br|kr|cn';
+	if ( preg_match_all( '/\b(' . $systems . ')\s+(\d+(?:\.\d+)?)\b/u', $q_norm, $m, PREG_SET_ORDER ) ) {
+		foreach ( $m as $row ) {
+			$out[] = $row[1] . ' ' . $row[2];
+			$out[] = $row[1] . $row[2];
+		}
+	}
+	if ( preg_match_all( '/\b(' . $systems . ')(\d+(?:\.\d+)?)\b/u', $q_norm, $m, PREG_SET_ORDER ) ) {
+		foreach ( $m as $row ) {
+			$out[] = $row[1] . $row[2];
+			$out[] = $row[1] . ' ' . $row[2];
+		}
+	}
+	$out = array_values( array_unique( array_filter( $out ) ) );
+	usort(
+		$out,
+		static function ( $a, $b ) {
+			return strlen( (string) $b ) - strlen( (string) $a );
+		}
+	);
+	return $out;
+}
+
+/**
+ * Live WooCommerce attribute terms (slug + normalized name/slug forms) for preselect matching.
+ *
+ * @return list<array{slug:string,norms:list<string>}>
+ */
+function fw_si_wc_attribute_term_match_rows(): array {
+	static $rows = null;
+	if ( $rows !== null ) {
+		return $rows;
+	}
+	$rows = [];
+	if ( ! function_exists( 'wc_get_attribute_taxonomies' ) || ! function_exists( 'get_terms' ) ) {
+		return $rows;
+	}
+	$taxes = wc_get_attribute_taxonomies();
+	if ( ! is_array( $taxes ) ) {
+		return $rows;
+	}
+	foreach ( $taxes as $tax_obj ) {
+		$name = isset( $tax_obj->attribute_name ) ? (string) $tax_obj->attribute_name : '';
+		if ( $name === '' ) {
+			continue;
+		}
+		$taxonomy = function_exists( 'wc_attribute_taxonomy_name' )
+			? wc_attribute_taxonomy_name( $name )
+			: 'pa_' . $name;
+		$terms = get_terms(
+			[
+				'taxonomy'   => $taxonomy,
+				'hide_empty' => false,
+			]
+		);
+		if ( ! is_array( $terms ) ) {
+			continue;
+		}
+		foreach ( $terms as $term ) {
+			if ( ! is_object( $term ) || empty( $term->slug ) ) {
+				continue;
+			}
+			$slug = strtolower( (string) $term->slug );
+			$norms = [];
+			foreach ( [ (string) ( $term->name ?? '' ), $slug ] as $raw ) {
+				$n = fw_si_wc_normalize_alias_phrase( $raw );
+				if ( $n !== '' ) {
+					$norms[ $n ] = true;
+					$compact     = str_replace( ' ', '', $n );
+					if ( $compact !== '' && $compact !== $n ) {
+						$norms[ $compact ] = true;
+					}
+				}
+			}
+			if ( $norms === [] ) {
+				continue;
+			}
+			$rows[] = [
+				'slug'  => $slug,
+				'norms' => array_keys( $norms ),
+			];
+		}
+	}
+	return $rows;
+}
+
+/**
+ * Option slugs whose name/slug contains a typed measure ("16 oz" → grande-16-oz) or equals the query.
+ *
+ * @param string $q_norm Normalized full query.
+ * @return array<string,true>
+ */
+function fw_si_wc_query_slugs_from_attribute_terms( string $q_norm ): array {
+	$wanted = [];
+	if ( $q_norm === '' ) {
+		return $wanted;
+	}
+	$phrases = fw_si_wc_query_measure_phrases( $q_norm );
+	// Exact whole-query match against an option label (e.g. "grande 16 oz").
+	if ( ! in_array( $q_norm, $phrases, true ) ) {
+		$phrases[] = $q_norm;
+	}
+	$q_compact = str_replace( ' ', '', $q_norm );
+	if ( $q_compact !== '' && $q_compact !== $q_norm && ! in_array( $q_compact, $phrases, true ) ) {
+		$phrases[] = $q_compact;
+	}
+	// Each typed word vs option name ("grande sage" → sage), not only the full string.
+	$word_exact = [];
+	foreach ( preg_split( '/\s+/', $q_norm ) ?: [] as $tok ) {
+		$tok = (string) $tok;
+		if ( $tok === '' ) {
+			continue;
+		}
+		// Skip 1–2 letter filler ("oz", "in"); aliases still cover xl/xs/etc.
+		if ( strlen( $tok ) < 3 && ! preg_match( '/\d/', $tok ) ) {
+			continue;
+		}
+		$word_exact[ $tok ] = true;
+	}
+
+	foreach ( fw_si_wc_attribute_term_match_rows() as $row ) {
+		$slug  = $row['slug'];
+		$norms = $row['norms'];
+		$hit   = false;
+		foreach ( $norms as $norm ) {
+			// Full query, compact form, or any typed word equals the option name/slug ("sage").
+			if (
+				$norm === $q_norm
+				|| ( $q_compact !== '' && $norm === $q_compact )
+				|| isset( $word_exact[ $norm ] )
+			) {
+				$hit = true;
+				break;
+			}
+			// Multi-word digit-bearing labels inside a longer query ("nike eu 42 black" → eu-42).
+			if ( strpos( $norm, ' ' ) === false || ! preg_match( '/\d/', $norm ) ) {
+				continue;
+			}
+			if ( preg_match( '/(?:^|\s)' . preg_quote( $norm, '/' ) . '(?:\s|$)/', $q_norm ) ) {
+				$hit = true;
+				break;
+			}
+		}
+		if ( ! $hit ) {
+			foreach ( $phrases as $phrase ) {
+				if ( $phrase === '' || strlen( $phrase ) < 3 ) {
+					continue;
+				}
+				// Measure phrases and digit-bearing queries only for containment (avoid "oz" → every size).
+				if ( ! preg_match( '/\d/', $phrase ) ) {
+					continue;
+				}
+				foreach ( $norms as $norm ) {
+					if ( $phrase === $norm ) {
+						$hit = true;
+						break 2;
+					}
+					if ( strpos( $phrase, ' ' ) !== false ) {
+						if ( preg_match( '/(?:^|\s)' . preg_quote( $phrase, '/' ) . '(?:\s|$)/', $norm ) ) {
+							$hit = true;
+							break 2;
+						}
+					} elseif ( $norm === $phrase ) {
+						$hit = true;
+						break 2;
+					} else {
+						// Compact containment ("16oz" in "grande16oz") but not digit prefixes ("eu4" ↛ "eu40").
+						$compact = str_replace( ' ', '', $norm );
+						$pos     = ( $compact !== '' ) ? strpos( $compact, $phrase ) : false;
+						if ( $pos !== false ) {
+							$after = $pos + strlen( $phrase );
+							$before_ok = ( $pos === 0 || ! ctype_digit( $compact[ $pos - 1 ] ) );
+							$after_ok  = ( $after >= strlen( $compact ) || ! ctype_digit( $compact[ $after ] ) );
+							if ( $before_ok && $after_ok ) {
+								$hit = true;
+								break 2;
+							}
+						}
+					}
+				}
+			}
+		}
+		if ( $hit ) {
+			$wanted[ $slug ] = true;
+		}
+	}
+	return $wanted;
 }
 
 /**
@@ -215,15 +813,12 @@ function fw_si_wc_query_variant_option_slugs( string $query ): array {
 		return [];
 	}
 
-	$map = fw_si_wc_get_variant_alias_map();
-	if ( $map === [] ) {
-		return [];
-	}
-
 	$q_norm = fw_si_wc_normalize_alias_phrase( $query );
 	if ( $q_norm === '' ) {
 		return [];
 	}
+
+	$map = fw_si_wc_get_variant_alias_map();
 
 	// phrase (normalized) => list of canonical slugs.
 	$phrase_to_slugs = [];
@@ -337,6 +932,11 @@ function fw_si_wc_query_variant_option_slugs( string $query ): array {
 				}
 			}
 		}
+	}
+
+	// Option labels themselves: "16 oz" → Grande 16 oz (grande-16-oz) without a dedicated alias line.
+	foreach ( fw_si_wc_query_slugs_from_attribute_terms( $q_norm ) as $term_slug => $_true ) {
+		$add_slug( $wanted, (string) $term_slug );
 	}
 
 	/**

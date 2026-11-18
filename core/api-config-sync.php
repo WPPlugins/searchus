@@ -187,6 +187,16 @@ function fw_si_maybe_push_config_to_api_on_other_save( $old_value, $new_value ) 
 }
 
 /**
+ * The first save of an option never stored before runs add_option, not update_option.
+ *
+ * @param string $option Option name.
+ * @param mixed  $value  Saved value.
+ */
+function fw_si_maybe_push_config_to_api_on_first_save( $option, $value ) {
+  fw_si_maybe_push_config_to_api_on_other_save( '', $value );
+}
+
+/**
  * Push config when Smart 404 is toggled. Do not clear query cache — Smart 404 only controls whether
  * we show search results on 404 pages; it does not change which results the search service returns for a query.
  */
@@ -198,11 +208,22 @@ function fw_si_maybe_push_config_to_api_on_smart404_save( $old_value, $new_value
 }
 
 add_action( 'update_option_fw_si_config', 'fw_si_maybe_push_config_to_api_on_config_save', 10, 2 );
+// First save on a fresh install is add_option, not update_option (ST-004).
+add_action( 'add_option_fw_si_config', function ( $option, $value ) {
+  fw_si_maybe_push_config_to_api_on_config_save( [], $value );
+}, 10, 2 );
 add_action( 'update_option_fw_si_enabled_media_types', 'fw_si_maybe_push_config_to_api_on_other_save', 10, 2 );
 add_action( 'update_option_fw_si_include_logo_icon_placeholder_named_media', 'fw_si_sync_exclude_option_with_logo_include_save', 5, 2 );
 add_action( 'update_option_fw_si_include_logo_icon_placeholder_named_media', 'fw_si_maybe_push_config_to_api_on_other_save', 10, 2 );
 add_action( 'update_option_fw_si_intent_synonyms_raw', 'fw_si_maybe_push_config_to_api_on_other_save', 10, 2 );
 add_action( 'update_option_fw_si_wc_variant_aliases_raw', 'fw_si_maybe_push_config_to_api_on_other_save', 10, 2 );
+add_action( 'update_option_fw_si_short_words_keep_raw', 'fw_si_maybe_push_config_to_api_on_other_save', 10, 2 );
+add_action( 'update_option_fw_si_short_words_ignore_raw', 'fw_si_maybe_push_config_to_api_on_other_save', 10, 2 );
+add_action( 'update_option_fw_si_stop_words_raw', 'fw_si_maybe_push_config_to_api_on_other_save', 10, 2 );
+add_action( 'add_option_fw_si_intent_synonyms_raw', 'fw_si_maybe_push_config_to_api_on_first_save', 10, 2 );
+add_action( 'add_option_fw_si_wc_variant_aliases_raw', 'fw_si_maybe_push_config_to_api_on_first_save', 10, 2 );
+add_action( 'add_option_fw_si_short_words_keep_raw', 'fw_si_maybe_push_config_to_api_on_first_save', 10, 2 );
+add_action( 'add_option_fw_si_short_words_ignore_raw', 'fw_si_maybe_push_config_to_api_on_first_save', 10, 2 );
 add_action( 'update_option_fw_si_smart_404_enabled', 'fw_si_maybe_push_config_to_api_on_smart404_save', 10, 2 );
 add_action( 'update_option_fw_si_live_search', 'fw_si_maybe_push_config_to_api_on_live_save', 10, 2 );
 
@@ -229,7 +250,8 @@ function fw_si_maybe_push_config_to_api_on_live_save( $old_value, $new_value ) {
 }
 
 /**
- * API base URL (no trailing slash). Default https://api.funnelwon.com.
+ * Query API base URL (no trailing slash). Default https://query.searchus.io.
+ * Legacy installs may still store https://api.funnelwon.com — that remains valid during sunset.
  *
  * Returns empty string if the stored URL uses a non-HTTPS scheme (Sec-7g).
  * Callers already treat empty base URL as "no API available" and abort.
@@ -240,7 +262,7 @@ function fw_si_get_api_base_url() {
   $url = get_option( 'fw_si_api_base_url', '' );
   $url = is_string( $url ) ? trim( $url ) : '';
   if ( $url === '' ) {
-    return 'https://api.funnelwon.com';
+    return 'https://query.searchus.io';
   }
   $url = rtrim( $url, '/' );
   if ( strncmp( $url, 'https://', 8 ) !== 0 ) {
@@ -248,6 +270,78 @@ function fw_si_get_api_base_url() {
     return '';
   }
   return $url;
+}
+
+/**
+ * Index / embed worker API base URL (no trailing slash).
+ * ST013 dual-URL: search/config stay on Query; index/reindex/jobs use the worker.
+ *
+ * Empty option (pre-cutover): same host as Query so reindex keeps working while
+ * `index.searchus.io` has no Machine. At ST013 cutover, set the option (or flip
+ * this empty default) to https://index.searchus.io.
+ *
+ * Returns empty string if the stored URL uses a non-HTTPS scheme (Sec-7g).
+ *
+ * @return string
+ */
+function fw_si_get_worker_base_url() {
+  $url = get_option( 'fw_si_worker_base_url', '' );
+  $url = is_string( $url ) ? trim( $url ) : '';
+  if ( $url === '' ) {
+    // Pre-cutover safe default. Cutover target: https://index.searchus.io
+    return function_exists( 'fw_si_get_api_base_url' ) ? fw_si_get_api_base_url() : 'https://query.searchus.io';
+  }
+  $url = rtrim( $url, '/' );
+  if ( strncmp( $url, 'https://', 8 ) !== 0 ) {
+    fw_si_plugin_diagnostic_log( '[FW_SI] Sec-7g: Blocked non-HTTPS worker base URL. Only https:// is allowed.' );
+    return '';
+  }
+  return $url;
+}
+
+/**
+ * Whether this API path should use the worker base (ST013).
+ *
+ * @param string $path Path beginning with /v1/...
+ * @return bool
+ */
+function fw_si_path_uses_worker_base( $path ) {
+  $path = is_string( $path ) ? $path : '';
+  if ( $path === '' ) {
+    return false;
+  }
+  if ( $path[0] !== '/' ) {
+    $path = '/' . $path;
+  }
+  if ( strpos( $path, '/v1/index' ) === 0 ) {
+    return true;
+  }
+  if ( strpos( $path, '/v1/reindex' ) === 0 ) {
+    return true;
+  }
+  if ( strpos( $path, '/v1/jobs' ) === 0 ) {
+    return true;
+  }
+  if ( strpos( $path, '/v1/ai/suggest-config' ) === 0 ) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Resolve Query vs worker base for a path. If worker URL is blocked empty, fall back to Query.
+ *
+ * @param string $path API path (e.g. /v1/query or /v1/index).
+ * @return string Base URL with no trailing slash, or empty string.
+ */
+function fw_si_get_api_base_for_path( $path ) {
+  if ( function_exists( 'fw_si_path_uses_worker_base' ) && fw_si_path_uses_worker_base( $path ) ) {
+    $worker = function_exists( 'fw_si_get_worker_base_url' ) ? fw_si_get_worker_base_url() : '';
+    if ( $worker !== '' ) {
+      return $worker;
+    }
+  }
+  return function_exists( 'fw_si_get_api_base_url' ) ? fw_si_get_api_base_url() : '';
 }
 
 /**
@@ -528,12 +622,13 @@ function fw_si_build_config_payload_for_api() {
   // Image junk-name policy: API excludes unless user checks Include logo... (stored as include_*; invert for API).
   $payload['exclude_logo_icon_placeholder_named_media_assets'] = ! fw_si_get_include_logo_icon_placeholder_named_media();
   // Index post types (pages, posts, products) so API excludes unchecked types from payload
-  $index_pt = function_exists( 'fw_si_config' ) ? fw_si_config( 'index_post_types', [ 'page', 'post' ] ) : [ 'page', 'post' ];
+  $index_pt = function_exists( 'fw_si_config' ) ? fw_si_config( 'index_post_types', [ 'page', 'post', 'product' ] ) : [ 'page', 'post', 'product' ];
   if ( ! is_array( $index_pt ) || empty( $index_pt ) ) {
     $index_pt = [ 'page', 'post' ];
   }
   $payload['index_post_types'] = array_values( $index_pt );
   $payload['page_on_front'] = (int) get_option( 'page_on_front', 0 );
+  $payload['inbound_links'] = function_exists( 'fw_si_inbound_links_enabled' ) && fw_si_inbound_links_enabled();
   // Smart 404: so API and plugin can align behavior
   $payload['smart_404_enabled'] = (bool) get_option( 'fw_si_smart_404_enabled', true );
   // Synonyms: so API has current map for query-time expansion without requiring reindex
@@ -543,7 +638,10 @@ function fw_si_build_config_payload_for_api() {
   } else {
     $payload['synonym_map'] = [];
   }
-  // Stop words: from Crawl > Exclusion UI; API uses them during tokenization (index + query).
+  // Variant Option Aliases (Ecommerce → WooCommerce): the search service turns typed words into checked filters
+  // with them ("large" → L, "sandstone" → Tan). Saving that box pushes this config again.
+  $payload['variant_alias_map'] = function_exists( 'fw_si_wc_get_variant_alias_map' ) ? (object) fw_si_wc_get_variant_alias_map() : (object) [];
+  // Stop words: Intent → Words; API uses them during tokenization (index + query).
   $stop_raw = get_option( defined( 'FW_SI_OPTION_STOP_WORDS' ) ? FW_SI_OPTION_STOP_WORDS : 'fw_si_stop_words_raw', '' );
   $stop_raw = is_string( $stop_raw ) ? $stop_raw : '';
   // Empty matches what the settings screen shows: the plugin default list.
@@ -554,6 +652,9 @@ function fw_si_build_config_payload_for_api() {
   $payload['stop_words'] = array_values( array_unique( array_map( function ( $w ) {
     return strtolower( sanitize_text_field( $w ) );
   }, $stop_lines ) ) );
+  // Short words keep/ignore (Intent → Words). Applied on the next full reindex when the API rebuilds the site list.
+  $payload['short_words_keep']   = function_exists( 'fw_si_short_words_keep_list' ) ? fw_si_short_words_keep_list() : [];
+  $payload['short_words_ignore'] = function_exists( 'fw_si_short_words_ignore_list' ) ? fw_si_short_words_ignore_list() : [];
   return $payload;
 }
 

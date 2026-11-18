@@ -1,15 +1,17 @@
 /**
- * SERP product facet drawer: open/close, live secondary facets, Apply URL.
+ * SERP product facet drawer: open/close, live counts, Apply URL.
  *
- * Secondary facets (price / attrs / sizes) rebuild immediately when category
- * checkboxes change, using an embedded product index (no Apply required for UI).
- * Apply still navigates with CSV query params for server-side filtering.
+ * Counts update as boxes are checked, from the same product facts and rule the
+ * server uses. Apply navigates with CSV query params for server-side filtering.
  */
 (function () {
   'use strict';
 
   var PRICE_INPUT_FLOOR = 0;
   var PRICE_INPUT_CEILING = 100000000;
+  // Box key → category ids the typed words paired it with ("attr:pa_color:red" → [shoes]). Empty when not grouped.
+  var groupPins = {};
+  var groupCats = [];
 
   var APPAREL_SIZES = {
     xxxs: 1, xxs: 2, xs: 3, s: 4, m: 5, l: 6, xl: 7, xxl: 8, xxxl: 9, xxxxl: 10,
@@ -50,118 +52,57 @@
     return 'other';
   }
 
-  function sortSizeOpts(list, family) {
-    list = list.slice();
-    list.sort(function (a, b) {
-      if (family === 'footwear') {
-        var na = parseFloat(a.slug);
-        var nb = parseFloat(b.slug);
-        if (!isNaN(na) && !isNaN(nb) && na !== nb) {
-          return na - nb;
-        }
-      } else {
-        var oa = APPAREL_SIZES[String(a.slug).toLowerCase()];
-        var ob = APPAREL_SIZES[String(b.slug).toLowerCase()];
-        if (oa != null && ob != null && oa !== ob) {
-          return oa - ob;
-        }
-        if (oa != null && ob == null) {
-          return -1;
-        }
-        if (oa == null && ob != null) {
-          return 1;
-        }
-      }
-      if (b.count !== a.count) {
-        return b.count - a.count;
-      }
-      return String(a.label).localeCompare(String(b.label));
-    });
-    return list;
+  var moneyFmt = null;
+
+  /** The store's price format, read from two samples ("$1.00", "$1,000.00"): symbol, decimals, separators. */
+  function setMoneyFormat(one, thousand) {
+    var m = /^(.*?)1(\D?)(0*)(.*)$/.exec(String(one || ''));
+    if (!m) {
+      return;
+    }
+    var t = /1(\D?)000/.exec(String(thousand || ''));
+    var places = m[3].length;
+    moneyFmt = {
+      pre: m[1],
+      dec: places ? m[2] : '',
+      places: places,
+      post: places ? m[4] : m[2] + m[4],
+      sep: t ? t[1] : ''
+    };
   }
 
   function money(n) {
-    return String(Math.round(Number(n) || 0));
+    var v = Number(n) || 0;
+    if (!moneyFmt) {
+      return String(Math.round(v));
+    }
+    var parts = v.toFixed(moneyFmt.places).split('.');
+    var whole = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, moneyFmt.sep);
+    return moneyFmt.pre + whole + (moneyFmt.places ? moneyFmt.dec + parts[1] : '') + moneyFmt.post;
   }
 
-  function fmtMoney(i18n, a, b) {
-    var tpl = (i18n && i18n.price_sep) || '%1$s – %2$s';
-    return tpl.replace('%1$s', money(a)).replace('%2$s', money(b));
-  }
-
-  function productInCats(product, catIds) {
-    if (!catIds.length) {
-      return false;
+  function sizeBucket(family, slug) {
+    family = String(family || 'unknown').toLowerCase();
+    if (family === 'footwear' || family === 'hat' || family === 'apparel') {
+      return family;
     }
-    var set = {};
-    (product.cats || []).forEach(function (c) {
-      set[String(c)] = true;
-    });
-    for (var i = 0; i < catIds.length; i++) {
-      if (set[String(catIds[i])]) {
-        return true;
-      }
+    if (family === 'accessory') {
+      return null;
     }
-    return false;
+    var sk = sizeKind(slug);
+    if (sk === 'shoe') {
+      return 'footwear';
+    }
+    if (sk === 'apparel') {
+      return 'apparel';
+    }
+    return null;
   }
 
   function readChecked(form, sel) {
     return qsa(form, sel).map(function (el) {
       return el.value;
     }).filter(Boolean);
-  }
-
-  function collectDrawerSelection(form, preserved) {
-    preserved = preserved || {};
-    var attrs = {};
-    qsa(form, 'input[data-fw-si-facet="attr"]:checked').forEach(function (el) {
-      var tax = el.getAttribute('data-fw-si-attr-tax') || '';
-      if (!tax || !el.value) {
-        return;
-      }
-      if (!attrs[tax]) {
-        attrs[tax] = [];
-      }
-      attrs[tax].push(el.value);
-    });
-    Object.keys(preserved.attrs || {}).forEach(function (tax) {
-      if (!attrs[tax]) {
-        attrs[tax] = (preserved.attrs[tax] || []).slice();
-      }
-    });
-
-    var sizeApparel = readChecked(form, 'input[data-fw-si-facet="size"][data-fw-si-size-family="apparel"]:checked');
-    var sizeFootwear = readChecked(form, 'input[data-fw-si-facet="size"][data-fw-si-size-family="footwear"]:checked');
-    var sizeHat = readChecked(form, 'input[data-fw-si-facet="size"][data-fw-si-size-family="hat"]:checked');
-    if (!sizeApparel.length && preserved.size_apparel) {
-      sizeApparel = preserved.size_apparel.slice();
-    }
-    if (!sizeFootwear.length && preserved.size_footwear) {
-      sizeFootwear = preserved.size_footwear.slice();
-    }
-    if (!sizeHat.length && preserved.size_hat) {
-      sizeHat = preserved.size_hat.slice();
-    }
-
-    var minEl = qs(form, '[data-fw-si-price-min]');
-    var maxEl = qs(form, '[data-fw-si-price-max]');
-    var min = minEl ? parseFloat(minEl.value) : NaN;
-    var max = maxEl ? parseFloat(maxEl.value) : NaN;
-    if (isNaN(min) && preserved.min != null && preserved.min !== '') {
-      min = parseFloat(preserved.min);
-    }
-    if (isNaN(max) && preserved.max != null && preserved.max !== '') {
-      max = parseFloat(preserved.max);
-    }
-
-    return {
-      attrs: attrs,
-      size_apparel: sizeApparel,
-      size_footwear: sizeFootwear,
-      size_hat: sizeHat,
-      min: isNaN(min) ? null : min,
-      max: isNaN(max) ? null : max
-    };
   }
 
   function isSlugSelected(slug, selected) {
@@ -181,284 +122,706 @@
     return false;
   }
 
-  function safeClass(s) {
-    return String(s).replace(/[^a-zA-Z0-9_-]+/g, '-');
+  function keysOf(obj) {
+    return obj && typeof obj === 'object' ? Object.keys(obj) : [];
   }
 
-  function buildSecondaryHtml(products, attrLabels, i18n, selection) {
-    selection = selection || {};
-    var attrCounts = {};
-    var sizeApp = {};
-    var sizeShoe = {};
-    var sizeHat = {};
-    var priceMin = null;
-    var priceMax = null;
-    var pricedN = 0;
-    var maxOpts = 30;
-    var attrPri = { pa_color: 100, pa_colour: 100, pa_brand: 90, product_brand: 90 };
+  /** Current drawer choices, in the same shape the server parses from the URL. */
+  function readSelection(form) {
+    var sel = { cats: [], attrs: {}, size_apparel: [], size_footwear: [], size_hat: [], min: null, max: null };
+    sel.cats = readChecked(form, 'input[data-fw-si-facet="cat"]:checked').map(function (v) {
+      return parseInt(v, 10);
+    }).filter(function (n) {
+      return n > 0;
+    });
+    qsa(form, 'input[data-fw-si-facet="attr"]:checked').forEach(function (el) {
+      var tax = el.getAttribute('data-fw-si-attr-tax') || '';
+      if (tax && el.value) {
+        (sel.attrs[tax] = sel.attrs[tax] || []).push(el.value);
+      }
+    });
+    qsa(form, 'input[data-fw-si-facet="size"]:checked').forEach(function (el) {
+      var fam = el.getAttribute('data-fw-si-size-family') || '';
+      if (sel['size_' + fam] && el.value) {
+        sel['size_' + fam].push(el.value);
+      }
+    });
+    var minEl = qs(form, '[data-fw-si-price-min]');
+    var maxEl = qs(form, '[data-fw-si-price-max]');
+    if (minEl) {
+      var vMin = parseFloat(minEl.value);
+      if (!isNaN(vMin) && vMin > 0.5) {
+        sel.min = vMin;
+      }
+    }
+    if (maxEl) {
+      var vMax = parseFloat(maxEl.value);
+      var defMax = parseFloat(maxEl.getAttribute('data-default-max') || '');
+      if (!isNaN(vMax) && (isNaN(defMax) || vMax + 0.5 < defMax)) {
+        sel.max = vMax;
+      }
+    }
+    return sel;
+  }
 
-    function sizeBucketForProduct(family, slug) {
-      family = String(family || 'unknown').toLowerCase();
-      if (family === 'footwear') {
-        return 'footwear';
-      }
-      if (family === 'hat') {
-        return 'hat';
-      }
-      if (family === 'apparel') {
-        return 'apparel';
-      }
-      if (family === 'accessory') {
-        return null;
-      }
-      var sk = sizeKind(slug);
-      if (sk === 'shoe') {
-        return 'footwear';
-      }
-      if (sk === 'apparel') {
-        return 'apparel';
-      }
+  /** Whether a product comes in one option: key "attr:<tax>" or "size_<bucket>" (search service _offers). */
+  function offers(f, key, slug) {
+    if (key.indexOf('attr:') === 0) {
+      return keysOf((f.attrs && f.attrs[key.slice(5)]) || {}).some(function (s) {
+        return isSlugSelected(s, [slug]);
+      });
+    }
+    return keysOf(f.sizes).some(function (s) {
+      return isSlugSelected(s, [slug]) && sizeBucket(f.family, s) === key.slice(5);
+    });
+  }
+
+  /**
+   * Same as the search service's category_scope(): with checked categories, which categories each checked
+   * option is offered in among `facts`. With two or more checked categories, an option group limits only the
+   * checked categories that come in a checked option of it ("medium hats and backpacks": every backpack).
+   */
+  function categoryScope(facts, sel) {
+    if (!sel.cats.length) {
       return null;
     }
+    var cats = {};
+    sel.cats.forEach(function (c) {
+      cats[c] = true;
+    });
+    var wanted = [];
+    keysOf(sel.attrs).forEach(function (tax) {
+      (sel.attrs[tax] || []).forEach(function (slug) {
+        wanted.push(['attr:' + tax, 'attr:' + tax, slug]);
+      });
+    });
+    ['size_apparel', 'size_footwear', 'size_hat'].forEach(function (k) {
+      (sel[k] || []).forEach(function (slug) {
+        wanted.push([k, 'size', slug]);
+      });
+    });
+    var limits = {};
+    wanted.forEach(function (w) {
+      limits[w[1]] = limits[w[1]] || {};
+    });
+    facts.forEach(function (f) {
+      wanted.forEach(function (w) {
+        if (offers(f, w[0], w[2])) {
+          (f.cats || []).forEach(function (c) {
+            limits[w[1]][c] = true;
+          });
+        }
+      });
+    });
+    return { cats: cats, n: sel.cats.length, limits: limits };
+  }
 
-    products.forEach(function (p) {
-      if (p.price != null && p.price !== '') {
-        var pr = Number(p.price);
-        if (!isNaN(pr)) {
-          pricedN++;
-          priceMin = priceMin == null ? pr : Math.min(priceMin, pr);
-          priceMax = priceMax == null ? pr : Math.max(priceMax, pr);
+  /** Option groups that don't limit this product: none of its checked categories come in a checked option. */
+  function freeGroups(f, scope, anyCat) {
+    var free = {};
+    if (!scope) {
+      return free;
+    }
+    var mine = (f.cats || []).filter(function (c) {
+      return anyCat || scope.cats[c];
+    });
+    if (!mine.length) {
+      return free;
+    }
+    keysOf(scope.limits).forEach(function (g) {
+      var hit = mine.some(function (c) {
+        return scope.limits[g][c];
+      });
+      if (!hit) {
+        free[g] = true;
+      }
+    });
+    return free;
+  }
+
+  /**
+   * Same rule as the search service's check_fact(): passes every checked group except `skip`.
+   * Color, size, and other variation options must be on one in-stock variation. `scope` (two or more checked
+   * categories) frees a group for products in checked categories that don't come in it; `anyCat` judges by all
+   * the product's categories (counting categories).
+   * Returns null when the product fails, else { vars: matching variations or null }.
+   */
+  /**
+   * Slugs of one group that apply to this product. null means the group is free (every slug is paired with
+   * other categories). A slug with no pairing keeps the usual rule.
+   */
+  function limitedSlugs(slugs, keyFn, productCats) {
+    if (!slugs || !slugs.length || !keysOf(groupPins).length) {
+      return slugs;
+    }
+    var applicable = [];
+    var saw = false;
+    var cats = productCats || [];
+    for (var i = 0; i < slugs.length; i++) {
+      var where = groupPins[keyFn(slugs[i])];
+      if (where && where.length) {
+        saw = true;
+        var on = false;
+        for (var j = 0; j < where.length && !on; j++) {
+          var id = Number(where[j]);
+          on = cats.indexOf(id) !== -1 || cats.indexOf(String(id)) !== -1;
+        }
+        if (on) {
+          applicable.push(slugs[i]);
+        }
+      } else {
+        applicable.push(slugs[i]);
+      }
+    }
+    if (saw && !applicable.length) {
+      return null;
+    }
+    return applicable;
+  }
+
+  function checkFact(f, sel, skip, scope, anyCat) {
+    if (groupCats.length) {
+      var inGroup = false;
+      var productCats = f.cats || [];
+      for (var g = 0; g < groupCats.length && !inGroup; g++) {
+        var gid = Number(groupCats[g]);
+        inGroup = productCats.indexOf(gid) !== -1 || productCats.indexOf(String(gid)) !== -1;
+      }
+      if (!inGroup) {
+        return null;
+      }
+    }
+    var free = freeGroups(f, scope, anyCat);
+    if (skip !== 'cats' && sel.cats.length) {
+      var hit = false;
+      for (var i = 0; i < sel.cats.length; i++) {
+        if ((f.cats || []).indexOf(sel.cats[i]) !== -1) {
+          hit = true;
+          break;
         }
       }
-      var attrs = p.attrs || {};
-      Object.keys(attrs).forEach(function (tax) {
-        if (!attrCounts[tax]) {
-          attrCounts[tax] = {};
-        }
-        Object.keys(attrs[tax] || {}).forEach(function (slug) {
-          if (!attrCounts[tax][slug]) {
-            attrCounts[tax][slug] = { slug: slug, label: attrs[tax][slug] || slug, count: 0 };
+      if (!hit) {
+        return null;
+      }
+    }
+    if (skip !== 'price' && (sel.min != null || sel.max != null)) {
+      if (f.price == null || (sel.min != null && f.price < sel.min) || (sel.max != null && f.price > sel.max)) {
+        return null;
+      }
+    }
+    var vtax = {};
+    (f.vtax || []).forEach(function (t) {
+      vtax[t] = true;
+    });
+    var isVar = Array.isArray(f.vars);
+    var varAttrs = {};
+    var failed = false;
+    keysOf(sel.attrs).forEach(function (tax) {
+      var slugs = sel.attrs[tax] || [];
+      if (failed || !slugs.length || skip === 'attr:' + tax || free['attr:' + tax]) {
+        return;
+      }
+      slugs = limitedSlugs(slugs, function (s) {
+        return 'attr:' + tax + ':' + s;
+      }, f.cats);
+      if (slugs === null) {
+        return;
+      }
+      if (isVar && vtax[tax]) {
+        varAttrs[tax] = slugs;
+        return;
+      }
+      var have = (f.attrs && f.attrs[tax]) || {};
+      var ok = keysOf(have).some(function (slug) {
+        return isSlugSelected(slug, slugs) || isSlugSelected(have[slug], slugs);
+      });
+      if (!ok) {
+        failed = true;
+      }
+    });
+    if (failed) {
+      return null;
+    }
+    var sizeSel = {};
+    var hasSize = false;
+    if (skip !== 'size' && !free.size) {
+      ['size_apparel', 'size_footwear', 'size_hat'].forEach(function (k) {
+        if (sel[k] && sel[k].length) {
+          var limited = limitedSlugs(sel[k], function (s) {
+            return k + ':' + s;
+          }, f.cats);
+          if (limited && limited.length) {
+            sizeSel[k] = limited;
+            hasSize = true;
           }
-          attrCounts[tax][slug].count++;
+        }
+      });
+    }
+    function sizeOk(slug) {
+      var b = sizeBucket(f.family, slug);
+      return !!b && !!sizeSel['size_' + b] && isSlugSelected(slug, sizeSel['size_' + b]);
+    }
+    var varSize = hasSize && isVar && vtax.size;
+    if (hasSize && !varSize && !keysOf(f.sizes).some(sizeOk)) {
+      return null;
+    }
+    if (!isVar) {
+      return { vars: null };
+    }
+    var kept = f.vars.filter(function (v) {
+      var a = v.a || {};
+      var ok = keysOf(varAttrs).every(function (tax) {
+        var got = a[tax] || '';
+        return got === '' || isSlugSelected(got, varAttrs[tax]);
+      });
+      if (ok && varSize && v.s) {
+        ok = sizeOk(v.s);
+      }
+      return ok;
+    });
+    if ((keysOf(varAttrs).length || varSize) && !kept.length) {
+      return null;
+    }
+    return { vars: kept };
+  }
+
+  /** Options a passing product offers in one group, limited to its matching variations. */
+  function groupOptions(f, group, vars) {
+    var vtax = {};
+    (f.vtax || []).forEach(function (t) {
+      vtax[t] = true;
+    });
+    var all;
+    var field;
+    if (group === 'size') {
+      all = keysOf(f.sizes);
+      if (vars === null || !vtax.size) {
+        return all;
+      }
+      field = function (v) {
+        return v.s || '';
+      };
+    } else {
+      var tax = group.slice(5);
+      all = keysOf(f.attrs && f.attrs[tax]);
+      if (vars === null || !vtax[tax]) {
+        return all;
+      }
+      field = function (v) {
+        return (v.a && v.a[tax]) || '';
+      };
+    }
+    var out = {};
+    for (var i = 0; i < vars.length; i++) {
+      var slug = field(vars[i]);
+      if (slug === '') {
+        return all;
+      }
+      out[slug] = true;
+    }
+    return keysOf(out);
+  }
+
+  /**
+   * Unpack the search service's compact product facts (c, p, f, a, s, vt, v) into the shape checkFact() reads.
+   * v is 1 when every option combination is in stock, else rows of indexes into a[vt[i]] (size last), -1 = any.
+   */
+  function decodeFacts(list) {
+    return (list || []).map(function (c) {
+      var attrs = {};
+      keysOf(c.a).forEach(function (tax) {
+        attrs[tax] = {};
+        (c.a[tax] || []).forEach(function (slug) {
+          attrs[tax][slug] = slug;
         });
       });
+      var sizes = {};
+      (c.s || []).forEach(function (slug) {
+        sizes[slug] = slug;
+      });
+      var fact = { cats: c.c || [], price: c.p == null ? null : c.p, family: c.f || 'unknown', attrs: attrs, sizes: sizes, vars: null, vtax: [] };
+      if (c.v === undefined) {
+        return fact;
+      }
+      var vt = c.vt || [];
+      var taxes = vt.filter(function (t) {
+        return t !== 'size';
+      });
+      var hasSize = vt.indexOf('size') !== -1;
+      var lists = taxes.map(function (t) {
+        return (c.a && c.a[t]) || [];
+      });
+      if (hasSize) {
+        lists.push(c.s || []);
+      }
+      var rows = [];
+      if (c.v === 1) {
+        rows = [[]];
+        lists.forEach(function (opts) {
+          var next = [];
+          rows.forEach(function (r) {
+            opts.forEach(function (_o, i) {
+              next.push(r.concat([i]));
+            });
+          });
+          rows = next;
+        });
+      } else {
+        rows = c.v || [];
+      }
+      fact.vtax = vt;
+      fact.vars = rows.map(function (r) {
+        var a = {};
+        taxes.forEach(function (t, i) {
+          a[t] = r[i] >= 0 ? lists[i][r[i]] : '';
+        });
+        var s = '';
+        if (hasSize) {
+          var si = r[taxes.length];
+          s = si >= 0 ? lists[taxes.length][si] : '';
+        }
+        return { a: a, s: s };
+      });
+      return fact;
+    });
+  }
 
-      var family = p.family || 'unknown';
-      var sizes = p.sizes || {};
-      Object.keys(sizes).forEach(function (slug) {
-        var bucket = sizeBucketForProduct(family, slug);
-        if (!bucket) {
+  /** The scope check_fact uses for results: only with two or more checked categories. */
+  function resultScope(facts, sel) {
+    return sel.cats.length >= 2 ? categoryScope(facts, sel) : null;
+  }
+
+  /**
+   * Same as the search service's count_facets(). A category's count is what checking it would show: with
+   * another category already checked that makes two, so options it doesn't come in don't limit it.
+   */
+  function countFacets(facts, sel) {
+    var counts = { cats: {}, attr: {}, attrByCat: {}, size: { apparel: {}, footwear: {}, hat: {} }, sizeByCat: {}, pmin: null, pmax: null, pn: 0 };
+    var scope = categoryScope(facts, sel);
+    var multi = scope && scope.n >= 2 ? scope : null;
+    facts.forEach(function (f) {
+      var plain = !!checkFact(f, sel, 'cats');
+      var wide = scope ? !!checkFact(f, sel, 'cats', scope, true) : plain;
+      (f.cats || []).forEach(function (c) {
+        var alone = !scope || (scope.n === 1 && scope.cats[c]);
+        if (alone ? plain : wide) {
+          counts.cats[c] = (counts.cats[c] || 0) + 1;
+        }
+      });
+      if (f.price != null && checkFact(f, sel, 'price', multi)) {
+        counts.pn++;
+        counts.pmin = counts.pmin == null ? f.price : Math.min(counts.pmin, f.price);
+        counts.pmax = counts.pmax == null ? f.price : Math.max(counts.pmax, f.price);
+      }
+      keysOf(f.attrs).forEach(function (tax) {
+        var r = checkFact(f, sel, 'attr:' + tax, multi);
+        if (!r) {
           return;
         }
-        var target = sizeApp;
-        if (bucket === 'footwear') {
-          target = sizeShoe;
-        } else if (bucket === 'hat') {
-          target = sizeHat;
-        }
-        if (!target[slug]) {
-          target[slug] = { slug: slug, label: sizes[slug] || slug, count: 0 };
-        }
-        target[slug].count++;
+        var bucket = (counts.attr[tax] = counts.attr[tax] || {});
+        groupOptions(f, 'attr:' + tax, r.vars).forEach(function (slug) {
+          slug = String(slug).toLowerCase();
+          bucket[slug] = (bucket[slug] || 0) + 1;
+          var seenCat = {};
+          (f.cats || []).forEach(function (c) {
+            c = parseInt(c, 10);
+            if (!c || seenCat[c]) {
+              return;
+            }
+            seenCat[c] = true;
+            var byCat = (counts.attrByCat[c] = counts.attrByCat[c] || {});
+            var byTax = (byCat[tax] = byCat[tax] || {});
+            byTax[slug] = (byTax[slug] || 0) + 1;
+          });
+        });
       });
+      if (keysOf(f.sizes).length) {
+        var r = checkFact(f, sel, 'size', multi);
+        if (r) {
+          groupOptions(f, 'size', r.vars).forEach(function (slug) {
+            var b = sizeBucket(f.family, slug);
+            if (b) {
+              slug = String(slug).toLowerCase();
+              counts.size[b][slug] = (counts.size[b][slug] || 0) + 1;
+              var seenSize = {};
+              (f.cats || []).forEach(function (c) {
+                c = parseInt(c, 10);
+                if (!c || seenSize[c]) {
+                  return;
+                }
+                seenSize[c] = true;
+                var byCat = (counts.sizeByCat[c] = counts.sizeByCat[c] || {});
+                var byFam = (byCat[b] = byCat[b] || {});
+                byFam[slug] = (byFam[slug] || 0) + 1;
+              });
+            }
+          });
+        }
+      }
     });
+    return counts;
+  }
 
-    var html = '';
+  /** Write counts into the drawer without rebuilding it, so an open dropdown stays open. */
+  function paintCounts(form, counts, i18n) {
+    qsa(form, 'input[data-fw-si-facet]').forEach(function (el) {
+      var type = el.getAttribute('data-fw-si-facet');
+      var val = String(el.value || '').toLowerCase();
+      var n = 0;
+      var pinCat = parseInt(el.getAttribute('data-fw-si-pin-cat') || '0', 10);
+      if (type === 'cat') {
+        n = counts.cats[parseInt(el.value, 10)] || 0;
+      } else if (type === 'attr') {
+        var tax = el.getAttribute('data-fw-si-attr-tax') || '';
+        if (pinCat > 0) {
+          n = (counts.attrByCat[pinCat] && counts.attrByCat[pinCat][tax] && counts.attrByCat[pinCat][tax][val]) || 0;
+        } else {
+          n = (counts.attr[tax] && counts.attr[tax][val]) || 0;
+        }
+      } else if (type === 'size') {
+        var fam = el.getAttribute('data-fw-si-size-family') || '';
+        if (pinCat > 0) {
+          n = (counts.sizeByCat[pinCat] && counts.sizeByCat[pinCat][fam] && counts.sizeByCat[pinCat][fam][val]) || 0;
+        } else {
+          n = (counts.size[fam] && counts.size[fam][val]) || 0;
+        }
+      }
+      var li = el.closest ? el.closest('.fw-si-serp-facets__option') : null;
+      if (!li) {
+        return;
+      }
+      var span = qs(li, '.fw-si-serp-facets__option-count');
+      if (span) {
+        span.textContent = String(n);
+      }
+      li.classList.toggle('is-zero', n < 1);
+    });
+    qsa(form, '[data-fw-si-ms]').forEach(function (box) {
+      var opts = qsa(box, '.fw-si-serp-facets__option:not(.fw-si-serp-facets__option--all)');
+      var empty = opts.length > 0 && opts.every(function (li) {
+        return li.classList.contains('is-zero');
+      });
+      box.classList.toggle('is-empty', empty);
+    });
+  }
 
-    if (pricedN >= 2 && priceMin != null && priceMax != null && priceMax - priceMin >= 0.01) {
-      // Hint/default range from result data; HTML min/max are absolute, not hit-list bounds.
-      var dataMin = Math.floor(priceMin);
-      var dataMax = Math.ceil(priceMax);
-      if (dataMax <= dataMin) {
-        dataMax = dataMin + 1;
+
+  function refreshMs(box) {
+    var labels = [];
+    var options = qsa(box, 'input[data-fw-si-facet]');
+    var on = options.filter(function (el) {
+      return el.checked;
+    });
+    on.forEach(function (el) {
+      var lab = el.parentNode && el.parentNode.querySelector('.fw-si-serp-facets__option-label');
+      if (lab && lab.textContent) {
+        labels.push(lab.textContent);
       }
-      var floor = PRICE_INPUT_FLOOR;
-      var ceiling = PRICE_INPUT_CEILING;
-      // Default open range: $0 → highest priced item in the selection pool.
-      var selMin = selection.min != null && !isNaN(selection.min) ? selection.min : floor;
-      var selMax = selection.max != null && !isNaN(selection.max) ? selection.max : dataMax;
-      selMin = Math.max(floor, Math.min(ceiling, Math.round(selMin)));
-      selMax = Math.max(floor, Math.min(ceiling, Math.round(selMax)));
-      if (selMin > selMax) {
-        selMin = floor;
-        selMax = dataMax;
+    });
+    // "All Colors" is ticked while every option is, and then names the whole group.
+    var all = qs(box, '[data-fw-si-all-toggle]');
+    if (all) {
+      all.checked = options.length > 1 && on.length === options.length;
+      if (all.checked) {
+        var allLabel = all.parentNode && all.parentNode.querySelector('.fw-si-serp-facets__option-label');
+        labels = allLabel ? [allLabel.textContent] : labels;
       }
-      var rangeHint = ((i18n && i18n.price_range) || 'Available in selection: %1$s – %2$s')
-        .replace('%1$s', money(dataMin))
-        .replace('%2$s', money(dataMax));
-      html +=
-        '<fieldset class="fw-si-serp-facets__group fw-si-serp-facets__group--price">' +
-        '<legend class="fw-si-serp-facets__group-title">' + esc((i18n && i18n.price) || 'Price') + '</legend>' +
-        '<p class="fw-si-serp-facets__price-readout" data-fw-si-price-readout>' +
-        esc(fmtMoney(i18n, selMin, selMax)) +
-        '</p>' +
-        '<div class="fw-si-serp-facets__price-inputs">' +
-        '<label class="fw-si-serp-facets__price-field">' +
-        '<span class="screen-reader-text">' + esc((i18n && i18n.min_price) || 'Minimum price') + '</span>' +
-        '<input type="number" class="fw-si-serp-select fw-si-serp-facets__price-input" name="fw_fmin" id="fw-si-fmin" min="' +
-        floor +
-        '" max="' +
-        ceiling +
-        '" step="1" value="' +
-        selMin +
-        '" data-fw-si-price-min data-pool-min="' +
-        dataMin +
-        '" data-pool-max="' +
-        dataMax +
-        '" data-default-min="' +
-        floor +
-        '" data-default-max="' +
-        dataMax +
-        '" />' +
-        '</label>' +
-        '<span class="fw-si-serp-facets__price-sep" aria-hidden="true">–</span>' +
-        '<label class="fw-si-serp-facets__price-field">' +
-        '<span class="screen-reader-text">' + esc((i18n && i18n.max_price) || 'Maximum price') + '</span>' +
-        '<input type="number" class="fw-si-serp-select fw-si-serp-facets__price-input" name="fw_fmax" id="fw-si-fmax" min="' +
-        floor +
-        '" max="' +
-        ceiling +
-        '" step="1" value="' +
-        selMax +
-        '" data-fw-si-price-max data-pool-min="' +
-        dataMin +
-        '" data-pool-max="' +
-        dataMax +
-        '" data-default-min="' +
-        floor +
-        '" data-default-max="' +
-        dataMax +
-        '" />' +
-        '</label>' +
-        '</div>' +
-        '<p class="fw-si-serp-facets__hint">' +
-        esc(rangeHint) +
-        '</p>' +
-        '</fieldset>';
     }
-
-    var attrRank = [];
-    Object.keys(attrCounts).forEach(function (tax) {
-      var n = Object.keys(attrCounts[tax]).length;
-      if (n < 2) {
-        return;
-      }
-      var pri = attrPri[tax] != null ? attrPri[tax] : 0;
-      attrRank.push({ tax: tax, score: pri * 1000 + n });
-    });
-    attrRank.sort(function (a, b) {
-      return b.score - a.score;
-    });
-    attrRank = attrRank.slice(0, 6);
-
-    attrRank.forEach(function (row) {
-      var tax = row.tax;
-      var opts = Object.keys(attrCounts[tax]).map(function (slug) {
-        return attrCounts[tax][slug];
-      });
-      opts.sort(function (a, b) {
-        if (b.count !== a.count) {
-          return b.count - a.count;
-        }
-        return String(a.label).localeCompare(String(b.label));
-      });
-      if (opts.length > maxOpts) {
-        opts = opts.slice(0, maxOpts);
-      }
-      if (opts.length < 2) {
-        return;
-      }
-      var label = (attrLabels && attrLabels[tax]) || tax.replace(/^pa_/, '').replace(/[-_]/g, ' ');
-      var selected = (selection.attrs && selection.attrs[tax]) || [];
-      html +=
-        '<fieldset class="fw-si-serp-facets__group">' +
-        '<legend class="fw-si-serp-facets__group-title">' +
-        esc(label) +
-        '</legend>' +
-        '<ul class="fw-si-serp-facets__options">';
-      opts.forEach(function (opt) {
-        var checked = isSlugSelected(opt.slug, selected) ? ' checked' : '';
-        var id = 'fw-si-fa-' + safeClass(tax) + '-' + safeClass(opt.slug);
-        html +=
-          '<li class="fw-si-serp-facets__option"><label for="' +
-          esc(id) +
-          '"><input type="checkbox" data-fw-si-facet="attr" data-fw-si-attr-tax="' +
-          esc(tax) +
-          '" id="' +
-          esc(id) +
-          '" value="' +
-          esc(opt.slug) +
-          '"' +
-          checked +
-          ' /><span class="fw-si-serp-facets__option-label">' +
-          esc(opt.label) +
-          '</span><span class="fw-si-serp-facets__option-count">' +
-          esc(String(opt.count)) +
-          '</span></label></li>';
-      });
-      html += '</ul></fieldset>';
-    });
-
-    function appendSizeGroup(family, map, title, selected) {
-      var opts = Object.keys(map).map(function (slug) {
-        return map[slug];
-      });
-      if (opts.length < 2) {
-        return;
-      }
-      opts = sortSizeOpts(opts, family);
-      if (opts.length > maxOpts) {
-        opts = opts.slice(0, maxOpts);
-      }
-      html +=
-        '<fieldset class="fw-si-serp-facets__group">' +
-        '<legend class="fw-si-serp-facets__group-title">' +
-        esc(title) +
-        '</legend>' +
-        '<ul class="fw-si-serp-facets__options">';
-      opts.forEach(function (opt) {
-        var checked = isSlugSelected(opt.slug, selected) ? ' checked' : '';
-        var id = 'fw-si-fsz-' + family + '-' + safeClass(opt.slug);
-        html +=
-          '<li class="fw-si-serp-facets__option"><label for="' +
-          esc(id) +
-          '"><input type="checkbox" data-fw-si-facet="size" data-fw-si-size-family="' +
-          family +
-          '" id="' +
-          esc(id) +
-          '" value="' +
-          esc(opt.slug) +
-          '"' +
-          checked +
-          ' /><span class="fw-si-serp-facets__option-label">' +
-          esc(opt.label) +
-          '</span><span class="fw-si-serp-facets__option-count">' +
-          esc(String(opt.count)) +
-          '</span></label></li>';
-      });
-      html += '</ul></fieldset>';
+    var value = qs(box, '[data-fw-si-ms-value]');
+    if (!value) {
+      return;
     }
+    // Tight layout (more than 6 filter groups): the dropdown carries its own name, "Color" / "Color: Red" / "Color: All".
+    var groupName = box.getAttribute('data-fw-si-ms-label');
+    var tight = !!(groupName && box.closest && box.closest('.fw-si-serp-facets--compact'));
+    box.classList.toggle('is-unset', on.length === 0);
+    if (tight) {
+      // "Shoe Size: All" — the group name bold, in initial caps, with or without picks.
+      var picked = all && all.checked ? (box.getAttribute('data-fw-si-ms-allword') || 'All') : labels.join(', ');
+      var name = document.createElement('strong');
+      name.className = 'fw-si-facet-ms__name';
+      name.textContent = groupName.replace(/(^|\s)(\S)/g, function (m, space, letter) {
+        return space + letter.toUpperCase();
+      }) + (on.length ? ':' : '');
+      value.textContent = '';
+      value.appendChild(name);
+      if (on.length) {
+        value.appendChild(document.createTextNode(' ' + picked));
+      }
+      return;
+    }
+    value.textContent = labels.length ? labels.join(', ') : box.getAttribute('data-fw-si-ms-empty') || 'Any';
+  }
 
-    appendSizeGroup(
-      'apparel',
-      sizeApp,
-      (i18n && i18n.size_apparel) || 'Clothing size',
-      selection.size_apparel || []
-    );
-    appendSizeGroup(
-      'hat',
-      sizeHat,
-      (i18n && i18n.size_hat) || 'Hat Sizes',
-      selection.size_hat || []
-    );
-    appendSizeGroup(
-      'footwear',
-      sizeShoe,
-      (i18n && i18n.size_footwear) || 'Shoe size',
-      selection.size_footwear || []
-    );
+  /** Long dropdowns (more than 15 options) get a box to type part of an option's name; "All …" stays at the top. */
+  function addOptionFinder(box) {
+    var list = qs(box, '.fw-si-serp-facets__options');
+    if (!list || qs(list, '.fw-si-facet-ms__find') || qsa(list, 'input[data-fw-si-facet]').length <= 15) {
+      return;
+    }
+    var li = document.createElement('li');
+    li.className = 'fw-si-facet-ms__find';
+    var input = document.createElement('input');
+    input.type = 'search';
+    input.className = 'fw-si-facet-ms__find-input';
+    input.placeholder = box.getAttribute('data-fw-si-ms-find') || 'Type to find';
+    input.setAttribute('aria-label', input.placeholder);
+    input.setAttribute('autocomplete', 'off');
+    li.appendChild(input);
+    list.insertBefore(li, list.firstChild);
+    input.addEventListener('input', function () {
+      var needle = input.value.trim().toLowerCase();
+      qsa(list, '.fw-si-serp-facets__option:not(.fw-si-serp-facets__option--all)').forEach(function (row) {
+        var name = qs(row, '.fw-si-serp-facets__option-label');
+        var text = name ? name.textContent.toLowerCase() : '';
+        row.hidden = needle !== '' && text.indexOf(needle) === -1;
+      });
+    });
+    // Enter in the finder must not apply the filters.
+    input.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+      }
+    });
+  }
 
-    return html;
+  /** Two-handle price slider, kept in step with the minimum and maximum boxes under it. */
+  function wirePriceSlider(shell) {
+    var slider = qs(shell, '[data-fw-si-price-slider]');
+    var minInput = qs(shell, '[data-fw-si-price-min]');
+    var maxInput = qs(shell, '[data-fw-si-price-max]');
+    if (!slider || !minInput || !maxInput) {
+      return;
+    }
+    var lowRange = qs(slider, '[data-fw-si-range-min]');
+    var highRange = qs(slider, '[data-fw-si-range-max]');
+    var fill = qs(slider, '[data-fw-si-price-fill]');
+    var lo = parseFloat(lowRange.min);
+    var hi = parseFloat(lowRange.max);
+    var clamp = function (v) {
+      return Math.max(lo, Math.min(hi, isNaN(v) ? lo : v));
+    };
+    var paint = function () {
+      var a = clamp(parseFloat(lowRange.value));
+      var b = clamp(parseFloat(highRange.value));
+      var span = hi - lo || 1;
+      fill.style.left = ((a - lo) / span) * 100 + '%';
+      fill.style.right = (100 - ((b - lo) / span) * 100) + '%';
+    };
+    // Boxes → handles (typing an exact amount, Clear filters, Discard edits).
+    var fromBoxes = function () {
+      lowRange.value = String(clamp(parseFloat(minInput.value)));
+      highRange.value = String(clamp(parseFloat(maxInput.value)));
+      paint();
+    };
+    // Handles → boxes. The handles cannot cross; the count updates when a handle is let go.
+    var fromHandle = function (ev, settle) {
+      var a = parseFloat(lowRange.value);
+      var b = parseFloat(highRange.value);
+      if (a > b) {
+        if (ev.target === lowRange) {
+          lowRange.value = String(b);
+          a = b;
+        } else {
+          highRange.value = String(a);
+          b = a;
+        }
+      }
+      // The top handle at the far right means no upper limit beyond the highest price.
+      minInput.value = String(Math.round(a));
+      maxInput.value = String(Math.round(b));
+      minInput.dispatchEvent(new Event('input', { bubbles: true }));
+      maxInput.dispatchEvent(new Event('input', { bubbles: true }));
+      if (settle) {
+        maxInput.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      paint();
+    };
+    // The handle that was moved last stays on top, so two handles at the same spot can still be separated.
+    var raise = function (el) {
+      lowRange.style.zIndex = el === lowRange ? '3' : '2';
+      highRange.style.zIndex = el === highRange ? '3' : '2';
+    };
+    [lowRange, highRange].forEach(function (r) {
+      r.addEventListener('input', function (ev) {
+        raise(r);
+        fromHandle(ev, false);
+      });
+      r.addEventListener('change', function (ev) {
+        fromHandle(ev, true);
+      });
+      r.addEventListener('pointerdown', function () {
+        raise(r);
+      });
+    });
+    minInput.addEventListener('input', fromBoxes);
+    maxInput.addEventListener('input', fromBoxes);
+    fromBoxes();
+  }
+
+  function wireMultiSelects(shell) {
+    if (!shell || shell.getAttribute('data-fw-si-ms-ready') === '1') {
+      qsa(shell, '[data-fw-si-ms]').forEach(refreshMs);
+      return;
+    }
+    shell.setAttribute('data-fw-si-ms-ready', '1');
+    shell.addEventListener('click', function (ev) {
+      var toggle = ev.target && ev.target.closest ? ev.target.closest('[data-fw-si-ms-toggle]') : null;
+      if (!toggle || !shell.contains(toggle)) {
+        // A click anywhere else in the drawer, outside an open dropdown, closes it.
+        var inside = ev.target && ev.target.closest ? ev.target.closest('[data-fw-si-ms]') : null;
+        qsa(shell, '[data-fw-si-ms].is-open').forEach(function (box) {
+          if (box !== inside) {
+            box.classList.remove('is-open');
+            var btn = qs(box, '[data-fw-si-ms-toggle]');
+            if (btn) {
+              btn.setAttribute('aria-expanded', 'false');
+            }
+          }
+        });
+        return;
+      }
+      ev.preventDefault();
+      var box = toggle.closest('[data-fw-si-ms]');
+      if (!box) {
+        return;
+      }
+      var open = box.classList.contains('is-open');
+      qsa(shell, '[data-fw-si-ms].is-open').forEach(function (other) {
+        other.classList.remove('is-open');
+        var btn = qs(other, '[data-fw-si-ms-toggle]');
+        if (btn) {
+          btn.setAttribute('aria-expanded', 'false');
+        }
+      });
+      if (!open) {
+        box.classList.add('is-open');
+        toggle.setAttribute('aria-expanded', 'true');
+      }
+    });
+    shell.addEventListener('change', function (ev) {
+      var box = ev.target && ev.target.closest ? ev.target.closest('[data-fw-si-ms]') : null;
+      if (box) {
+        refreshMs(box);
+      }
+    });
+    qsa(shell, '[data-fw-si-ms]').forEach(function (box) {
+      addOptionFinder(box);
+      refreshMs(box);
+    });
+    // More filters: the groups after the first 8.
+    var moreBtn = qs(shell, '[data-fw-si-more-toggle]');
+    if (moreBtn) {
+      moreBtn.addEventListener('click', function (ev) {
+        ev.preventDefault();
+        var showing = moreBtn.getAttribute('aria-expanded') === 'true';
+        qsa(shell, '[data-fw-si-more]').forEach(function (group) {
+          group.hidden = showing;
+        });
+        moreBtn.setAttribute('aria-expanded', showing ? 'false' : 'true');
+        moreBtn.textContent = moreBtn.getAttribute(showing ? 'data-more' : 'data-less');
+      });
+    }
   }
 
   function wirePriceReadout(shell) {
@@ -475,7 +838,7 @@
     maxInput.addEventListener('input', sync);
   }
 
-  function initFacets(root) {
+  function initFacets(root, swapped) {
     var shell = qs(root, '[data-fw-si-facets]');
     var openBtn = qs(root, '[data-fw-si-facets-open]');
     if (!shell || !openBtn || shell.getAttribute('data-fw-si-facets-ready') === '1') {
@@ -483,47 +846,219 @@
     }
     // Results updated in place re-run boot(); markup that is already set up keeps its handlers.
     shell.setAttribute('data-fw-si-facets-ready', '1');
+    // Themes often put page content in a layer under their header and footer (a z-index on a wrapper);
+    // nothing inside that layer can rise above them, whatever its z-index. The drawer moves to the end of
+    // <body>, in a box with the results page's classes (no box of its own) so its styles still apply.
+    if (document.body && shell.parentNode !== document.body) {
+      var serpMain = shell.closest ? shell.closest('.fw-si-serp-main') : null;
+      qsa(document, '.fw-si-serp-facets-portal').forEach(function (old) {
+        old.parentNode.removeChild(old);
+      });
+      var portal = document.createElement('div');
+      portal.className = (serpMain ? serpMain.className : 'fw-si-serp-main') + ' fw-si-serp-facets-portal';
+      portal.removeAttribute('role');
+      if (serpMain && serpMain.getAttribute('dir')) {
+        portal.setAttribute('dir', serpMain.getAttribute('dir'));
+      }
+      // Colors set for the results page (inline custom properties) come along.
+      if (serpMain && serpMain.getAttribute('style')) {
+        portal.setAttribute('style', serpMain.getAttribute('style'));
+      }
+      portal.appendChild(shell);
+      document.body.appendChild(portal);
+    }
     var drawer = qs(shell, '.fw-si-serp-facets__drawer');
     var form = qs(shell, '[data-fw-si-facets-form]') || qs(shell, '.fw-si-serp-facets__form');
-    var secondary = qs(shell, '[data-fw-si-facets-secondary]');
-    var hint = qs(shell, '[data-fw-si-facets-hint]');
+    var serverBox = document.getElementById('fw-si-serp-search-input');
+    // The search these results are for comes with the filter form. The box is not replaced when results update
+    // in place as the shopper types, so its own starting value can be an earlier search.
+    var formQuery = form ? qs(form, 'input[name="s"]') : null;
+    var serverQuery = formQuery ? formQuery.defaultValue : (serverBox ? serverBox.defaultValue : null);
+
+    /**
+     * Back/Forward can put the boxes back the way the shopper left this page, which is not what it shows
+     * (a box left unchecked before Apply). Start from what the page was built with.
+     * Returns true when something had to be put back. keepBox leaves the search box alone (results that
+     * just updated in place while the shopper may still be typing).
+     */
+    function restoreServerState(keepBox) {
+      var changed = false;
+      if (!form) {
+        return changed;
+      }
+      qsa(form, 'input').forEach(function (el) {
+        if (el.type === 'checkbox' || el.type === 'radio') {
+          if (el.checked !== el.defaultChecked) {
+            el.checked = el.defaultChecked;
+            changed = true;
+          }
+        } else if (el.type === 'number' || el.type === 'range' || el.type === 'text') {
+          if (el.value !== el.defaultValue) {
+            el.value = el.defaultValue;
+            changed = true;
+          }
+        }
+      });
+      var hiddenQuery = qs(form, 'input[name="s"]');
+      if (hiddenQuery && serverQuery !== null && hiddenQuery.value !== serverQuery) {
+        hiddenQuery.value = serverQuery;
+        changed = true;
+      }
+      if (!keepBox && serverBox && serverQuery !== null && serverBox.value !== serverQuery) {
+        serverBox.value = serverQuery;
+        changed = true;
+      }
+      return changed;
+    }
+    restoreServerState(!!swapped);
+    wireMultiSelects(shell);
     var payloadEl = qs(shell, '[data-fw-si-facets-payload]');
     var lastFocus = null;
-    var payload = null;
-    var products = [];
-    var attrLabels = {};
+    var facts = [];
     var i18n = {};
-    var preserved = {
-      attrs: {},
-      size_apparel: [],
-      size_footwear: [],
-      size_hat: [],
-      min: null,
-      max: null
-    };
+    var recognized = [];
+    var leftover = '';
+    var scope = '';
+    var startSel = {};
+    var catParent = {};
+    var startCats = null;
+    // Applied options that limit only some of the checked categories (box key → category ids), for the chips.
+    var appliesAtLoad = {};
 
     if (payloadEl) {
       try {
-        payload = JSON.parse(payloadEl.textContent || '{}');
+        var payload = JSON.parse(payloadEl.textContent || '{}');
+        if (payload && payload.index) {
+          facts = payload.index.compact ? decodeFacts(payload.index.products) : payload.index.products || [];
+          i18n = payload.index.i18n || {};
+          setMoneyFormat(i18n.money_1, i18n.money_1000);
+          recognized = payload.index.recognized || [];
+          leftover = payload.index.leftover || '';
+          scope = payload.index.partial ? '' : payload.index.scope || '';
+          startSel = payload.index.selection || {};
+          catParent = payload.index.cat_parent || {};
+          startCats = payload.index.start_cats || null;
+          appliesAtLoad = payload.index.applies || {};
+          groupPins = payload.index.pins || {};
+          groupCats = payload.index.groups || [];
+        }
       } catch (err) {
-        payload = null;
+        facts = [];
       }
     }
-    if (payload && payload.index) {
-      products = payload.index.products || [];
-      attrLabels = payload.index.attr_labels || {};
-      i18n = payload.index.i18n || {};
+
+    // Categories the checked boxes stand for, the same rule as the search service: every child checked is the
+    // parent; a checked child narrows its checked parent (Shoes + Casual Shoes is Casual Shoes).
+    var catChildren = {};
+    keysOf(catParent).forEach(function (id) {
+      var p = String(catParent[id] || 0);
+      (catChildren[p] = catChildren[p] || []).push(String(id));
+    });
+    function catsBelow(id) {
+      var out = [];
+      var stack = (catChildren[String(id)] || []).slice();
+      while (stack.length) {
+        var k = stack.pop();
+        if (out.indexOf(k) === -1) {
+          out.push(k);
+          stack = stack.concat(catChildren[k] || []);
+        }
+      }
+      return out;
     }
-    if (payload && payload.selection) {
-      preserved = {
-        attrs: payload.selection.attrs || {},
-        size_apparel: payload.selection.size_apparel || [],
-        size_footwear: payload.selection.size_footwear || [],
-        size_hat: payload.selection.size_hat || [],
-        min: payload.selection.min,
-        max: payload.selection.max
+    function effectiveCats(ids) {
+      var checked = ids.map(String);
+      // Every child checked is the parent (Casual + Running Shoes is Shoes), up the tree.
+      var added = true;
+      while (added) {
+        added = false;
+        keysOf(catChildren).forEach(function (p) {
+          var kids = catChildren[p];
+          var full = p !== '0' && checked.indexOf(p) === -1 && kids.length > 0 && kids.every(function (k) {
+            return checked.indexOf(k) !== -1;
+          });
+          if (full) {
+            checked.push(p);
+            added = true;
+          }
+        });
+      }
+      var eff = checked.slice();
+      checked.forEach(function (c) {
+        var kids = catChildren[c] || [];
+        var all = kids.length > 0 && kids.every(function (k) {
+          return checked.indexOf(k) !== -1;
+        });
+        if (all) {
+          var below = catsBelow(c);
+          eff = eff.filter(function (x) {
+            return below.indexOf(x) === -1;
+          });
+        }
+      });
+      return eff.filter(function (c) {
+        return !catsBelow(c).some(function (d) {
+          return eff.indexOf(d) !== -1;
+        });
+      });
+    }
+    function currentSelection() {
+      var sel = readSelection(form);
+      sel.cats = effectiveCats(sel.cats).map(function (c) {
+        return parseInt(c, 10);
+      });
+      return withoutFullGroups(sel);
+    }
+
+    /**
+     * Same rule as the search service: a group with every option checked ("All Colors") is no limit for that
+     * group, so products without a color still count. Sizes are one group across clothing, shoe and hat sizes.
+     */
+    function withoutFullGroups(sel) {
+      var groups = {};
+      qsa(form, 'input[data-fw-si-facet="attr"], input[data-fw-si-facet="size"]').forEach(function (el) {
+        var key = el.getAttribute('data-fw-si-facet') === 'attr'
+          ? 'a:' + el.getAttribute('data-fw-si-attr-tax')
+          : 's:' + el.getAttribute('data-fw-si-size-family');
+        var g = (groups[key] = groups[key] || { n: 0, on: 0 });
+        g.n++;
+        if (el.checked) {
+          g.on++;
+        }
+      });
+      var full = function (g) {
+        return !!g && g.n > 1 && g.on === g.n;
       };
+      keysOf(sel.attrs).forEach(function (tax) {
+        if (full(groups['a:' + tax])) {
+          delete sel.attrs[tax];
+        }
+      });
+      var families = ['apparel', 'footwear', 'hat'].filter(function (b) {
+        return (sel['size_' + b] || []).length > 0;
+      });
+      if (families.length && families.every(function (b) {
+        return full(groups['s:' + b]);
+      })) {
+        families.forEach(function (b) {
+          sel['size_' + b] = [];
+        });
+      }
+      return sel;
     }
+    // Words the search left out ("nike", crossed out in the heading): they matched nothing, so Apply drops them.
+    var leftOutWords = qsa(root, '.fw-si-serp-heading-query .fw-si-serp-dropped-word').map(function (el) {
+      return (el.textContent || '').trim();
+    }).filter(Boolean);
+    var applyBtn = form ? qs(form, '.fw-si-serp-facets__apply') : null;
+    var applyText = applyBtn ? applyBtn.textContent.trim() : '';
+    var openState = null;
+
+    var searchInput = qs(root, '#fw-si-serp-search-input') || document.getElementById('fw-si-serp-search-input');
+    var queryHidden = form ? qs(form, 'input[name="s"]') : null;
+    var typedQuery = queryHidden ? queryHidden.value : searchInput ? searchInput.value : '';
+    var emptyActive = false;
+    var focusBoxOnClose = false;
 
     function isOpen() {
       return !shell.hasAttribute('hidden');
@@ -531,12 +1066,16 @@
 
     function open() {
       lastFocus = document.activeElement;
+      openState = drawerState();
+      hidePending();
+      resetCatChip();
       shell.removeAttribute('hidden');
       document.documentElement.classList.add('fw-si-serp-facets-open');
       openBtn.setAttribute('aria-expanded', 'true');
       if (drawer) {
         drawer.focus();
       }
+      scheduleFit(null);
     }
 
     function close() {
@@ -546,93 +1085,1242 @@
       shell.setAttribute('hidden', '');
       document.documentElement.classList.remove('fw-si-serp-facets-open');
       openBtn.setAttribute('aria-expanded', 'false');
-      if (lastFocus && typeof lastFocus.focus === 'function') {
+      if (focusBoxOnClose && searchInput) {
+        focusBoxOnClose = false;
+        searchInput.focus();
+      } else if (lastFocus && typeof lastFocus.focus === 'function') {
         lastFocus.focus();
       } else {
         openBtn.focus();
       }
     }
 
+    /** Checked boxes and price inputs, to tell whether anything changed since the drawer opened. */
+    function drawerState() {
+      var keys = [];
+      if (form) {
+        qsa(form, 'input[data-fw-si-facet]:checked').forEach(function (el) {
+          keys.push(boxKey(el));
+        });
+      }
+      var minEl = form ? qs(form, '[data-fw-si-price-min]') : null;
+      var maxEl = form ? qs(form, '[data-fw-si-price-max]') : null;
+      return { keys: keys.sort().join('|'), min: minEl ? minEl.value : '', max: maxEl ? maxEl.value : '' };
+    }
+
+    function changedSinceOpen() {
+      if (!openState) {
+        return false;
+      }
+      var now = drawerState();
+      return now.keys !== openState.keys || now.min !== openState.min || now.max !== openState.max;
+    }
+
+    function hidePending() {
+      var note = qs(shell, '.fw-si-serp-facets__pending');
+      if (note) {
+        note.parentNode.removeChild(note);
+      }
+    }
+
+    /** Put the boxes and price back the way they were when the drawer opened. */
+    function discardChanges() {
+      if (!openState || !form) {
+        return;
+      }
+      var keep = {};
+      openState.keys.split('|').forEach(function (k) {
+        if (k) {
+          keep[k] = true;
+        }
+      });
+      qsa(form, 'input[data-fw-si-facet]').forEach(function (el) {
+        el.checked = !!keep[boxKey(el)];
+      });
+      var minEl = qs(form, '[data-fw-si-price-min]');
+      var maxEl = qs(form, '[data-fw-si-price-max]');
+      if (minEl) {
+        minEl.value = openState.min;
+        minEl.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      if (maxEl) {
+        maxEl.value = openState.max;
+        maxEl.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      qsa(shell, '[data-fw-si-ms]').forEach(refreshMs);
+      resetCatChip();
+      recount();
+      updateApplyLabel();
+    }
+
+    /** Closing with changes that were not applied asks first, in a prompt centered over the drawer. */
+    function requestClose() {
+      if (!changedSinceOpen()) {
+        close();
+        return;
+      }
+      var existing = qs(shell, '.fw-si-serp-facets__pending');
+      if (existing) {
+        var again = qs(existing, '.fw-si-serp-facets__pending-apply');
+        if (again) {
+          again.focus();
+        }
+        return;
+      }
+      if (!drawer) {
+        close();
+        return;
+      }
+      var overlay = document.createElement('div');
+      overlay.className = 'fw-si-serp-facets__pending';
+      var note = document.createElement('div');
+      note.className = 'fw-si-serp-facets__pending-box';
+      note.setAttribute('role', 'alertdialog');
+      note.setAttribute('aria-modal', 'true');
+      var msg = document.createElement('p');
+      msg.textContent = (i18n && i18n.pending) || 'Filter edits were not saved';
+      var apply = document.createElement('button');
+      apply.type = 'button';
+      apply.className = 'fw-si-serp-facets__pending-apply';
+      apply.textContent = (i18n && i18n.apply) || 'Apply filters';
+      apply.addEventListener('click', function () {
+        hidePending();
+        if (form.requestSubmit) {
+          form.requestSubmit();
+        } else {
+          form.dispatchEvent(new Event('submit', { cancelable: true }));
+        }
+      });
+      var discard = document.createElement('button');
+      discard.type = 'button';
+      discard.className = 'fw-si-serp-facets__pending-discard';
+      discard.textContent = (i18n && i18n.discard) || 'Discard edits';
+      discard.addEventListener('click', function () {
+        discardChanges();
+        hidePending();
+        close();
+      });
+      msg.id = 'fw-si-facets-pending-msg';
+      note.setAttribute('aria-labelledby', msg.id);
+      var actions = document.createElement('div');
+      actions.className = 'fw-si-serp-facets__pending-actions';
+      actions.appendChild(discard);
+      actions.appendChild(apply);
+      note.appendChild(msg);
+      note.appendChild(actions);
+      overlay.appendChild(note);
+      drawer.appendChild(overlay);
+      apply.focus();
+    }
+
     openBtn.setAttribute('aria-expanded', 'false');
     openBtn.addEventListener('click', function (e) {
       e.preventDefault();
       if (isOpen()) {
-        close();
+        requestClose();
       } else {
         open();
       }
     });
 
+    /** The Category button and category chip open the same drawer at the Category section. */
+    var catBtn = qs(root, '[data-fw-si-cat-open]');
+    function openAtCategories(e) {
+      e.preventDefault();
+      open();
+      var section = qs(shell, '[data-fw-si-cat-section]');
+      if (section && section.scrollIntoView) {
+        section.scrollIntoView({ block: 'start' });
+      }
+    }
+    if (catBtn) {
+      catBtn.addEventListener('click', openAtCategories);
+    }
+
     qsa(shell, '[data-fw-si-facets-close]').forEach(function (el) {
       el.addEventListener('click', function (e) {
         e.preventDefault();
-        close();
+        requestClose();
       });
     });
 
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape' && isOpen()) {
         e.preventDefault();
-        close();
+        // Esc on the prompt dismisses it and returns to the filters.
+        if (qs(shell, '.fw-si-serp-facets__pending')) {
+          hidePending();
+          return;
+        }
+        requestClose();
       }
     });
 
-    function refreshSecondary() {
-      if (!form || !secondary || !products.length) {
+    function recount() {
+      if (form && facts.length) {
+        syncBoxPins();
+        paintCounts(form, countFacets(facts, currentSelection()), i18n);
+      }
+    }
+
+    /**
+     * Checked boxes under a category heading are that category's filter.
+     * Black under Hats does not limit shoes. A category with nothing checked keeps every product.
+     */
+    function syncBoxPins() {
+      var inputs = qsa(form, 'input[data-fw-si-pin-cat]');
+      if (!inputs.length) {
         return;
       }
-      var catIds = readChecked(form, 'input[data-fw-si-facet="cat"]:checked').map(function (v) {
-        return parseInt(v, 10);
-      }).filter(function (n) {
-        return n > 0;
+      var checkedCats = {};
+      qsa(form, 'input[data-fw-si-facet="cat"]:checked').forEach(function (el) {
+        checkedCats[String(parseInt(el.value, 10))] = true;
       });
-
-      // Preserve current secondary checks before DOM wipe.
-      preserved = collectDrawerSelection(form, preserved);
-
-      if (!catIds.length) {
-        secondary.innerHTML = '';
-        if (hint) {
-          hint.hidden = false;
+      var pins = {};
+      inputs.forEach(function (el) {
+        var cat = parseInt(el.getAttribute('data-fw-si-pin-cat'), 10);
+        if (!el.checked || !checkedCats[String(cat)]) {
+          return;
         }
+        var key = boxKey(el);
+        if (!pins[key]) {
+          pins[key] = [];
+        }
+        if (pins[key].indexOf(cat) === -1) {
+          pins[key].push(cat);
+        }
+      });
+      groupPins = pins;
+      var ids = [];
+      qsa(form, 'input[data-fw-si-facet="cat"]:checked').forEach(function (el) {
+        var id = parseInt(el.value, 10);
+        if (id > 0) {
+          ids.push(id);
+        }
+      });
+      groupCats = leafIds(ids);
+    }
+
+    /** Checked categories that are not a parent of another checked category. */
+    function leafIds(ids) {
+      var leaves = [];
+      ids.forEach(function (id) {
+        var ancestor = false;
+        ids.forEach(function (other) {
+          if (other === id || ancestor) {
+            return;
+          }
+          var p = catParent[String(other)] || 0;
+          var guard = 0;
+          while (p && guard < 12) {
+            if (Number(p) === id) {
+              ancestor = true;
+              break;
+            }
+            p = catParent[String(p)] || 0;
+            guard++;
+          }
+        });
+        if (!ancestor && leaves.indexOf(id) === -1) {
+          leaves.push(id);
+        }
+      });
+      return leaves;
+    }
+
+    /** Box key for a checkbox, matching the service's recognized entries (g + ':' + v). */
+    function boxKey(el) {
+      var type = el.getAttribute('data-fw-si-facet');
+      if (type === 'cat') {
+        return 'cats:' + el.value;
+      }
+      if (type === 'attr') {
+        return 'attr:' + (el.getAttribute('data-fw-si-attr-tax') || '') + ':' + String(el.value).toLowerCase();
+      }
+      return 'size_' + (el.getAttribute('data-fw-si-size-family') || '') + ':' + String(el.value).toLowerCase();
+    }
+
+    /**
+     * The typed words with any word removed whose boxes are all unchecked ("shoe 10 tan" with 10 unchecked
+     * reads "shoe tan"). Re-checking puts it back where it was. Boxes the shopper checks add no words.
+     */
+    function queryFromBoxes() {
+      return buildQuery().text;
+    }
+
+    /**
+     * The search box after Apply (text) and the shopper's own words without category names (own).
+     * Category words are swapped for the checked categories' names, where the first one was typed:
+     * "running shoes" switched to Casual reads "casual shoes"; "red" + Backpacks reads "red backpacks";
+     * a category added to "size 10" goes before the size ("shoes size 10").
+     */
+    function buildQuery() {
+      if (!form) {
+        return { text: typedQuery, own: typedQuery };
+      }
+      var esc = function (s) {
+        return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      };
+      var MARK = '\u0001';
+      var text = ' ' + typedQuery + ' ';
+      var tidy = function (s) {
+        return s.replace(/(^|\s)[,>](?=\s|$)/g, ' ').replace(/\s+,/g, ',').replace(/,+\s*$/, '').replace(/\s+/g, ' ').trim();
+      };
+      // Two category phrases in different places ("red shoes 11, black hats medium") stay where they
+      // were typed. Checking another color does not move them or write that color into the box.
+      var catPhrases = [];
+      recognized.forEach(function (r) {
+        var phrase = r.g === 'cats' ? String(r.w || '').toLowerCase() : '';
+        if (phrase && catPhrases.indexOf(phrase) === -1) {
+          catPhrases.push(phrase);
+        }
+      });
+      if (catPhrases.length >= 2) {
+        var kept = tidy(removeUncheckedWords(text));
+        return { text: kept, own: kept };
+      }
+      // Words that matched nothing are not kept: "nike shoes" with Shoes unchecked leaves nothing to search.
+      leftOutWords.forEach(function (word) {
+        text = text.replace(new RegExp('(\\s)' + esc(word) + '(?=\\s)', 'i'), '$1');
+      });
+      var mark = function (phrase) {
+        if (phrase) {
+          text = text.replace(new RegExp('(\\s)' + esc(phrase) + '(?=[\\s,])', 'i'), '$1' + MARK);
+        }
+      };
+      mark(appliedCatText);
+      recognized.forEach(function (r) {
+        if (r.g === 'cats') {
+          mark(String(r.w || ''));
+        }
+      });
+      text = removeUncheckedWords(text);
+      // A list of names ("running shoes, casual shoes", "shoes > running") collapses into one place.
+      text = text.replace(new RegExp(MARK + '(\\s*[,>]?\\s*' + MARK + ')+', 'g'), MARK);
+      var own = tidy(text.split(MARK).join(' '));
+      // "*" (everything, admin testing) stays as typed; the chips show the category.
+      if (own === '*') {
+        return { text: own, own: own };
+      }
+      var names = catText();
+      if (text.indexOf(MARK) !== -1) {
+        text = text.replace(MARK, names).split(MARK).join(' ');
+      } else if (names) {
+        var at = -1;
+        recognized.forEach(function (r) {
+          if (r.g.indexOf('size_') !== 0) {
+            return;
+          }
+          var m = new RegExp('\\s((?:size|sizes|sz)\\s+)?' + esc(String(r.w || '')) + '(?=\\s)', 'i').exec(text);
+          if (m && (at === -1 || m.index < at)) {
+            at = m.index;
+          }
+        });
+        text = at === -1 ? text + ' ' + names : text.slice(0, at) + ' ' + names + text.slice(at);
+      }
+      return { text: tidy(text), own: own };
+    }
+
+    function removeUncheckedWords(text) {
+      if (!recognized.length) {
+        return text;
+      }
+      var checked = {};
+      var present = {};
+      qsa(form, 'input[data-fw-si-facet]').forEach(function (el) {
+        present[boxKey(el)] = true;
+        if (el.checked) {
+          checked[boxKey(el)] = true;
+        }
+      });
+      var byWord = {};
+      recognized.forEach(function (r) {
+        var word = String(r.w || '');
+        if (!word) {
+          return;
+        }
+        var key = r.g === 'cats' ? 'cats:' + r.v : r.g + ':' + String(r.v).toLowerCase();
+        var entry = (byWord[word.toLowerCase()] = byWord[word.toLowerCase()] || { word: word, keep: false, lead: '' });
+        if (checked[key] || !present[key]) {
+          entry.keep = true;
+        }
+        // "size 10" and "color black": the word naming the group goes with the option.
+        if (r.g.indexOf('size_') === 0) {
+          entry.lead = '(?:(?:size|sizes|sz)\\s+)?';
+        } else if (/^attr:pa_colou?r$/.test(r.g)) {
+          entry.lead = '(?:(?:color|colour)\\s+)?';
+        }
+      });
+      keysOf(byWord).forEach(function (k) {
+        var entry = byWord[k];
+        if (entry.keep) {
+          return;
+        }
+        var safe = entry.word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        text = text.replace(new RegExp('(\\s)' + entry.lead + safe + '(?=\\s)', 'i'), '$1');
+      });
+      return text;
+    }
+
+    function setQuery(text) {
+      if (searchInput) {
+        searchInput.value = text;
+        searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      if (queryHidden) {
+        queryHidden.value = text;
+      }
+    }
+
+    // Hidden in the empty state. The Category and Filter buttons stay so the shopper can check a box again.
+    var resultParts = ['.fw-si-serp-results', '.fw-si-serp-pagination-bottom', '.fw-si-serp-heading', '.fw-si-serp-spell-suggestion', '.fw-si-serp-no-results', '.fw-si-serp-results-meta'];
+
+    function showPrompt() {
+      if (!searchInput || !searchInput.form || qs(searchInput.form, '.fw-si-search-prompt')) {
         return;
       }
+      var bubble = document.createElement('div');
+      bubble.className = 'fw-si-search-prompt';
+      bubble.setAttribute('role', 'status');
+      bubble.textContent = (i18n && i18n.empty_prompt) || "Type what you're looking for";
+      // Sits above the box; the arrow (14px in) points at where the cursor blinks in the empty input.
+      var box = searchInput.parentNode;
+      box.appendChild(bubble);
+      var pad = parseFloat(window.getComputedStyle(searchInput).paddingLeft) || 0;
+      bubble.style.left = Math.max(0, searchInput.offsetLeft + pad - 14) + 'px';
+      // White text on a dark accent, dark text on a light one.
+      var rgb = (window.getComputedStyle(bubble).backgroundColor.match(/\d+/g) || [0, 0, 0]).map(Number);
+      var lum = (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) / 255;
+      bubble.classList.toggle('is-light', lum > 0.62);
+    }
 
-      if (hint) {
-        hint.hidden = true;
-      }
-
-      var matched = products.filter(function (p) {
-        return productInCats(p, catIds);
+    function hidePrompt() {
+      qsa(document, '.fw-si-search-prompt').forEach(function (el) {
+        el.parentNode.removeChild(el);
       });
-      secondary.innerHTML = buildSecondaryHtml(matched, attrLabels, i18n, preserved);
-      wirePriceReadout(shell);
-      // Capture live selections after paint (URL hydrate or preserved checks).
-      preserved = collectDrawerSelection(form, preserved);
+    }
+
+    /** No boxes checked and no words left: nothing to show, so ask for a new search (no request is made). */
+    function enterEmpty() {
+      emptyActive = true;
+      setQuery('');
+      appliedAtLoad = { cats: [], filters: [] };
+      renderResultChips();
+      resultParts.forEach(function (sel) {
+        qsa(root, sel).forEach(function (el) {
+          // Inline !important, because theme and grid styles override the hidden attribute and plain inline display.
+          el.setAttribute('data-fw-si-empty-hidden', el.style.display || '');
+          el.style.setProperty('display', 'none', 'important');
+        });
+      });
+      showPrompt();
+      // The results are gone; bring the search box and its note into view so the page never looks blank.
+      if (searchInput && searchInput.scrollIntoView) {
+        searchInput.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }
+      if (isOpen()) {
+        focusBoxOnClose = true;
+      } else if (searchInput) {
+        searchInput.focus({ preventScroll: true });
+      }
+    }
+
+    /** Whether every product the checked boxes could show is in the starting set, so the count is exact. */
+    function countIsExact(sel) {
+      if (scope === 'all' || scope === 'words') {
+        return true;
+      }
+      if (scope === 'category') {
+        var start = (startCats || startSel.cats || []).map(String);
+        if (!sel.cats.length) {
+          return false;
+        }
+        return sel.cats.every(function (c) {
+          var id = String(c);
+          var guard = 0;
+          while (id && id !== '0' && guard++ < 50) {
+            if (start.indexOf(id) !== -1) {
+              return true;
+            }
+            id = catParent[id] != null ? String(catParent[id]) : '';
+          }
+          return false;
+        });
+      }
+      if (scope === 'filters') {
+        var narrower = function (now, was) {
+          return now.length > 0 && now.every(function (v) {
+            return isSlugSelected(v, was);
+          });
+        };
+        var ok = true;
+        keysOf(startSel.attrs || {}).forEach(function (tax) {
+          if ((startSel.attrs[tax] || []).length && !narrower(sel.attrs[tax] || [], startSel.attrs[tax])) {
+            ok = false;
+          }
+        });
+        ['size_apparel', 'size_footwear', 'size_hat'].forEach(function (k) {
+          if ((startSel[k] || []).length && !narrower(sel[k] || [], startSel[k])) {
+            ok = false;
+          }
+        });
+        return ok;
+      }
+      return false;
+    }
+
+    /** "25 results" under the drawer title while choosing, when the count is exact; hidden otherwise. */
+    function updateApplyLabel() {
+      var countEl = qs(shell, '[data-fw-si-facets-count]');
+      if (applyBtn && !applyBtn.disabled) {
+        applyBtn.textContent = applyText;
+      }
+      if (!countEl || !form) {
+        return;
+      }
+      var sel = currentSelection();
+      var anyChecked = !!qs(form, 'input[data-fw-si-facet]:checked');
+      if (!facts.length || (!anyChecked && queryFromBoxes() === '') || !countIsExact(sel)) {
+        countEl.hidden = true;
+        return;
+      }
+      var n = 0;
+      var scope = resultScope(facts, sel);
+      facts.forEach(function (f) {
+        if (checkFact(f, sel, '', scope)) {
+          n++;
+        }
+      });
+      var tpl = n === 0 ? (i18n.show_none || 'No results') : n === 1 ? (i18n.show_one || '%d result') : (i18n.show_many || '%d results');
+      countEl.textContent = tpl.replace('%d', String(n));
+      countEl.classList.toggle('is-none', n === 0);
+      countEl.hidden = false;
+    }
+
+    if (searchInput) {
+      searchInput.addEventListener('input', hidePrompt);
     }
 
     if (form) {
+      // Category boxes follow the tree before anything else reads them (capture runs first):
+      // checking the last unchecked child checks the parent; unchecking a child of a fully checked parent
+      // unchecks the parent; unchecking a parent whose children are all checked unchecks them too.
       form.addEventListener('change', function (e) {
         var t = e.target;
-        if (!t || !t.getAttribute) {
+        if (!t || !t.getAttribute || t.getAttribute('data-fw-si-facet') !== 'cat') {
           return;
         }
-        if (t.getAttribute('data-fw-si-facet') === 'cat') {
-          refreshSecondary();
-        } else if (
-          t.getAttribute('data-fw-si-facet') === 'attr' ||
-          t.getAttribute('data-fw-si-facet') === 'size' ||
-          t.hasAttribute('data-fw-si-price-min') ||
-          t.hasAttribute('data-fw-si-price-max')
-        ) {
-          preserved = collectDrawerSelection(form, preserved);
+        var byId = {};
+        catInputs().forEach(function (el) {
+          byId[String(el.value)] = el;
+        });
+        var isOn = function (id) {
+          return !!(byId[id] && byId[id].checked);
+        };
+        var id = String(t.value);
+        var kids = catChildren[id] || [];
+        if (!t.checked && kids.length && kids.every(isOn)) {
+          catsBelow(id).forEach(function (k) {
+            if (byId[k]) {
+              byId[k].checked = false;
+            }
+          });
+        }
+        var node = id;
+        var guard = 0;
+        while (guard++ < 50) {
+          var p = catParent[node] != null ? String(catParent[node]) : '0';
+          if (p === '0' || !byId[p]) {
+            break;
+          }
+          var siblings = catChildren[p] || [];
+          if (t.checked) {
+            if (!siblings.every(isOn)) {
+              break;
+            }
+            byId[p].checked = true;
+          } else {
+            var othersOn = siblings.every(function (k) {
+              return k === node || isOn(k);
+            });
+            if (!byId[p].checked || !othersOn) {
+              break;
+            }
+            byId[p].checked = false;
+          }
+          node = p;
+        }
+      }, true);
+      form.addEventListener('change', function (e) {
+        var t = e.target;
+        // "All Colors" / "All Categories": tick or clear every option in that dropdown.
+        if (t && t.hasAttribute && t.hasAttribute('data-fw-si-all-toggle')) {
+          var box = t.closest ? t.closest('[data-fw-si-ms]') : null;
+          qsa(box || form, 'input[data-fw-si-facet]').forEach(function (el) {
+            el.checked = t.checked;
+          });
+          recount();
+          updateApplyLabel();
+          hidePending();
+          return;
+        }
+        if (t && t.getAttribute && (t.getAttribute('data-fw-si-facet') || t.hasAttribute('data-fw-si-price-min') || t.hasAttribute('data-fw-si-price-max'))) {
+          recount();
+          updateApplyLabel();
+          hidePending();
         }
       });
     }
 
-    // Initial paint: expand secondary when cats already checked (or on open with empty SSR).
-    refreshSecondary();
+    // Clear filters: uncheck colors, sizes, brands and reset price. The category stays (it is what the shopper
+    // is shopping in; its chip × removes it). Nothing changes on the page until Apply.
+    var clearLink = qs(shell, '[data-fw-si-facets-clear]');
+    if (clearLink && form) {
+      clearLink.addEventListener('click', function (e) {
+        e.preventDefault();
+        qsa(form, 'input[data-fw-si-facet]').forEach(function (el) {
+          if (el.getAttribute('data-fw-si-facet') !== 'cat') {
+            el.checked = false;
+          }
+        });
+        ['[data-fw-si-price-min]', '[data-fw-si-price-max]'].forEach(function (sel, i) {
+          var el = qs(form, sel);
+          if (el) {
+            el.value = el.getAttribute(i === 0 ? 'data-default-min' : 'data-default-max') || el.value;
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+          }
+        });
+        qsa(shell, '[data-fw-si-ms]').forEach(refreshMs);
+        recount();
+        updateApplyLabel();
+        hidePending();
+      });
+    }
+
+    // ---- Category chip in the panel: one chip (name, Multiple (n), All (n)); × clears it and shows the dropdown.
+    var catGroup = form ? qs(form, '[data-fw-si-cat-group]') : null;
+    var catChip = catGroup ? qs(catGroup, '[data-fw-si-cat-chip]') : null;
+    var catBox = catGroup ? qs(catGroup, '[data-fw-si-ms]') : null;
+    var catChipMode = false;
+
+    function catInputs() {
+      return catGroup ? qsa(catGroup, 'input[data-fw-si-facet="cat"]') : [];
+    }
+
+    function optionLabel(el) {
+      var label = el.closest ? el.closest('label') : null;
+      var span = label ? qs(label, '.fw-si-serp-facets__option-label') : null;
+      return span ? span.textContent.trim() : String(el.value);
+    }
+
+    function catName(id) {
+      var el = catInputs().filter(function (c) {
+        return String(c.value) === String(id);
+      })[0];
+      return el ? optionLabel(el) : String(id);
+    }
+
+    /**
+     * One chip for the checked categories, counted the way the results are: Shoes + Casual Shoes reads
+     * "Casual Shoes", Shoes with every child checked reads "Shoes"; otherwise Multiple (n), or All (n).
+     */
+    function catSummary(on) {
+      var total = catInputs().length;
+      if (total > 1 && on.length === total) {
+        return { n: total, text: (i18n.chip_all || 'All (%d)').replace('%d', String(total)) };
+      }
+      var eff = effectiveCats(on.map(function (el) {
+        return el.value;
+      }));
+      var shown = on.filter(function (el) {
+        return eff.indexOf(String(el.value)) !== -1;
+      });
+      if (shown.length === 1) {
+        return { n: 1, text: optionLabel(shown[0]) };
+      }
+      return { n: shown.length, text: (i18n.chip_multiple || 'Multiple (%d)').replace('%d', String(shown.length)) };
+    }
+
+    function syncCatChip() {
+      if (!catChip || !catBox) {
+        return;
+      }
+      var all = catInputs();
+      var on = all.filter(function (el) {
+        return el.checked;
+      });
+      var show = catChipMode && on.length > 0;
+      catChip.hidden = !show;
+      catBox.style.display = show ? 'none' : '';
+      if (show) {
+        var name = qs(catChip, '[data-fw-si-cat-chip-edit]');
+        var text = catSummary(on).text;
+        name.textContent = text;
+        name.title = text;
+      }
+    }
+
+    function resetCatChip() {
+      catChipMode = catInputs().some(function (el) {
+        return el.checked;
+      });
+      syncCatChip();
+    }
+
+    // ---- Category names in the search box (lowercase).
+    function catInputById(id) {
+      var found = null;
+      catInputs().forEach(function (el) {
+        if (String(el.value) === String(id)) {
+          found = el;
+        }
+      });
+      return found;
+    }
+
+    /** "running shoes" when the name already says its parent; "shoes > running" when not, or when the name repeats. */
+    function catBoxName(id) {
+      var el = catInputById(id);
+      var name = el ? optionLabel(el).toLowerCase() : '';
+      var p = catParent[id] != null ? String(catParent[id]) : '0';
+      var parentEl = p !== '0' ? catInputById(p) : null;
+      if (!name || !parentEl) {
+        return name;
+      }
+      var parentName = optionLabel(parentEl).toLowerCase();
+      var repeats = catInputs().filter(function (x) {
+        return optionLabel(x).toLowerCase() === name;
+      }).length > 1;
+      return !repeats && name.indexOf(parentName) !== -1 ? name : parentName + ' > ' + name;
+    }
+
+    /**
+     * Search box text for the checked categories: one name, or names joined by commas; three or more under
+     * one parent read as the parent ("shoes"); every category checked adds nothing.
+     */
+    function catText() {
+      var all = catInputs();
+      var on = all.filter(function (el) {
+        return el.checked;
+      });
+      if (!on.length || (all.length > 1 && on.length === all.length)) {
+        return '';
+      }
+      var eff = effectiveCats(on.map(function (el) {
+        return el.value;
+      }));
+      if (eff.length >= 3) {
+        var parents = eff.map(function (c) {
+          return catParent[c] != null ? String(catParent[c]) : '0';
+        });
+        var same = parents.every(function (p) {
+          return p === parents[0];
+        });
+        if (same && parents[0] !== '0' && catInputById(parents[0])) {
+          return catBoxName(parents[0]);
+        }
+      }
+      return eff.map(catBoxName).filter(Boolean).join(', ');
+    }
+
+    // The category names this page's boxes stand for, as they appear in the search box after an Apply.
+    var appliedCatText = catText();
+
+    /** Swap the category chip for its dropdown, open, to change or narrow the category. */
+    function showCatDropdown() {
+      if (!catChip || !catBox) {
+        return;
+      }
+      catChipMode = false;
+      syncCatChip();
+      catBox.classList.add('is-open');
+      var toggle = qs(catBox, '[data-fw-si-ms-toggle]');
+      if (toggle) {
+        toggle.setAttribute('aria-expanded', 'true');
+        toggle.focus();
+      }
+    }
+
+    /** The category chip on the results page opens the drawer with that dropdown open, as the chip in the drawer does. */
+    function openCategoryDropdown(e) {
+      e.preventDefault();
+      e.stopPropagation();
+      open();
+      showCatDropdown();
+    }
+
+    if (catChip && catBox) {
+      // The name opens the category dropdown to change or narrow it.
+      qs(catChip, '[data-fw-si-cat-chip-edit]').addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        showCatDropdown();
+      });
+      // × clears the category and shows the dropdown (pending until Apply).
+      qs(catChip, '[data-fw-si-cat-chip-clear]').addEventListener('click', function (e) {
+        e.preventDefault();
+        catInputs().forEach(function (el) {
+          el.checked = false;
+        });
+        catChipMode = false;
+        syncCatChip();
+        refreshMs(catBox);
+        recount();
+        updateApplyLabel();
+      });
+    }
+
+    // ---- Chips on the results page for what is applied: Category: [chip] | Filters: [chips] Clear filters.
+    function submitFilters() {
+      if (form.requestSubmit) {
+        form.requestSubmit();
+      } else {
+        form.dispatchEvent(new Event('submit', { cancelable: true }));
+      }
+    }
+
+    function resetPrice() {
+      ['[data-fw-si-price-min]', '[data-fw-si-price-max]'].forEach(function (sel, i) {
+        var el = qs(form, sel);
+        if (el) {
+          el.value = el.getAttribute(i === 0 ? 'data-default-min' : 'data-default-max') || el.value;
+        }
+      });
+    }
+
+    function clearNonCategory() {
+      qsa(form, 'input[data-fw-si-facet]').forEach(function (el) {
+        if (el.getAttribute('data-fw-si-facet') !== 'cat') {
+          el.checked = false;
+        }
+      });
+      resetPrice();
+    }
+
+    /**
+     * Chip text for the checked options of one group that limit the same categories.
+     * One: "Size 10 Shoes", "M Hats", "Red Hats". Two: "Size 9, 10 Shoes", "Red, Navy Hats".
+     * Three or more collapse: "Multiple Shoe Sizes (3)", "Multiple Colors (3)".
+     */
+    function appliedChipLabel(key, inputs, where, noun) {
+      var labels = inputs.map(optionLabel);
+      if (labels.length >= 3 && noun) {
+        return (i18n.chip_many || 'Multiple %1$s (%2$d)').replace('%1$s', noun).replace('%2$d', String(labels.length));
+      }
+      var numeric = key.indexOf('s:') === 0 && labels.every(function (l) {
+        return /^[0-9]+(\.[0-9]+)?$/.test(l);
+      });
+      var head = labels.join(', ');
+      if (numeric) {
+        head = (i18n.chip_size || 'Size %s').replace('%s', head);
+      }
+      if (where && where.length) {
+        head = (i18n.chip_scoped || '%1$s %2$s').replace('%1$s', head).replace('%2$s', where.map(catName).join(', '));
+      }
+      return head;
+    }
+
+    /** What is applied when the page loads (the drawer may later hold edits that are not applied). */
+    function appliedFilters() {
+      var groups = {};
+      qsa(form, 'input[data-fw-si-facet="attr"], input[data-fw-si-facet="size"]').forEach(function (el) {
+        var type = el.getAttribute('data-fw-si-facet');
+        var key = type === 'attr' ? 'a:' + el.getAttribute('data-fw-si-attr-tax') : 's:' + el.getAttribute('data-fw-si-size-family');
+        (groups[key] = groups[key] || []).push(el);
+      });
+      var items = [];
+      keysOf(groups).forEach(function (key) {
+        var inputs = groups[key];
+        var on = inputs.filter(function (el) {
+          return el.checked;
+        });
+        // Every option checked limits nothing, so the group gets no chip.
+        if (!on.length || (inputs.length > 1 && on.length === inputs.length)) {
+          return;
+        }
+        // Options that limit the same categories share one chip.
+        var buckets = {};
+        var order = [];
+        on.forEach(function (el) {
+          var where = appliesAtLoad[boxKey(el)] || [];
+          var id = where.slice().sort(function (a, b) {
+            return a - b;
+          }).join(',');
+          if (!buckets[id]) {
+            buckets[id] = { where: where, inputs: [] };
+            order.push(id);
+          }
+          buckets[id].inputs.push(el);
+        });
+        var group = inputs[0].closest ? inputs[0].closest('[data-fw-si-noun]') : null;
+        var noun = group ? (group.getAttribute('data-fw-si-noun') || '') : '';
+        order.forEach(function (id) {
+          var bucket = buckets[id];
+          items.push({ label: appliedChipLabel(key, bucket.inputs, bucket.where, noun), inputs: bucket.inputs });
+        });
+      });
+      var sel = readSelection(form);
+      var minBox = qs(form, '[data-fw-si-price-min]');
+      var maxBox = qs(form, '[data-fw-si-price-max]');
+      if ((sel.min != null || sel.max != null) && minBox && maxBox) {
+        items.push({ label: money(minBox.value) + ' \u2013 ' + money(maxBox.value), price: true });
+      }
+      return items;
+    }
+
+    var appliedAtLoad = null;
+
+    function chip(text, onName, onRemove) {
+      var wrap = document.createElement('span');
+      wrap.className = 'fw-si-chip fw-si-chip--applied';
+      var name = document.createElement('button');
+      name.type = 'button';
+      name.className = 'fw-si-chip__name';
+      name.textContent = text;
+      name.title = text;
+      name.addEventListener('click', onName);
+      var x = document.createElement('button');
+      x.type = 'button';
+      x.className = 'fw-si-chip__x';
+      x.setAttribute('aria-label', (i18n.chip_remove || 'Remove %s').replace('%s', text));
+      x.textContent = '×';
+      x.addEventListener('click', onRemove);
+      wrap.appendChild(name);
+      wrap.appendChild(x);
+      return wrap;
+    }
+
+    /** Button text: "Filter" with nothing applied, "Filter:" for one, the count badge and "Filters:" for more. */
+    function setButton(btn, n, zero, one, many) {
+      if (!btn) {
+        return;
+      }
+      var badge = qs(btn, '.fw-si-serp-filter-btn__count');
+      var label = qs(btn, '.fw-si-serp-filter-btn__label');
+      if (badge) {
+        badge.textContent = String(n);
+        badge.hidden = n < 2;
+      }
+      if (label) {
+        label.textContent = n > 1 ? many : n === 1 ? one : zero;
+      }
+    }
+
+    /**
+     * A filter chip on the results page opens the drawer at that filter.
+     * While the lists fit, the dropdown opens and the others stay open.
+     * When they would scroll, that category opens, that list opens, and the other categories close.
+     */
+    function openGroupFor(e, el) {
+      e.preventDefault();
+      e.stopPropagation();
+      var group = el && el.closest ? el.closest('fieldset') : null;
+      if (group && group.hidden) {
+        group.hidden = false;
+      }
+      var box = el && el.closest ? el.closest('[data-fw-si-ms]') : null;
+      var block = el && el.closest ? el.closest('[data-fw-si-cat-block]') : null;
+      open();
+      scheduleFit(box || block ? { box: box, block: block, group: group } : null);
+    }
+
+    var fitToken = 0;
+
+    function scheduleFit(focus) {
+      var token = ++fitToken;
+      window.requestAnimationFrame(function () {
+        if (token !== fitToken) {
+          return;
+        }
+        fitDrawer(focus);
+      });
+    }
+
+    function setCatSection(block, openSection) {
+      block.classList.toggle('is-collapsed', !openSection);
+      var btn = qs(block, '[data-fw-si-cat-toggle]');
+      if (btn) {
+        btn.setAttribute('aria-expanded', openSection ? 'true' : 'false');
+      }
+    }
+
+    function sectionHasCheck(block) {
+      var on = false;
+      qsa(block, 'input[data-fw-si-facet]:checked').forEach(function (el) {
+        if (el.getAttribute('data-fw-si-facet') !== 'cat') {
+          on = true;
+        }
+      });
+      return on;
+    }
+
+    function paintCatSummaries() {
+      qsa(form, '[data-fw-si-cat-block]').forEach(function (block) {
+        var slot = qs(block, '[data-fw-si-cat-summary]');
+        if (!slot) {
+          return;
+        }
+        var labels = [];
+        qsa(block, '[data-fw-si-ms]').forEach(function (box) {
+          qsa(box, 'input[data-fw-si-facet]:checked').forEach(function (el) {
+            var lab = el.parentNode && el.parentNode.querySelector('.fw-si-serp-facets__option-label');
+            if (lab && lab.textContent && labels.length < 3) {
+              labels.push(lab.textContent);
+            }
+          });
+        });
+        slot.textContent = labels.join(', ');
+      });
+    }
+
+    function closeDropdowns() {
+      qsa(shell, '[data-fw-si-ms].is-open').forEach(function (other) {
+        other.classList.remove('is-open');
+        var btn = qs(other, '[data-fw-si-ms-toggle]');
+        if (btn) {
+          btn.setAttribute('aria-expanded', 'false');
+        }
+      });
+    }
+
+    function openDropdown(box) {
+      if (!box) {
+        return;
+      }
+      closeDropdowns();
+      box.classList.add('is-open');
+      var toggle = qs(box, '[data-fw-si-ms-toggle]');
+      if (toggle) {
+        toggle.setAttribute('aria-expanded', 'true');
+        try {
+          toggle.focus({ preventScroll: true });
+        } catch (err) {
+          toggle.focus();
+        }
+      }
+    }
+
+    function refreshDropdownLabels() {
+      qsa(form, '[data-fw-si-ms]').forEach(refreshMs);
+    }
+
+    /**
+     * Sections stay open while the drawer fits. When it would scroll, a category with a checked filter
+     * stays open and the others close. The tighter layout is only added if it still would scroll.
+     * A chip focus opens that category and that list, and closes the other categories when they do not fit.
+     */
+    function fitDrawer(focus) {
+      if (!form || shell.hasAttribute('hidden')) {
+        return;
+      }
+      var body = qs(shell, '.fw-si-serp-facets__body');
+      if (!body) {
+        return;
+      }
+      var blocks = qsa(form, '[data-fw-si-cat-block]');
+      blocks.forEach(function (block) {
+        setCatSection(block, true);
+      });
+      form.classList.remove('fw-si-serp-facets--compact');
+      closeDropdowns();
+      refreshDropdownLabels();
+      var overflows = function () {
+        return body.scrollHeight > body.clientHeight + 4;
+      };
+      if (overflows() && blocks.length) {
+        blocks.forEach(function (block) {
+          var keep = focus && focus.block ? block === focus.block : sectionHasCheck(block);
+          setCatSection(block, keep);
+        });
+      }
+      if (overflows()) {
+        form.classList.add('fw-si-serp-facets--compact');
+        refreshDropdownLabels();
+      }
+      paintCatSummaries();
+      if (focus && focus.box) {
+        if (focus.block) {
+          setCatSection(focus.block, true);
+        }
+        openDropdown(focus.box);
+      }
+      // The open list slides down over a quarter second, so scroll now and again when it has finished.
+      // Otherwise Hats stays under the footer.
+      var scrollEl = focus && (focus.block || focus.group || focus.box);
+      var scrollToken = fitToken;
+      scrollDrawerTo(scrollEl);
+      window.setTimeout(function () {
+        if (scrollToken !== fitToken) {
+          return;
+        }
+        scrollDrawerTo(scrollEl);
+      }, 280);
+    }
+
+    function scrollDrawerTo(el) {
+      var body = qs(shell, '.fw-si-serp-facets__body');
+      if (!body || !el || !el.getBoundingClientRect) {
+        return;
+      }
+      var pad = 8;
+      var bodyRect = body.getBoundingClientRect();
+      var delta = el.getBoundingClientRect().top - bodyRect.top - pad;
+      var list = el.querySelector ? el.querySelector('.fw-si-facet-ms.is-open .fw-si-serp-facets__options') : null;
+      if (list) {
+        var hang = list.getBoundingClientRect().bottom - (bodyRect.bottom - pad);
+        if (hang > delta) {
+          delta = hang;
+        }
+      }
+      var next = body.scrollTop + delta;
+      body.scrollTop = next < 0 ? 0 : next;
+    }
+
+    if (form) {
+    qsa(form, '[data-fw-si-cat-toggle]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var block = btn.closest ? btn.closest('[data-fw-si-cat-block]') : null;
+        if (!block) {
+          return;
+        }
+        setCatSection(block, block.classList.contains('is-collapsed'));
+      });
+    });
+    }
+
+    /** Results page: [Category button] [chip]  [Filter button] [chips]. Each × applies at once. */
+    function renderResultChips() {
+      if (!form || !appliedAtLoad) {
+        return;
+      }
+      var cats = appliedAtLoad.cats;
+      var filters = appliedAtLoad.filters;
+      var catSum = catSummary(cats);
+      setButton(catBtn, catSum.n, i18n.btn_category || 'Category', i18n.btn_category_1 || 'Category:', i18n.btn_categories || 'Categories:');
+      setButton(openBtn, filters.length, i18n.btn_filter || 'Filter', i18n.btn_filter_1 || 'Filter:', i18n.btn_filters || 'Filters:');
+      qsa(root, '.fw-si-chip--applied').forEach(function (el) {
+        el.parentNode.removeChild(el);
+      });
+      var catGroup = qs(root, '[data-fw-si-chips-cats]');
+      var filterGroup = qs(root, '[data-fw-si-chips-filters]');
+      var openDrawer = function (e) {
+        e.preventDefault();
+        open();
+      };
+      if (cats.length && catGroup) {
+        catGroup.appendChild(chip(catSum.text, openCategoryDropdown, function (e) {
+          e.preventDefault();
+          catInputs().forEach(function (el) {
+            el.checked = false;
+          });
+          submitFilters();
+        }));
+      }
+      if (!filters.length || !filterGroup) {
+        return;
+      }
+      // Desktop shows up to 2 filter chips (one row with the category), phones 1; more collapse into Multiple (n).
+      var mobile = !!(window.matchMedia && window.matchMedia('(max-width: 639px)').matches);
+      var max = mobile ? 1 : 2;
+      if (filters.length <= max) {
+        filters.forEach(function (item) {
+          filterGroup.appendChild(chip(item.label, function (e) {
+            openGroupFor(e, item.price ? qs(form, '[data-fw-si-price-min]') : item.inputs[0]);
+          }, function (e) {
+            e.preventDefault();
+            if (item.price) {
+              resetPrice();
+            } else {
+              item.inputs.forEach(function (el) {
+                el.checked = false;
+              });
+            }
+            submitFilters();
+          }));
+        });
+      } else {
+        filterGroup.appendChild(chip((i18n.chip_multiple || 'Multiple (%d)').replace('%d', String(filters.length)), openDrawer, function (e) {
+          e.preventDefault();
+          clearNonCategory();
+          submitFilters();
+        }));
+      }
+    }
+
+    if (form) {
+      appliedAtLoad = {
+        cats: catInputs().filter(function (el) {
+          return el.checked;
+        }),
+        filters: appliedFilters()
+      };
+      renderResultChips();
+      if (window.matchMedia) {
+        var mq = window.matchMedia('(max-width: 639px)');
+        var onChange = function () {
+          renderResultChips();
+        };
+        if (mq.addEventListener) {
+          mq.addEventListener('change', onChange);
+        } else if (mq.addListener) {
+          mq.addListener(onChange);
+        }
+      }
+    }
+    resetCatChip();
+
+    // Filters with no words that match nothing anywhere: same as nothing to show, so ask for a new search.
+    if (form && serverQuery === '' && !qs(root, '.fw-si-serp-results') && /[?&]fw_f=/.test(window.location.search)) {
+      qsa(form, 'input[data-fw-si-facet]').forEach(function (el) {
+        el.checked = false;
+      });
+      resetPrice();
+      qsa(shell, '[data-fw-si-ms]').forEach(refreshMs);
+      resetCatChip();
+      enterEmpty();
+    }
+
+    recount();
+    updateApplyLabel();
+
+    // Coming back with the browser's Back button can restore the page exactly as it was left (edited boxes,
+    // emptied results). Load it fresh in that case so it matches its address; otherwise re-enable Apply.
+    window.addEventListener('pageshow', function (ev) {
+      // Results updated in place replaced this drawer; the one showing now handles it.
+      if (!ev.persisted || !document.body.contains(shell)) {
+        return;
+      }
+      if (restoreServerState() || emptyActive) {
+        window.location.reload();
+        return;
+      }
+      if (applyBtn) {
+        applyBtn.disabled = false;
+        applyBtn.removeAttribute('aria-busy');
+        updateApplyLabel();
+      }
+    });
     wirePriceReadout(shell);
+    wirePriceSlider(shell);
+
+    // From the predictive menu's Category / Filter buttons: open the drawer (Category opens its dropdown).
+    var openParam = (window.location.search.match(/[?&]fw_open=(filters|categories)(?:&|$)/) || [])[1];
+    if (openParam) {
+      open();
+      if (openParam === 'categories') {
+        showCatDropdown();
+        var catSection = qs(shell, '[data-fw-si-cat-section]');
+        if (catSection && catSection.scrollIntoView) {
+          catSection.scrollIntoView({ block: 'start' });
+        }
+      }
+      // Reloading or sharing the page should not open the drawer again.
+      if (window.history && window.history.replaceState && window.URL) {
+        var cleanUrl = new URL(window.location.href);
+        cleanUrl.searchParams.delete('fw_open');
+        window.history.replaceState(window.history.state, '', cleanUrl.toString());
+      }
+    }
 
     /**
      * Build a shareable results URL from the current drawer state.
@@ -656,6 +2344,9 @@
           k === 'fw_fcat' ||
           k === 'fw_fmin' ||
           k === 'fw_fmax' ||
+          k === 'fw_pin' ||
+          k === 'fw_grp' ||
+          k === 'fw_scoped' ||
           k === 'fw_page' ||
           k.indexOf('fw_fa_') === 0 ||
           k.indexOf('fw_fsz_') === 0 ||
@@ -683,11 +2374,20 @@
       });
 
       var cats = readChecked(form, 'input[data-fw-si-facet="cat"]:checked');
+      url.searchParams.set('fw_f', '1');
+      // The search box shows category names; the service gets only the shopper's own words (the boxes carry the rest).
+      var q = buildQuery();
+      if (q.own !== q.text) {
+        url.searchParams.set('fw_t', q.own);
+      } else {
+        url.searchParams.delete('fw_t');
+      }
       if (cats.length) {
         url.searchParams.set('fw_fcat', cats.join(','));
       }
 
-      if (cats.length) {
+      // Color, size, brand, and price apply with or without a category.
+      {
         var byTax = {};
         qsa(form, 'input[data-fw-si-facet="attr"]:checked').forEach(function (el) {
           var tax = el.getAttribute('data-fw-si-attr-tax') || '';
@@ -697,7 +2397,9 @@
           if (!byTax[tax]) {
             byTax[tax] = [];
           }
-          byTax[tax].push(el.value);
+          if (byTax[tax].indexOf(el.value) === -1) {
+            byTax[tax].push(el.value);
+          }
         });
         Object.keys(byTax).forEach(function (tax) {
           url.searchParams.set('fw_fa_' + tax, byTax[tax].join(','));
@@ -706,7 +2408,7 @@
         var byFamily = { apparel: [], footwear: [], hat: [] };
         qsa(form, 'input[data-fw-si-facet="size"]:checked').forEach(function (el) {
           var fam = el.getAttribute('data-fw-si-size-family') || '';
-          if ((fam === 'apparel' || fam === 'footwear' || fam === 'hat') && el.value) {
+          if ((fam === 'apparel' || fam === 'footwear' || fam === 'hat') && el.value && byFamily[fam].indexOf(el.value) === -1) {
             byFamily[fam].push(el.value);
           }
         });
@@ -718,6 +2420,30 @@
         }
         if (byFamily.hat.length) {
           url.searchParams.set('fw_fsz_hat', byFamily.hat.join(','));
+        }
+
+        var pinInputs = qsa(form, 'input[data-fw-si-pin-cat]');
+        if (pinInputs.length) {
+          var pinCats = {};
+          qsa(form, 'input[data-fw-si-facet="cat"]:checked').forEach(function (el) {
+            pinCats[String(parseInt(el.value, 10))] = true;
+          });
+          var pinParts = [];
+          pinInputs.forEach(function (el) {
+            var cat = parseInt(el.getAttribute('data-fw-si-pin-cat'), 10);
+            if (!el.checked || !pinCats[String(cat)]) {
+              return;
+            }
+            pinParts.push(boxKey(el) + '@' + cat);
+          });
+          var grp = leafIds(Object.keys(pinCats).map(function (id) {
+            return parseInt(id, 10);
+          }));
+          url.searchParams.set('fw_scoped', '1');
+          url.searchParams.set('fw_pin', pinParts.join(','));
+          if (grp.length) {
+            url.searchParams.set('fw_grp', grp.join(','));
+          }
         }
 
         var minInput = qs(form, '[data-fw-si-price-min]');
@@ -751,24 +2477,50 @@
 
     if (form) {
       form.addEventListener('submit', function (e) {
+        hidePending();
+        // The search box changes only when filters are applied: drop words whose boxes are unchecked.
+        var text = queryFromBoxes();
+        var anyChecked = !!qs(form, 'input[data-fw-si-facet]:checked');
+        // Nothing checked and no words left: the empty state, with no request.
+        if (!anyChecked && text === '') {
+          e.preventDefault();
+          if (!emptyActive) {
+            enterEmpty();
+          }
+          openState = drawerState();
+          close();
+          return;
+        }
+        setQuery(text);
         var dest = buildApplyUrl();
         if (!dest) {
           return;
         }
         e.preventDefault();
-        shell.removeAttribute('hidden');
+        // Show the page is loading and ignore repeat clicks. (Chips on the results page apply with the drawer closed.)
+        if (applyBtn) {
+          if (applyBtn.disabled) {
+            return;
+          }
+          applyBtn.disabled = true;
+          applyBtn.setAttribute('aria-busy', 'true');
+          applyBtn.textContent = (i18n && i18n.loading) || 'Loading…';
+        }
         window.location.assign(dest);
       });
     }
   }
 
-  function boot() {
+  function boot(ev) {
+    var swapped = !!(ev && ev.type === 'fw-si-serp-updated');
     var mains = qsa(document, '.fw-si-serp-main');
     if (!mains.length) {
-      initFacets(document);
+      initFacets(document, swapped);
       return;
     }
-    mains.forEach(initFacets);
+    mains.forEach(function (main) {
+      initFacets(main, swapped);
+    });
   }
 
   if (document.readyState === 'loading') {

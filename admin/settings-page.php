@@ -116,7 +116,7 @@ add_action( 'admin_init', function () {
     $domain = is_string( $domain ) ? trim( $domain ) : '';
   }
   if ( $license_key !== '' && $domain !== '' ) {
-    $base = function_exists( 'fw_si_get_api_base_url' ) ? fw_si_get_api_base_url() : 'https://api.funnelwon.com';
+    $base = function_exists( 'fw_si_get_api_base_url' ) ? fw_si_get_api_base_url() : 'https://query.searchus.io';
     $url  = rtrim( $base, '/' ) . '/v1/license/deactivate';
     wp_remote_post(
       $url,
@@ -2278,6 +2278,23 @@ add_action( 'wp_ajax_fw_si_poll_reindex_job', function () {
   if ( $status === 'completed' ) {
     fw_si_reindex_finish_async_job( $job_id, $result );
     $summary = fw_si_reindex_completion_summary();
+    // ST-005: prefer job snapshot / result count when usage sync still reports 0.
+    $job_count = 0;
+    if ( isset( $result['result'] ) && is_array( $result['result'] ) ) {
+      $jr = $result['result'];
+      if ( isset( $jr['url_count'] ) && is_numeric( $jr['url_count'] ) ) {
+        $job_count = max( 0, (int) $jr['url_count'] );
+      } elseif ( isset( $jr['snapshot_document_id_vertical'] ) && is_array( $jr['snapshot_document_id_vertical'] ) ) {
+        $job_count = count( $jr['snapshot_document_id_vertical'] );
+      } elseif ( isset( $jr['item_count'] ) && is_numeric( $jr['item_count'] ) ) {
+        $job_count = max( 0, (int) $jr['item_count'] );
+      }
+    }
+    if ( $summary['api_url_count'] <= 0 && $job_count > 0 ) {
+      $summary['api_url_count'] = $job_count;
+      update_option( 'fw_si_api_indexed_url_count', $job_count, false );
+      wp_cache_delete( 'fw_si_api_indexed_url_count', 'options' );
+    }
     $summary['status'] = 'completed';
     $summary['job_id'] = $job_id;
     wp_send_json_success( $summary );
@@ -2315,7 +2332,7 @@ add_action( 'wp_ajax_fw_si_register_account', function () {
     wp_send_json_error( [ 'message' => __( 'Email and password are required.', 'searchus' ) ] );
   }
 
-  $base = function_exists( 'fw_si_get_api_base_url' ) ? fw_si_get_api_base_url() : 'https://api.funnelwon.com';
+  $base = function_exists( 'fw_si_get_api_base_url' ) ? fw_si_get_api_base_url() : 'https://query.searchus.io';
   $url  = rtrim( $base, '/' ) . '/v1/account/register';
   $res  = wp_remote_post(
     $url,
@@ -2372,7 +2389,7 @@ add_action( 'wp_ajax_fw_si_verify_account_code', function () {
     wp_send_json_error( [ 'message' => __( 'Enter the 6-digit code from your email.', 'searchus' ) ] );
   }
 
-  $base = function_exists( 'fw_si_get_api_base_url' ) ? fw_si_get_api_base_url() : 'https://api.funnelwon.com';
+  $base = function_exists( 'fw_si_get_api_base_url' ) ? fw_si_get_api_base_url() : 'https://query.searchus.io';
   $url  = rtrim( $base, '/' ) . '/v1/account/verify-code';
   $res  = wp_remote_post(
     $url,
@@ -2456,7 +2473,7 @@ add_action( 'wp_ajax_fw_si_activate_license', function () {
     $activate_body = fw_si_domain_proof_activate_fields( $activate_body );
   }
 
-  $base = function_exists( 'fw_si_get_api_base_url' ) ? fw_si_get_api_base_url() : 'https://api.funnelwon.com';
+  $base = function_exists( 'fw_si_get_api_base_url' ) ? fw_si_get_api_base_url() : 'https://query.searchus.io';
   $url  = rtrim( $base, '/' ) . '/v1/license/activate';
   $res  = wp_remote_post(
     $url,
@@ -2626,7 +2643,7 @@ add_action( 'wp_ajax_fw_si_change_env_type', function () {
     $activate_env = fw_si_domain_proof_activate_fields( $activate_env );
   }
 
-  $base = function_exists( 'fw_si_get_api_base_url' ) ? fw_si_get_api_base_url() : 'https://api.funnelwon.com';
+  $base = function_exists( 'fw_si_get_api_base_url' ) ? fw_si_get_api_base_url() : 'https://query.searchus.io';
   $url  = rtrim( $base, '/' ) . '/v1/license/activate';
   $res  = wp_remote_post(
     $url,
@@ -2697,7 +2714,7 @@ add_action( 'wp_ajax_fw_si_toggle_domain_lock', function () {
     wp_send_json_error( array( 'message' => __( 'Site ID is not configured.', 'searchus' ) ) );
   }
 
-  $base     = function_exists( 'fw_si_get_api_base_url' ) ? fw_si_get_api_base_url() : 'https://api.funnelwon.com';
+  $base     = function_exists( 'fw_si_get_api_base_url' ) ? fw_si_get_api_base_url() : 'https://query.searchus.io';
   $url      = trailingslashit( $base ) . 'v1/license/domain-lock';
   $body_json = wp_json_encode( array( 'locked' => $locked ) );
   $headers  = array(
@@ -2812,6 +2829,9 @@ add_action( 'wp_ajax_fw_si_check_reindex_required', function () {
   if ( $pending === 'synonyms_changed' ) {
     $reason  = 'synonyms_changed';
     $message = '<strong>' . esc_html__( 'Reindex required.', 'searchus' ) . '</strong><br>' . esc_html__( 'Your synonym list has changed. Run Reindex to update the precomputed synonym map.', 'searchus' ) . '<br><span class="description">' . esc_html__( 'Search will continue to work using live synonym resolution, but reindexing improves query performance.', 'searchus' ) . '</span>';
+  } elseif ( $pending === 'short_words_changed' ) {
+    $reason  = 'short_words_changed';
+    $message = '<strong>' . esc_html__( 'Reindex required.', 'searchus' ) . '</strong><br>' . esc_html__( 'Your short-word list has changed. Run Reindex so older pages keep or drop those words the same way new pages do.', 'searchus' );
   } elseif ( is_array( $pending ) ) {
     $reason  = 'plugin_update';
     $message = '<strong>' . esc_html__( 'Reindex recommended.', 'searchus' ) . '</strong><br>' . esc_html__( 'A recent plugin update may have changed how search data is structured.', 'searchus' );
@@ -4265,10 +4285,11 @@ function fw_si_settings_page() {
 				<div class="fw-si-subtab-panel" data-subtab="intent-settings" style="display:none;">
 				  <div class="fw-drawer-content drawer-sub-tab">
 					<h2><?php esc_html_e( 'Intent Matching', 'searchus' ); ?></h2>
-					<p><?php esc_html_e( 'Control how strictly search queries must match content meaning rather than keywords.', 'searchus' ); ?></p>
+					<p><?php esc_html_e( 'Control how search language maps to your content: synonyms for meaning, and which words SearchUs indexes and matches.', 'searchus' ); ?></p>
 					<p class="description"><?php esc_html_e( 'Plan limits on indexed URLs, monthly queries, and reindexes are enforced by your SearchUs service—not by locking these controls.', 'searchus' ); ?></p>
 					<h3 id="intent-nested-subtabs" class="nav-tab-wrapper fw-si-subtabs">
 					  <a href="#" class="nav-tab nav-tab-active" data-subtab="intent-synonyms"><?php esc_html_e( 'Synonyms', 'searchus' ); ?></a>
+					  <a href="#" class="nav-tab" data-subtab="intent-words"><?php esc_html_e( 'Words', 'searchus' ); ?></a>
 					</h3>
 					<div class="fw-si-subtab-panel drawer-sub-sub-tab" data-subtab="intent-synonyms" style="display:block;">
 					  <h3><?php esc_html_e( 'Synonyms & Intent Detection', 'searchus' ); ?></h3>
@@ -4327,6 +4348,110 @@ function fw_si_settings_page() {
 					  <p><?php esc_html_e( 'Define intent strictness, expansion, and fallback behavior.', 'searchus' ); ?></p>
 					  <table class="form-table">
 					  <?php do_settings_fields( 'searchus', 'fw_si_intent' ); ?>
+					  </table>
+					</div>
+					<div class="fw-si-subtab-panel drawer-sub-sub-tab" data-subtab="intent-words" style="display:none;">
+					  <h3><?php esc_html_e( 'Words', 'searchus' ); ?></h3>
+					  <p><?php esc_html_e( 'Control which words SearchUs indexes and matches. Common filler is dropped. Tiny catalog words (TV, HP, sizes with oz) can be kept. Changing short words requires a reindex so older pages match.', 'searchus' ); ?></p>
+					  <?php
+					  $fw_si_sw_groups = function_exists( 'fw_si_short_words_groups' ) ? fw_si_short_words_groups() : null;
+					  $fw_si_sw_keep   = get_option( 'fw_si_short_words_keep_raw', '' );
+					  $fw_si_sw_ignore = get_option( 'fw_si_short_words_ignore_raw', '' );
+					  $fw_si_sw_keep   = is_string( $fw_si_sw_keep ) ? $fw_si_sw_keep : '';
+					  $fw_si_sw_ignore = is_string( $fw_si_sw_ignore ) ? $fw_si_sw_ignore : '';
+					  ?>
+					  <table class="form-table">
+						<tr>
+						  <th scope="row"><?php esc_html_e( 'Stop Words', 'searchus' ); ?></th>
+						  <td>
+							<?php
+							if ( function_exists( 'fw_si_render_stop_words' ) ) {
+								fw_si_render_stop_words();
+							}
+							?>
+						  </td>
+						</tr>
+						<tr>
+						  <th scope="row"><?php esc_html_e( 'Short words (auto)', 'searchus' ); ?></th>
+						  <td>
+							<?php if ( is_array( $fw_si_sw_groups ) ) : ?>
+							  <?php if ( ! empty( $fw_si_sw_groups['catalog'] ) ) : ?>
+								<p style="margin:0 0 6px;"><strong><?php esc_html_e( 'Found in your catalog', 'searchus' ); ?></strong></p>
+								<p class="description" style="margin:0 0 12px;">
+								  <code><?php echo esc_html( implode( ', ', $fw_si_sw_groups['catalog'] ) ); ?></code>
+								</p>
+							  <?php endif; ?>
+							  <?php if ( ! empty( $fw_si_sw_groups['built_in'] ) ) : ?>
+								<p style="margin:0 0 6px;"><strong><?php esc_html_e( 'Built in (English)', 'searchus' ); ?></strong></p>
+								<p class="description" style="margin:0 0 12px;">
+								  <code><?php echo esc_html( implode( ', ', $fw_si_sw_groups['built_in'] ) ); ?></code>
+								</p>
+							  <?php endif; ?>
+							  <?php if ( ! empty( $fw_si_sw_groups['packs'] ) ) : ?>
+								<p style="margin:0 0 6px;"><strong><?php esc_html_e( 'Store type', 'searchus' ); ?></strong></p>
+								<?php foreach ( $fw_si_sw_groups['packs'] as $fw_si_pk => $fw_si_pw ) : ?>
+								  <p class="description" style="margin:0 0 8px;">
+									<?php echo esc_html( (string) ( $fw_si_sw_groups['pack_labels'][ $fw_si_pk ] ?? $fw_si_pk ) ); ?>:
+									<code><?php echo esc_html( implode( ', ', $fw_si_pw ) ); ?></code>
+								  </p>
+								<?php endforeach; ?>
+							  <?php endif; ?>
+							  <?php if ( ! empty( $fw_si_sw_groups['review'] ) ) : ?>
+								<p style="margin:12px 0 6px;"><strong><?php esc_html_e( 'Needs review', 'searchus' ); ?></strong></p>
+								<ul class="description" style="margin:0 0 12px; list-style:disc; padding-left:1.25em;">
+								  <?php foreach ( $fw_si_sw_groups['review'] as $fw_si_rv ) : ?>
+									<li>
+									  <?php
+									  echo esc_html(
+										sprintf(
+											/* translators: 1: catalog term name, 2: two-letter word */
+											__( '“%1$s” contains “%2$s”, which is not added automatically. Add it under Keep if shoppers should find it.', 'searchus' ),
+											(string) ( $fw_si_rv['term'] ?? '' ),
+											(string) ( $fw_si_rv['word'] ?? '' )
+										)
+									  );
+									  ?>
+									</li>
+								  <?php endforeach; ?>
+								</ul>
+							  <?php endif; ?>
+							  <p class="description">
+								<?php esc_html_e( 'To drop an auto word, add it under Ignore below. Joins such as “12 oz” → 12oz and “US 10” → us10 always work and are not listed here.', 'searchus' ); ?>
+							  </p>
+							<?php else : ?>
+							  <p class="description"><?php esc_html_e( 'Short-word helpers are unavailable.', 'searchus' ); ?></p>
+							<?php endif; ?>
+						  </td>
+						</tr>
+						<tr>
+						  <th scope="row"><label for="fw-si-short-words-keep"><?php esc_html_e( 'Short words to keep', 'searchus' ); ?></label></th>
+						  <td>
+							<textarea id="fw-si-short-words-keep" name="fw_si_short_words_keep_raw" class="large-text code" rows="6" <?php disabled( $locked ); ?>><?php echo esc_textarea( $fw_si_sw_keep ); ?></textarea>
+							<p class="description" style="margin-top:6px;">
+							  <?php esc_html_e( 'One two-letter word per line (e.g. it for IT support). Words are stored lowercase — “IT” and “it” are the same. Can include filler that is normally blocked. Save, then reindex so older pages match.', 'searchus' ); ?>
+							</p>
+							<div id="fw-si-short-words-keep-alerts" class="fw-si-words-alerts" aria-live="polite"></div>
+						  </td>
+						</tr>
+						<tr>
+						  <th scope="row"><label for="fw-si-short-words-ignore"><?php esc_html_e( 'Short words to ignore', 'searchus' ); ?></label></th>
+						  <td>
+							<textarea id="fw-si-short-words-ignore" name="fw_si_short_words_ignore_raw" class="large-text code" rows="6" <?php disabled( $locked ); ?>><?php echo esc_textarea( $fw_si_sw_ignore ); ?></textarea>
+							<p class="description" style="margin-top:6px;">
+							  <?php esc_html_e( 'One word per line. Removes a word from the auto list and from Keep (Ignore wins if the same word is in both). Example: xl when it is page-builder noise.', 'searchus' ); ?>
+							</p>
+							<div id="fw-si-short-words-ignore-alerts" class="fw-si-words-alerts" aria-live="polite"></div>
+						  </td>
+						</tr>
+						<tr>
+						  <th scope="row"><?php esc_html_e( 'How conflicts are resolved', 'searchus' ); ?></th>
+						  <td>
+							<p class="description" style="margin:0 0 8px;">
+							  <?php esc_html_e( 'Ignore always wins over Keep and auto words. Keep wins over Stop Words for that two-letter word (so Keep “it” still matches IT support even though “it” is a default stop word). There is no separate “IT” vs “it” — case is folded. Capital acronyms in page text (IT, US) are handled by the search service when short words are on, without adding filler “it”/“us” site-wide.', 'searchus' ); ?>
+							</p>
+							<div id="fw-si-short-words-stop-alerts" class="fw-si-words-alerts" aria-live="polite"></div>
+						  </td>
+						</tr>
 					  </table>
 					</div>
 				  </div>
@@ -4401,7 +4526,7 @@ function fw_si_settings_page() {
 
 					  <h3><?php esc_html_e( 'Variant Option Aliases', 'searchus' ); ?></h3>
 					  <p>
-						<?php esc_html_e( 'Map how shoppers type colors, sizes, and other options to your WooCommerce attribute term slugs. Used to preselect variation dropdowns on product results (for example “extra extra large” → 2xl, “5 bedroom” → 5). Same format as Intent synonyms. Does not change search ranking — that uses Intent → Synonyms.', 'searchus' ); ?>
+						<?php esc_html_e( 'Map how shoppers type colors, sizes, and other options to your WooCommerce attribute term slugs. Used to check the matching filters when shoppers type those words (for example “hoodie large” checks Size L, “green jacket” checks Olive) and to preselect variation dropdowns on product results (“extra extra large” → 2xl, “5 bedroom” → 5). Same format as Intent synonyms. Does not change search ranking — that uses Intent → Synonyms.', 'searchus' ); ?>
 					  </p>
 					  <?php
 					  $fw_si_variant_aliases = function_exists( 'fw_si_wc_get_variant_aliases_raw' )
@@ -4450,7 +4575,8 @@ function fw_si_settings_page() {
 							  <code>- xxl</code>
 							</p>
 							<p class="description" style="margin-top:4px;">
-							  <?php esc_html_e( 'Tip: Canonical (left) should match your product attribute term slug. Single-token phrases that are also slugs (xxl under 2xl) work for either product taxonomy. A starter pack of common apparel sizes and colors loads until you save your own list.', 'searchus' ); ?>
+							  <?php esc_html_e( 'Tip: Canonical (left) should match your product attribute term slug. Single-token phrases that are also slugs (xxl under 2xl) work for either product taxonomy. A starter pack of common apparel sizes and your store’s colors loads until you save your own list.', 'searchus' ); ?></p>
+							<p class="description"><?php esc_html_e( 'Colors: this list includes the built-in color words — your colors first (olive ← green, tan ← brown and beige, black ← onyx), then every other color in the built-in list, used as soon as you add that color. What is here is exactly what search uses: edit or delete any line. Suggest More adds lines for colors you add later and never removes yours.', 'searchus' ); ?>
 							</p>
 						  </td>
 						</tr>

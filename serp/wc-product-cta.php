@@ -130,6 +130,69 @@ function fw_si_wc_query_size_slugs( string $query ): array {
 /**
  * Whether an attribute key is color-like (variation preselect / filtering helpers).
  */
+/**
+ * Category ids on a product, including parents, so a pin on Shoes matches a running shoe filed under the child.
+ *
+ * @return list<int>
+ */
+function fw_si_wc_product_cat_ids( int $product_id ): array {
+  $ids = $product_id > 0 ? wp_get_post_terms( $product_id, 'product_cat', [ 'fields' => 'ids' ] ) : [];
+  if ( ! is_array( $ids ) ) {
+    return [];
+  }
+  $all = [];
+  foreach ( $ids as $id ) {
+    $id = (int) $id;
+    if ( $id <= 0 ) {
+      continue;
+    }
+    $all[] = $id;
+    foreach ( get_ancestors( $id, 'product_cat' ) as $anc ) {
+      $all[] = (int) $anc;
+    }
+  }
+  return array_values( array_unique( $all ) );
+}
+
+/**
+ * Colors and sizes the typed pairs assign to this product.
+ * Null when the search isn't grouped (the card uses every color word, as before).
+ * An empty color map means the dropdown stays on "Select Color".
+ *
+ * @return array{color:array<string,true>,size:array<string,true>}|null
+ */
+function fw_si_wc_grouped_preselect( int $product_id ): ?array {
+  $groups = $GLOBALS['fw_si_facet_groups'] ?? null;
+  $pins   = $GLOBALS['fw_si_facet_pins'] ?? null;
+  if ( ! is_array( $groups ) || $groups === [] || ! is_array( $pins ) ) {
+    return null;
+  }
+  $mine = array_fill_keys( fw_si_wc_product_cat_ids( $product_id ), true );
+  $color = [];
+  $size  = [];
+  foreach ( $pins as $key => $where ) {
+    if ( ! is_array( $where ) ) {
+      continue;
+    }
+    $hit = false;
+    foreach ( $where as $cid ) {
+      if ( isset( $mine[ (int) $cid ] ) ) {
+        $hit = true;
+        break;
+      }
+    }
+    if ( ! $hit || ! is_string( $key ) ) {
+      continue;
+    }
+    if ( preg_match( '/^attr:pa_colou?r:(.+)$/', $key, $m ) ) {
+      $color[ strtolower( $m[1] ) ] = true;
+    } elseif ( preg_match( '/^size_(?:apparel|footwear|hat):(.+)$/', $key, $m ) ) {
+      $size[ strtolower( $m[1] ) ] = true;
+    }
+  }
+  return [ 'color' => $color, 'size' => $size ];
+}
+
 function fw_si_wc_attr_key_is_color( string $key ): bool {
   $k = strtolower( $key );
   return ( strpos( $k, 'color' ) !== false || strpos( $k, 'colour' ) !== false );
@@ -373,11 +436,76 @@ function fw_si_wc_build_serp_variation_matrix( $product, int $parent_id, string 
     return null;
   }
 
-  $preselect   = [];
-  $wanted_color = fw_si_wc_query_color_slugs( $query );
-  $wanted_size  = fw_si_wc_query_size_slugs( $query );
+  $preselect = [];
+  $grouped   = fw_si_wc_grouped_preselect( $parent_id );
+  if ( is_array( $grouped ) ) {
+    $wanted_color   = $grouped['color'];
+    $wanted_options = $grouped['size'];
+  } else {
+    // Shopping drawer selection from the service wins over local alias re-parse (N2/N5).
+    // Otherwise "navy" can preselect Blue via aliases while the drawer correctly checked Navy.
+    $wanted_color   = [];
+    $wanted_options = [];
+    $facet_sel      = function_exists( 'fw_si_parse_product_facet_selection' ) ? fw_si_parse_product_facet_selection() : [];
+    $from_facets    = false;
+    if ( ! empty( $facet_sel['attrs'] ) && is_array( $facet_sel['attrs'] ) ) {
+      foreach ( $facet_sel['attrs'] as $facet_tax => $facet_slugs ) {
+        if ( ! is_array( $facet_slugs ) ) {
+          continue;
+        }
+        $is_color = fw_si_wc_attr_key_is_color( (string) $facet_tax );
+        foreach ( $facet_slugs as $facet_slug ) {
+          $facet_slug = (string) $facet_slug;
+          if ( $facet_slug === '' ) {
+            continue;
+          }
+          $from_facets = true;
+          if ( $is_color ) {
+            $wanted_color[ $facet_slug ] = true;
+          } else {
+            $wanted_options[ $facet_slug ] = true;
+          }
+        }
+      }
+    }
+    foreach ( [ 'size_apparel', 'size_footwear', 'size_hat' ] as $size_key ) {
+      if ( empty( $facet_sel[ $size_key ] ) || ! is_array( $facet_sel[ $size_key ] ) ) {
+        continue;
+      }
+      foreach ( $facet_sel[ $size_key ] as $facet_slug ) {
+        $facet_slug = (string) $facet_slug;
+        if ( $facet_slug !== '' ) {
+          $from_facets = true;
+          $wanted_options[ $facet_slug ] = true;
+        }
+      }
+    }
+    if ( ! $from_facets ) {
+      $wanted_color   = fw_si_wc_query_color_slugs( $query );
+      // Same alias map as colors: any buyable variation option the query named (size, storage, material, …).
+      $wanted_options = fw_si_wc_query_size_slugs( $query );
+    } else {
+      // Facets win on the drawer (N5), but typed variation words must still preselect.
+      // A Roast chip ("blonde") is not a Size/Grind dim — without this merge,
+      // "willow blonde espresso" leaves Grind on "Select Grind" and "1 pound" never picks 1 lb.
+      // Same shape as the non-facet path: both helpers return the full option-slug map;
+      // the color loop only applies entries to color attrs, the options loop to the rest.
+      foreach ( fw_si_wc_query_color_slugs( $query ) as $slug => $_true ) {
+        $slug = (string) $slug;
+        if ( $slug !== '' ) {
+          $wanted_color[ $slug ] = true;
+        }
+      }
+      foreach ( fw_si_wc_query_size_slugs( $query ) as $slug => $_true ) {
+        $slug = (string) $slug;
+        if ( $slug !== '' ) {
+          $wanted_options[ $slug ] = true;
+        }
+      }
+    }
+  }
 
-  // Color preselect first (any in-stock variation).
+  // Color first (drives variation thumbnail matching).
   if ( $wanted_color !== [] ) {
     foreach ( $attributes as $adef ) {
       $key = $adef['key'];
@@ -394,11 +522,12 @@ function fw_si_wc_build_serp_variation_matrix( $product, int $parent_id, string 
     }
   }
 
-  // Size preselect: prefer a size that exists on an in-stock variation matching color preselect (two-way).
-  if ( $wanted_size !== [] ) {
+  // Any other buyable variation attribute the query/filters named (size, storage, material, …).
+  // Only set a dim when an in-stock variation also satisfies already-chosen preselect dims.
+  if ( $wanted_options !== [] ) {
     foreach ( $attributes as $adef ) {
-      $key = $adef['key'];
-      if ( ! fw_si_wc_attr_key_is_size( $key ) ) {
+      $key = isset( $adef['key'] ) ? (string) $adef['key'] : '';
+      if ( $key === '' || isset( $preselect[ $key ] ) || fw_si_wc_attr_key_is_color( $key ) ) {
         continue;
       }
       $found = '';
@@ -406,7 +535,6 @@ function fw_si_wc_build_serp_variation_matrix( $product, int $parent_id, string 
         if ( ! is_array( $v['attrs'] ?? null ) ) {
           continue;
         }
-        // Must satisfy already-chosen preselect dims (e.g. red).
         $ok = true;
         foreach ( $preselect as $pk => $pv ) {
           if ( (string) ( $v['attrs'][ $pk ] ?? '' ) !== (string) $pv ) {
@@ -418,15 +546,13 @@ function fw_si_wc_build_serp_variation_matrix( $product, int $parent_id, string 
           continue;
         }
         $slug = isset( $v['attrs'][ $key ] ) ? (string) $v['attrs'][ $key ] : '';
-        if ( $slug !== '' && ! empty( $wanted_size[ $slug ] ) ) {
+        if ( $slug !== '' && ! empty( $wanted_options[ $slug ] ) ) {
           $found = $slug;
           break;
         }
       }
-      // Only preselect size when it exists with the already-chosen color (leave Size empty otherwise).
       if ( $found !== '' ) {
         $preselect[ $key ] = $found;
-        break;
       }
     }
   }
@@ -491,8 +617,12 @@ function fw_si_wc_build_product_cta_meta( $product, int $post_id ): array {
     'product_variations'      => null,
   ];
 
-  // WooCommerce never reports external products as purchasable; only stock gates them.
-  if ( ! $in_stock || ( ! $purchasable && $product_type !== 'external' ) ) {
+  // Hard OOS only. External/grouped parents are never "purchasable" in Woo for add-to-cart;
+  // stock still gates them; grouped falls through to view_product below.
+  if ( ! $in_stock ) {
+    return $meta;
+  }
+  if ( ! $purchasable && ! in_array( $product_type, [ 'external', 'grouped' ], true ) ) {
     return $meta;
   }
 
@@ -627,7 +757,8 @@ function fw_si_serp_product_color_matched_thumb_id( int $product_id, string $que
     return 0;
   }
 
-  $wanted = fw_si_wc_query_color_slugs( $query );
+  $grouped = fw_si_wc_grouped_preselect( $product_id );
+  $wanted  = is_array( $grouped ) ? $grouped['color'] : fw_si_wc_query_color_slugs( $query );
   if ( ! $wanted ) {
     return 0;
   }

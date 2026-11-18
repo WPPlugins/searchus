@@ -58,7 +58,7 @@ function fw_si_render_faq_tab_panel(): void {
 
 			<div class="fw-si-faq-section" id="fw-si-faq-crawl">
 				<h4><?php esc_html_e( 'What Gets Indexed (Crawl)', 'searchus' ); ?></h4>
-				<p><?php esc_html_e( 'The Crawl tab controls Inclusion (which post types, pages, products, media, and other content are eligible) and Exclusion (paths, rules, stop words, and markup to strip before indexing). Only included, non-excluded content is sent for indexing.', 'searchus' ); ?></p>
+				<p><?php esc_html_e( 'The Crawl tab controls Inclusion (which post types, pages, products, media, and other content are eligible) and Exclusion (paths, rules, and markup to strip before indexing). Stop words and short words live under Intent → Words. Only included, non-excluded content is sent for indexing.', 'searchus' ); ?></p>
 				<p><?php esc_html_e( 'Changes here affect what is sent on future crawls and reindexes — they do not replace a full reindex by themselves if you need the whole index rebuilt.', 'searchus' ); ?></p>
 			</div>
 
@@ -72,7 +72,7 @@ function fw_si_render_faq_tab_panel(): void {
 			<div class="fw-si-faq-section" id="fw-si-faq-ranking-intent">
 				<h4><?php esc_html_e( 'Ranking & Intent', 'searchus' ); ?></h4>
 				<p><?php esc_html_e( 'Ranking weights, multipliers, and intent options are configured in the plugin on every plan. The SearchUs service applies your saved settings when scoring results. Plan limits (indexed URLs, monthly queries, reindexes) are enforced on the service, not by hiding these admin screens.', 'searchus' ); ?></p>
-				<p><?php esc_html_e( 'Synonyms and intent-related options live under Intent. After you change synonyms or similar data, the plugin may recommend a reindex so results stay consistent.', 'searchus' ); ?></p>
+				<p><?php esc_html_e( 'Synonyms live under Intent → Synonyms. Stop words and short words (TV, HP, keep/ignore) live under Intent → Words. After you change synonyms or short words, the plugin may recommend a reindex so results stay consistent.', 'searchus' ); ?></p>
 			</div>
 
 			<div class="fw-si-faq-section" id="fw-si-faq-smart404">

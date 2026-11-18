@@ -167,6 +167,44 @@ add_action( 'admin_init', function () {
     'default'           => '',
   ] );
 
+  /**
+   * Intent → Words: short words keep / ignore (one word per line).
+   */
+  register_setting( 'fw_si_settings', 'fw_si_short_words_keep_raw', [
+    'type'              => 'string',
+    'sanitize_callback' => static function ( $v ) {
+      $key = 'fw_si_short_words_keep_raw';
+      // phpcs:ignore WordPress.Security.NonceVerification.Missing
+      $opt_page = isset( $_POST['option_page'] ) ? sanitize_key( (string) wp_unslash( (string) $_POST['option_page'] ) ) : '';
+      // phpcs:ignore WordPress.Security.NonceVerification.Missing
+      if ( $opt_page === 'fw_si_settings' && ! isset( $_POST[ $key ] ) ) {
+        $existing = get_option( $key, '' );
+        return is_string( $existing ) ? $existing : '';
+      }
+      return function_exists( 'fw_si_sanitize_short_words_raw_option' )
+        ? fw_si_sanitize_short_words_raw_option( $v )
+        : '';
+    },
+    'default'           => '',
+  ] );
+  register_setting( 'fw_si_settings', 'fw_si_short_words_ignore_raw', [
+    'type'              => 'string',
+    'sanitize_callback' => static function ( $v ) {
+      $key = 'fw_si_short_words_ignore_raw';
+      // phpcs:ignore WordPress.Security.NonceVerification.Missing
+      $opt_page = isset( $_POST['option_page'] ) ? sanitize_key( (string) wp_unslash( (string) $_POST['option_page'] ) ) : '';
+      // phpcs:ignore WordPress.Security.NonceVerification.Missing
+      if ( $opt_page === 'fw_si_settings' && ! isset( $_POST[ $key ] ) ) {
+        $existing = get_option( $key, '' );
+        return is_string( $existing ) ? $existing : '';
+      }
+      return function_exists( 'fw_si_sanitize_short_words_raw_option' )
+        ? fw_si_sanitize_short_words_raw_option( $v )
+        : '';
+    },
+    'default'           => '',
+  ] );
+
   register_setting( 'fw_si_settings', 'fw_si_config', [
     'type' => 'array',
     'sanitize_callback' => function ( $config ) {
@@ -408,14 +446,6 @@ add_action( 'admin_init', function () {
   );
 
   add_settings_field(
-    FW_SI_OPTION_STOP_WORDS,
-    __( 'Exclude Stop Words', 'searchus' ),
-    'fw_si_render_stop_words',
-    'searchus',
-    'fw_si_index_exclusion'
-  );
-
-  add_settings_field(
     FW_SI_OPTION_EXCLUDE_CLASSES,
     __( 'Exclude CSS Classes', 'searchus' ),
     'fw_si_render_exclude_classes',
@@ -587,6 +617,21 @@ add_action( 'admin_init', function () {
     'sanitize_callback' => 'fw_si_sanitize_rank_emphasis_option',
   ] );
 
+  register_setting( 'fw_si_settings', 'fw_si_inbound_links', [
+    'type'              => 'boolean',
+    'default'           => true,
+    'sanitize_callback' => function ( $value ) {
+      // A locked form omits this field. Keep whatever was already stored.
+      // phpcs:ignore WordPress.Security.NonceVerification.Missing -- sanitize runs after options.php verifies the form nonce.
+      $opt_page = isset( $_POST['option_page'] ) ? sanitize_key( (string) wp_unslash( (string) $_POST['option_page'] ) ) : '';
+      // phpcs:ignore WordPress.Security.NonceVerification.Missing -- same options.php POST as previous line.
+      if ( $opt_page === 'fw_si_settings' && ! isset( $_POST['fw_si_inbound_links'] ) ) {
+        return (bool) get_option( 'fw_si_inbound_links', true ) ? 1 : 0;
+      }
+      return ( $value === '1' || $value === 1 || $value === true ) ? 1 : 0;
+    },
+  ] );
+
   add_settings_field(
     'fw_si_rank_title',
     __( 'Title Weight', 'searchus' ),
@@ -634,6 +679,14 @@ add_action( 'admin_init', function () {
 	  'searchus',
 	  'fw_si_ranking'
 	);
+
+  add_settings_field(
+    'fw_si_inbound_links',
+    __( 'Internal Backlink Text', 'searchus' ),
+    'fw_si_render_inbound_links',
+    'searchus',
+    'fw_si_ranking'
+  );
 
   // =========================
   // RANKING MULTIPLIERS (shown in Ranking > Multipliers tab)
@@ -1047,6 +1100,32 @@ add_action( 'admin_post_fw_si_toggle_lock', function () {
 add_action( 'update_option_fw_si_intent_synonyms_raw', function ( $old_value, $new_value ) {
   if ( $old_value !== $new_value ) {
     update_option( 'fw_si_reindex_required', 'synonyms_changed', false );
+  }
+}, 10, 2 );
+add_action( 'add_option_fw_si_intent_synonyms_raw', function ( $option, $value ) {
+  if ( (string) $value !== '' ) {
+    update_option( 'fw_si_reindex_required', 'synonyms_changed', false );
+  }
+}, 10, 2 );
+
+add_action( 'update_option_fw_si_short_words_keep_raw', function ( $old_value, $new_value ) {
+  if ( $old_value !== $new_value ) {
+    update_option( 'fw_si_reindex_required', 'short_words_changed', false );
+  }
+}, 10, 2 );
+add_action( 'update_option_fw_si_short_words_ignore_raw', function ( $old_value, $new_value ) {
+  if ( $old_value !== $new_value ) {
+    update_option( 'fw_si_reindex_required', 'short_words_changed', false );
+  }
+}, 10, 2 );
+add_action( 'add_option_fw_si_short_words_keep_raw', function ( $option, $value ) {
+  if ( (string) $value !== '' ) {
+    update_option( 'fw_si_reindex_required', 'short_words_changed', false );
+  }
+}, 10, 2 );
+add_action( 'add_option_fw_si_short_words_ignore_raw', function ( $option, $value ) {
+  if ( (string) $value !== '' ) {
+    update_option( 'fw_si_reindex_required', 'short_words_changed', false );
   }
 }, 10, 2 );
 

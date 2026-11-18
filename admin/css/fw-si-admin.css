@@ -88,6 +88,18 @@
   cursor: pointer;
 }
 
+/* Intent → Words conflict alerts */
+.fw-si-words-alerts {
+  margin-top: 8px;
+}
+.fw-si-words-alerts .notice {
+  margin: 6px 0 0;
+  padding: 8px 12px;
+}
+.fw-si-words-alerts .notice p {
+  margin: 0;
+}
+
 /* Hide default WP "Settings saved" notice */
 #setting-error-settings_updated.notice.settings-error {
   display: none !important;

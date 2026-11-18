@@ -337,10 +337,21 @@ function fw_si_score_and_order(
       }
     }
 
-    $keywords_absolute = $data['keywords']['absolute'] ?? [];
-    // Flat keywords map (API shape) support.
-    if ( $keywords_absolute === [] && isset( $data['keywords'] ) && is_array( $data['keywords'] ) && ! isset( $data['keywords']['absolute'] ) ) {
-      $keywords_absolute = $data['keywords'];
+    // Nested keywords.absolute = {token:weight} (legacy), else flat token→weight (API).
+    // The ranking word "absolute" on a flat map is a number — do not treat it as the nested shape (KW-ABS).
+    $keywords_absolute = [];
+    if ( isset( $data['keywords'] ) && is_array( $data['keywords'] ) ) {
+      $kw_raw = $data['keywords'];
+      $nested = $kw_raw['absolute'] ?? null;
+      if ( is_array( $nested ) ) {
+        $keywords_absolute = $nested;
+      } else {
+        foreach ( $kw_raw as $tok => $w ) {
+          if ( is_int( $w ) || is_float( $w ) || ( is_string( $w ) && is_numeric( $w ) ) ) {
+            $keywords_absolute[ (string) $tok ] = (float) $w;
+          }
+        }
+      }
     }
 
     // Tokens used for scoring and primary-intent boost (per-mode)
@@ -497,7 +508,8 @@ function fw_si_score_and_order(
 
     // ---------- INTENT STRICTNESS FLOOR + FALLBACK (P.7 / py-1.4) ----------
     // Skip only when query is explicit wildcard "*"; otherwise 0.001 and penalize apply to everything.
-    if ( ! $is_wildcard && $intent_match_score < $intent_match_floor ) {
+    // R1-a: null/empty primary means undeclared — not an intent miss (no hide/×0.1).
+    if ( ! $is_wildcard && $primary && $intent_match_score < $intent_match_floor ) {
       if ( $intent_fallback_mode === 'hide' ) {
         continue;
       }

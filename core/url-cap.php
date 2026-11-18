@@ -56,7 +56,7 @@ function fw_si_compute_eligible_content_url_count(): int {
   if ( ! function_exists( 'fw_si_config' ) ) {
     return 0;
   }
-  $post_types = fw_si_config( 'index_post_types', [ 'post', 'page' ] );
+  $post_types = fw_si_config( 'index_post_types', [ 'post', 'page', 'product' ] );
   if ( empty( $post_types ) || ! is_array( $post_types ) ) {
     $post_types = [ 'post', 'page' ];
   }
@@ -249,7 +249,7 @@ function fw_si_collect_eligible_index_candidates() {
   if ( ! function_exists( 'fw_si_config' ) ) {
     return $rows;
   }
-  $post_types = fw_si_config( 'index_post_types', [ 'post', 'page' ] );
+  $post_types = fw_si_config( 'index_post_types', [ 'post', 'page', 'product' ] );
   if ( empty( $post_types ) || ! is_array( $post_types ) ) {
     $post_types = [ 'post', 'page' ];
   }

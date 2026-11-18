@@ -133,7 +133,7 @@ function fw_si_public_query_string( string $key, string $default = '' ): string 
 
 /** Longest typed search sent to the service (results page, live preview, word suggestions). */
 if ( ! defined( 'FW_SI_MAX_SEARCH_CHARS' ) ) {
-	define( 'FW_SI_MAX_SEARCH_CHARS', 100 );
+	define( 'FW_SI_MAX_SEARCH_CHARS', 200 );
 }
 
 /**

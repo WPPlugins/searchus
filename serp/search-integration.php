@@ -588,8 +588,74 @@ add_action( 'wp_footer', function () {
       pk.inner=b?b.innerHTML:pk.html;
       pk.text=((b||t).textContent||'').replace(/^\s+|\s+$/g,'');
     });
-    function boxFor(pk){return document.querySelector('.'+pk.cls)}
+    // Single class token for querySelector (service boxes are one class; adopt() may see extras).
+    function clsToken(pk){
+      var c=(pk.cls||'').replace(/^\s+|\s+$/g,'').split(/\s+/);
+      var i;
+      for(i=0;i<c.length;i++){
+        if(/^fw[0-9a-f]{6,}$/i.test(c[i])||c[i].indexOf('fw-si-a0-')===0){return c[i]}
+      }
+      return c[0]||'';
+    }
+    function boxFor(pk){
+      var c=clsToken(pk);
+      if(!c){return null}
+      try{return document.querySelector('.'+c)}catch(e){return null}
+    }
+    // Attribution boxes inside the results area only (not the Predictive Search dropdown credit).
+    function findAttrBoxes(pk){
+      var root=document.querySelector('.fw-si-serp-main')||document.querySelector('.fw-si-serp-content');
+      if(!root||!root.querySelectorAll){return []}
+      var out=[], nodes=root.querySelectorAll('div[class]'), i, el, cls, a, text;
+      for(i=0;i<nodes.length;i++){
+        el=nodes[i];
+        cls=typeof el.className==='string'?el.className:'';
+        if(!/(^|\s)fw[0-9a-f]{6,}(\s|$)/i.test(cls)&&cls.indexOf('fw-si-a0-')===-1){continue}
+        if(el.closest&&el.closest('.fw-si-live,.fw-si-live-overlay')){continue}
+        a=el.querySelector('a');
+        if(!a||(a.getAttribute('href')||'').indexOf(HOST)!==0){continue}
+        text=(el.textContent||'').replace(/^\s+|\s+$/g,'');
+        if(pk&&pk.text&&text!==pk.text){continue}
+        out.push(el);
+      }
+      return out;
+    }
+    function preferBox(boxes){
+      var i, el;
+      for(i=0;i<boxes.length;i++){
+        el=boxes[i];
+        if(el.closest&&el.closest('.fw-si-serp-content')){return el}
+      }
+      for(i=0;i<boxes.length;i++){
+        el=boxes[i];
+        if(el.closest&&el.closest('.fw-si-serp-inner')){return el}
+      }
+      return boxes[0]||null;
+    }
+    // Instant results-as-you-type replaces the box with a new signed class; follow that box.
+    function adopt(pk, el){
+      if(!el){return}
+      pk.cls=el.className||pk.cls;
+      pk.style=el.getAttribute('style')||'';
+      pk.inner=el.innerHTML;
+      pk.text=(el.textContent||'').replace(/^\s+|\s+$/g,'');
+      pk.html=el.outerHTML;
+      pk.lifted=false;
+    }
+    function dedupe(pk){
+      var boxes=findAttrBoxes(pk), keep, i;
+      if(!boxes.length){return null}
+      keep=preferBox(boxes);
+      adopt(pk, keep);
+      for(i=0;i<boxes.length;i++){
+        if(boxes[i]!==keep&&boxes[i].parentNode){boxes[i].parentNode.removeChild(boxes[i])}
+      }
+      return keep;
+    }
     function mk(pk){
+      // Prefer an existing box (new class after an in-place results update) over appending a second copy.
+      var existing=preferBox(findAttrBoxes(pk));
+      if(existing){adopt(pk, existing);return existing}
       var p=document.querySelector('.fw-si-serp-content')||document.querySelector('.fw-si-serp-main');
       if(!p)return null;
       var t=document.createElement('div');t.innerHTML=pk.html;
@@ -685,15 +751,19 @@ add_action( 'wp_footer', function () {
       }
     }
     function run(){
+      // Drop extras left after instant results swaps, then guard the one box that remains.
+      each(function(k,pk){dedupe(pk)});
       fix();
       each(function(k,pk){var el=boxFor(pk);if(el){unmask(el);fixOverlay(el,pk)}});
     }
     if(typeof MutationObserver!=='undefined'){
       var t=null;
       new MutationObserver(function(){
-        if(t||repairs>MAX_REPAIRS)return;t=setTimeout(function(){t=null;fix()},200);
+        if(t||repairs>MAX_REPAIRS)return;t=setTimeout(function(){t=null;run()},200);
       }).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['style','class','href']});
     }
+    // Predictive Search updates the results HTML in place (new signed class); retarget PACK then.
+    document.addEventListener('fw-si-serp-updated', function(){run()});
     setInterval(run,3000);
     if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',run)}else{run()}
   })();

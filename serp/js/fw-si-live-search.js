@@ -1475,10 +1475,7 @@
 			if (this.letterFallback) {
 				html += '<div class="fw-si-live__note">' + esc(T.keepTypingLetter) + '</div>';
 			}
-			if (searchedFor) {
-				html += '<div class="fw-si-live__words fw-si-live__words--showing"><span class="fw-si-live__words-label">' + esc(T.showingFor) + '</span> ' +
-					'<span class="fw-si-live__searched">' + (spell && spell.dropped && spell.dropped.length ? droppedHtml(v, spell.dropped) : esc(searchedFor)) + '</span></div>';
-			}
+			// Same order as the results page: "No results for …" first, then what is shown.
 			if (spell && spell.original) {
 				var altLinks = [];
 				var alts = spell.alternatives || [];
@@ -1488,6 +1485,11 @@
 				var spellLine = spell.kind === 'spelling' ? fmtHtml(T.noResultsFor, '<strong>' + esc(spell.original) + '</strong>') : '';
 				if (altLinks.length) { spellLine += (spellLine ? ' ' : '') + fmtHtml(T.didYouMean, orList(altLinks)); }
 				if (spellLine) { html += '<div class="fw-si-live__words fw-si-live__words--noresults">' + spellLine + '</div>'; }
+			}
+			if (searchedFor) {
+				// Cross out unmatched words on the query being shown (suggestion for spelling, else typed).
+				html += '<div class="fw-si-live__words fw-si-live__words--showing"><span class="fw-si-live__words-label">' + esc(T.showingFor) + '</span> ' +
+					'<span class="fw-si-live__searched">' + (spell && spell.dropped && spell.dropped.length ? droppedHtml(searchedFor, spell.dropped) : esc(searchedFor)) + '</span></div>';
 			}
 			html += '<div class="fw-si-live__section"><ul class="fw-si-live__list">';
 			for (i = 0; i < tab.items.length; i++) { html += resultRow(tab.items[i], tabs); }

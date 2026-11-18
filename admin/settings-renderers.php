@@ -136,7 +136,7 @@ function fw_si_render_stop_words() {
   }
   $opt = defined( 'FW_SI_OPTION_STOP_WORDS' ) ? FW_SI_OPTION_STOP_WORDS : 'fw_si_stop_words_raw';
   ?>
-  <textarea class="large-text code" rows="8" name="<?php echo esc_attr( $opt ); ?>"><?php echo esc_textarea( $v ); ?></textarea>
+  <textarea id="fw-si-stop-words" class="large-text code" rows="8" name="<?php echo esc_attr( $opt ); ?>"><?php echo esc_textarea( $v ); ?></textarea>
   <p class="description" style="margin-top:6px;">
     <?php echo wp_kses_post( __( 'These words are excluded from indexing and from search matching (e.g. common words and code-like tokens such as <code>img</code> from URLs/filenames). One word per line; stored as lowercase. The list is sent to the search API and applied during tokenization. Edit or add words (e.g. <code>img</code>, <code>src</code>) to reduce noise in results.', 'searchus' ) ); ?>
   </p>
@@ -151,7 +151,7 @@ function fw_si_render_exclude_classes() {
   <textarea class="large-text" rows="4"
     name="<?php echo esc_attr( FW_SI_OPTION_EXCLUDE_CLASSES ); ?>"><?php echo esc_textarea( $v ); ?></textarea>
   <p class="description" style="margin-top:6px;">
-    <?php echo wp_kses_post( __( 'Elements with these CSS classes are excluded from indexing and from extracted body text (keywords and SERP excerpts). One class per line. Matching is by token: e.g. <code>footer</code> also matches <code>site-footer</code>, <code>mkd-page-footer</code>. Defaults above (footer, header, nav, site-header, site-footer, navigation) exclude common site chrome; add or remove classes to match your theme. Use browser DevTools to inspect your header/footer and copy the class names.', 'searchus' ) ); ?>
+    <?php echo wp_kses_post( __( 'Elements with these CSS classes are excluded from indexing and from extracted body text (keywords and SERP excerpts). One class per line. Matching is by token: e.g. <code>footer</code> also matches <code>site-footer</code>, <code>mkd-page-footer</code>. Defaults above exclude common site chrome (footer, header, nav, site-header, site-footer, navigation) and WooCommerce related/upsell blocks (related, upsells, up-sells); add or remove classes to match your theme. Use browser DevTools to inspect your header/footer and copy the class names.', 'searchus' ) ); ?>
   </p>
 <?php }
 
@@ -507,6 +507,18 @@ function fw_si_render_rank_slider( $option ) {
   $value = get_option( $option, $def !== null ? $def : 0 );
   $def   = $def !== null ? (float) $def : 0;
   fw_si_render_slider_with_default_marker( 0, 5, 0.5, (float) $value, $def, $option );
+}
+
+function fw_si_render_inbound_links() {
+  $on = (bool) get_option( 'fw_si_inbound_links', true );
+  ?>
+  <input type="hidden" name="fw_si_inbound_links" value="0" />
+  <label>
+    <input type="checkbox" name="fw_si_inbound_links" id="fw_si_inbound_links" value="1" <?php checked( $on ); ?> />
+    <?php esc_html_e( 'Give link text context to the linked page.', 'searchus' ); ?>
+  </label>
+  <p class="description"><?php esc_html_e( 'The Internal Backlink Text provides context to your internal pages. For example a link with text "how to clean boots" will give context to the linked page "Care & Repair" and help it rank more for what the page is about. Generic anchor link text and labels such as “click here” are skipped.', 'searchus' ); ?></p>
+  <?php
 }
 
 function fw_si_render_rank_title() {

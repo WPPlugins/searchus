@@ -7726,4 +7726,120 @@ function fwSiOpenCrawlInclusion() {
       if (count) count.textContent = String(chips.length);
     }
   });
+
+  // Intent → Words: live conflict alerts (Keep / Ignore / Stop). Case is always folded.
+  (function () {
+    var keepEl = document.getElementById('fw-si-short-words-keep');
+    var ignoreEl = document.getElementById('fw-si-short-words-ignore');
+    var stopEl = document.getElementById('fw-si-stop-words');
+    if (!keepEl || !ignoreEl) return;
+    var cfg = (typeof fwSiData !== 'undefined' && fwSiData.shortWords) ? fwSiData.shortWords : null;
+    if (!cfg) return;
+
+    function parseWordLines(raw, mode) {
+      // mode: 'keep' = two-letter only; 'short' = 1–3 letter (ignore); 'stop' = any letters word
+      var out = {};
+      var lines = String(raw || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+      var i, w;
+      for (i = 0; i < lines.length; i++) {
+        w = String(lines[i] || '').replace(/^\s+|\s+$/g, '').toLowerCase();
+        if (!w || w.charAt(0) === '#') continue;
+        if (mode === 'stop') {
+          if (!/^[a-z]+$/.test(w)) continue;
+        } else if (mode === 'keep') {
+          if (!/^[a-z]{2}$/.test(w)) continue;
+        } else if (!/^[a-z]{1,3}$/.test(w)) {
+          continue;
+        }
+        out[w] = true;
+      }
+      return out;
+    }
+
+    function setAlert(el, className, text) {
+      if (!el) return;
+      el.innerHTML = '';
+      if (!text) return;
+      var box = document.createElement('div');
+      box.className = 'notice notice-' + className + ' inline';
+      var p = document.createElement('p');
+      p.textContent = text;
+      box.appendChild(p);
+      el.appendChild(box);
+    }
+
+    function fmt(tpl, words) {
+      if (!tpl || !words || !words.length) return '';
+      return tpl.replace('%s', words.join(', '));
+    }
+
+    function refresh() {
+      var keep = parseWordLines(keepEl.value, 'keep');
+      var ignore = parseWordLines(ignoreEl.value, 'short');
+      var stop = stopEl ? parseWordLines(stopEl.value, 'stop') : {};
+      var never = {};
+      var auto = {};
+      var i, w;
+      var neverList = cfg.never || [];
+      var autoList = cfg.auto || [];
+      for (i = 0; i < neverList.length; i++) never[String(neverList[i])] = true;
+      for (i = 0; i < autoList.length; i++) auto[String(autoList[i])] = true;
+
+      var keepIgnore = [];
+      var keepStop = [];
+      var keepNever = [];
+      var ignoreKeep = [];
+      var ignoreOnly = [];
+      var showCase = false;
+
+      for (w in keep) {
+        if (!Object.prototype.hasOwnProperty.call(keep, w)) continue;
+        if (ignore[w]) keepIgnore.push(w);
+        if (stop[w] && !ignore[w]) keepStop.push(w);
+        if (never[w] && !ignore[w]) keepNever.push(w);
+        if (w === 'it' || w === 'us' || w === 'in') showCase = true;
+      }
+      for (w in ignore) {
+        if (!Object.prototype.hasOwnProperty.call(ignore, w)) continue;
+        if (keep[w]) ignoreKeep.push(w);
+        if (!keep[w] && !auto[w]) ignoreOnly.push(w);
+      }
+      keepIgnore.sort();
+      keepStop.sort();
+      keepNever.sort();
+      ignoreKeep.sort();
+      ignoreOnly.sort();
+
+      var keepBits = [];
+      if (keepIgnore.length) keepBits.push(fmt(cfg.i18nKeepIgnore, keepIgnore));
+      if (keepStop.length) keepBits.push(fmt(cfg.i18nKeepStop, keepStop));
+      if (keepNever.length) keepBits.push(fmt(cfg.i18nKeepNever, keepNever));
+      if (showCase && cfg.i18nCaseNote) keepBits.push(cfg.i18nCaseNote);
+      setAlert(
+        document.getElementById('fw-si-short-words-keep-alerts'),
+        keepIgnore.length ? 'error' : (keepNever.length || keepStop.length ? 'warning' : 'info'),
+        keepBits.join(' ')
+      );
+
+      var ignBits = [];
+      if (ignoreKeep.length) ignBits.push(fmt(cfg.i18nIgnoreKeep, ignoreKeep));
+      if (ignoreOnly.length) ignBits.push(fmt(cfg.i18nIgnoreOnly, ignoreOnly));
+      setAlert(
+        document.getElementById('fw-si-short-words-ignore-alerts'),
+        ignoreKeep.length ? 'error' : 'info',
+        ignBits.join(' ')
+      );
+
+      setAlert(
+        document.getElementById('fw-si-short-words-stop-alerts'),
+        keepStop.length ? 'warning' : 'info',
+        keepStop.length ? fmt(cfg.i18nKeepStop, keepStop) : ''
+      );
+    }
+
+    keepEl.addEventListener('input', refresh);
+    ignoreEl.addEventListener('input', refresh);
+    if (stopEl) stopEl.addEventListener('input', refresh);
+    refresh();
+  })();
 })();
