@@ -44,6 +44,7 @@ function fw_si_remote_setup_forbidden_map() {
 		'fw_si_last_full_index_push_item_count' => true,
 		'fw_si_query_cache_map'            => true,
 		'fw_si_query_cache_key_to_docs'    => true,
+		'fw_si_query_cache_doc_map'        => true,
 		'fw_si_media_meta_map'             => true,
 		'fw_si_caption_tracks_map'         => true,
 		'fw_si_hero_image_map'             => true,

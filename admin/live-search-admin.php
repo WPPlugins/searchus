@@ -358,39 +358,6 @@ add_action( 'admin_notices', function (): void {
 	echo '</p></div>';
 } );
 
-/**
- * One-time notice after the results page was switched to "Update results as you type".
- */
-add_action( 'admin_notices', function (): void {
-	if ( get_option( 'fw_si_live_serp_instant_notice', '' ) !== '1' || ! current_user_can( 'manage_options' ) ) {
-		return;
-	}
-	// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only page check for where the notice shows.
-	$page = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : '';
-	if ( $page !== 'searchus' ) {
-		return;
-	}
-	$dismiss = wp_nonce_url( admin_url( 'admin-post.php?action=fw_si_dismiss_serp_instant_notice' ), 'fw_si_dismiss_serp_instant_notice' );
-	echo '<div class="notice notice-info"><p>';
-	esc_html_e( 'The search box on your results page now updates the results as visitors type: when they pause after a finished word, the results refresh without a reload. Each update counts as one search, the same as pressing Enter. To go back to word suggestions only, change SERP → Predictive Search → On the Results Page.', 'searchus' );
-	echo ' <a href="' . esc_url( $dismiss ) . '">' . esc_html__( 'Dismiss', 'searchus' ) . '</a>';
-	echo '</p></div>';
-} );
-
-add_action(
-	'admin_post_fw_si_dismiss_serp_instant_notice',
-	function (): void {
-		check_admin_referer( 'fw_si_dismiss_serp_instant_notice' );
-		if ( ! current_user_can( 'manage_options' ) ) {
-			wp_die( esc_html__( 'Forbidden', 'searchus' ) );
-		}
-		delete_option( 'fw_si_live_serp_instant_notice' );
-		$ref = wp_get_referer();
-		wp_safe_redirect( $ref ? $ref : admin_url( 'admin.php?page=searchus' ) );
-		exit;
-	}
-);
-
 add_action(
 	'admin_post_fw_si_dismiss_popular_on_notice',
 	function (): void {

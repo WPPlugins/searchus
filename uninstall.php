@@ -21,7 +21,7 @@ if ( ! is_file( $fw_si_wp_load ) ) {
 if ( ! is_file( $fw_si_wp_load ) ) {
 	return;
 }
-require_once $fw_si_wp_load;
+require_once $fw_si_wp_load; // required-files: dynamic -- WordPress core's wp-load.php, not a plugin file.
 
 global $wpdb;
 

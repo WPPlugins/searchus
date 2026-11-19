@@ -4741,7 +4741,7 @@ function fw_si_settings_page() {
 					<?php
 					// Query cache snapshot for analysis (e.g. why a draft still appears in search).
 					$fw_si_cache_map = defined( 'FW_SI_OPTION_QUERY_CACHE_MAP' ) ? get_option( FW_SI_OPTION_QUERY_CACHE_MAP, [] ) : [];
-					$fw_si_key_to_docs = defined( 'FW_SI_OPTION_QUERY_CACHE_KEY_TO_DOCS' ) ? get_option( FW_SI_OPTION_QUERY_CACHE_KEY_TO_DOCS, [] ) : [];
+					$fw_si_key_to_docs = function_exists( 'fw_si_query_cache_key_to_docs' ) ? fw_si_query_cache_key_to_docs() : [];
 					$fw_si_cache_map = is_array( $fw_si_cache_map ) ? $fw_si_cache_map : [];
 					$fw_si_key_to_docs = is_array( $fw_si_key_to_docs ) ? $fw_si_key_to_docs : [];
 					?>

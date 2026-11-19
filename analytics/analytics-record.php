@@ -195,8 +195,9 @@ add_action( 'wp_footer', 'fw_si_analytics_footer_search_dedupe_client_mirror', 1
  * @param int    $total_results_returned Number of results returned.
  * @param string $broken_path           For smart404: URL path (+ query string) that 404'd; '' for normal search.
  * @param bool   $usage_counted         True only when this request's API response set usage_counted.
+ * @param int    $searched_at           Unix time of a search counted later in a batch (core/cached-search-queue.php); 0 = now.
  */
-function fw_si_analytics_record_search( string $query, string $source, int $total_results_returned, string $broken_path = '', bool $usage_counted = false ): void {
+function fw_si_analytics_record_search( string $query, string $source, int $total_results_returned, string $broken_path = '', bool $usage_counted = false, int $searched_at = 0 ): void {
 	if ( ! $usage_counted ) {
 		return;
 	}
@@ -236,11 +237,14 @@ function fw_si_analytics_record_search( string $query, string $source, int $tota
 	$dedupe_sig  = $ctx['sig'];
 
 	// One write per PHP request. Repeat searches that each hit the API are separate requests and each count.
+	// A batch records searches from many visitors' requests, so each is written.
 	static $fw_si_analytics_recorded = array();
-	if ( isset( $fw_si_analytics_recorded[ $dedupe_sig ] ) ) {
-		return;
+	if ( $searched_at <= 0 ) {
+		if ( isset( $fw_si_analytics_recorded[ $dedupe_sig ] ) ) {
+			return;
+		}
+		$fw_si_analytics_recorded[ $dedupe_sig ] = true;
 	}
-	$fw_si_analytics_recorded[ $dedupe_sig ] = true;
 
 	if ( function_exists( 'fw_si_analytics_table_exists' ) && ! fw_si_analytics_table_exists() && function_exists( 'fw_si_analytics_install_tables' ) ) {
 		fw_si_analytics_install_tables();
@@ -250,8 +254,8 @@ function fw_si_analytics_record_search( string $query, string $source, int $tota
 	}
 
 	global $wpdb;
-	$bucket  = fw_si_analytics_hour_bucket_for_now();
-	$now     = current_time( 'mysql' );
+	$bucket  = $searched_at > 0 ? fw_si_analytics_hour_bucket_for_time( $searched_at ) : fw_si_analytics_hour_bucket_for_now();
+	$now     = $searched_at > 0 ? wp_date( 'Y-m-d H:i:s', $searched_at ) : current_time( 'mysql' );
 	$zero    = $total_results_returned === 0 ? 1 : 0;
 	$qhash   = fw_si_analytics_query_hash( $query );
 	$bphash  = fw_si_analytics_broken_path_hash( $broken_path );

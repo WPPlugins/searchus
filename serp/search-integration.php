@@ -422,11 +422,15 @@ add_filter( 'the_posts', function ( array $posts, WP_Query $query ): array {
 
   $is_junk = function_exists( 'fw_si_is_junk_query' ) && fw_si_is_junk_query( $search_query );
   $usage_counted = is_array( $payload ) && ! empty( $payload['_fw_usage_counted'] );
+  $usage_queued  = is_array( $payload ) && ! empty( $payload['_fw_usage_queued'] ) && function_exists( 'fw_si_cached_search_queue_note_analytics' );
   // Continued from live search: the API counted the session already, but this is still the visitor's search.
-  if ( ! $usage_counted && is_array( $payload ) && function_exists( 'fw_si_live_claim_serp_session' ) ) {
+  if ( ! $usage_counted && ! $usage_queued && is_array( $payload ) && function_exists( 'fw_si_live_claim_serp_session' ) ) {
     $usage_counted = fw_si_live_claim_serp_session( $search_query );
   }
-  if ( ! $is_junk && $usage_counted && function_exists( 'fw_si_analytics_record_search' ) ) {
+  if ( ! $is_junk && $usage_queued ) {
+    // Counted later in a batch: analytics records it once the service has counted it.
+    fw_si_cached_search_queue_note_analytics( (string) $payload['_fw_usage_queued'], 'search', is_array( $payload['all'] ?? null ) ? count( $payload['all'] ) : 0, '' );
+  } elseif ( ! $is_junk && $usage_counted && function_exists( 'fw_si_analytics_record_search' ) ) {
     $total_returned = is_array( $payload['all'] ?? null ) ? count( $payload['all'] ) : 0;
     if ( function_exists( 'fw_si_analytics_debug_log' ) && fw_si_analytics_debug_log() ) {
       fw_si_plugin_diagnostic_log( '[FW_SI_ANALYTICS] the_posts calling record_search query=' . substr( $search_query, 0, 80 ) . ' total_returned=' . $total_returned );

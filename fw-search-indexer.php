@@ -4,7 +4,7 @@
  *
  * Plugin Name: SearchUs – Site Search for WordPress and WooCommerce
  * Description: Intelligent indexing, intent scoring, and SERP control for WordPress.
- * Version: 3.1.4
+ * Version: 3.1.5
  * Author: FunnelWon
  * Author URI: https://searchus.io
  * License: GPL v2 or later
@@ -128,7 +128,7 @@ add_action( 'init', function () {
    CONSTANTS
 ========================================================= */
 
-define( 'FW_SI_VERSION', '3.1.4' );
+define( 'FW_SI_VERSION', '3.1.5' );
 define( 'FW_SI_PATCH', 13 );
 define( 'FW_SI_PLUGIN_DIR', __DIR__ );
 /** Send cap + this many extra candidates to API; server keeps first cap with tokens (matches FunnelWon API FW_SI_INDEX_OVERSEND default 1000). */
@@ -327,6 +327,7 @@ add_filter( 'pre_update_option', function ( $value, $option ) {
     'fw_si_last_delta_index_diagnostics',
     'fw_si_query_cache_map',
     'fw_si_query_cache_key_to_docs',
+    'fw_si_query_cache_doc_map',
     'fw_si_query_cache_refresh'
   );
   if ( defined( 'FW_SI_OPTION_API_SITE_BINDING' ) ) {
@@ -899,6 +900,7 @@ require_once FW_SI_PLUGIN_DIR . '/admin/live-search-admin.php';
    API INDEX PUSH (always load so reindex/crawl can push to the search service)
 ========================================================= */
 require_once FW_SI_PLUGIN_DIR . '/core/api-client.php';
+require_once FW_SI_PLUGIN_DIR . '/core/cached-search-queue.php';
 require_once FW_SI_PLUGIN_DIR . '/core/precache.php';
 require_once FW_SI_PLUGIN_DIR . '/core/live-offensive-words.php';
 require_once FW_SI_PLUGIN_DIR . '/core/live-search.php';

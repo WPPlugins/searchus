@@ -2060,7 +2060,7 @@ function fw_si_query_api( string $query, array $options = [] ) {
   $fw_si_live_own_all = $live_preview > 0 && function_exists( 'fw_si_all_tab_live_override_active' ) && fw_si_all_tab_live_override_active();
   // Never use cache for wildcard so we don't return a stale capped payload (e.g. 21 results).
   if ( ! $is_debug && $cache_ttl > 0 && ! $is_wildcard && ! $fw_si_skip_query_cache && ! $fw_si_live_own_all ) {
-    $cached = get_transient( $cache_key );
+    $cached = fw_si_query_cache_get( $cache_key );
     if ( is_array( $cached ) && array_key_exists( 'all', $cached ) ) {
       $cached_empty = empty( $cached['all'] ) && ( empty( $cached['result_count'] ) || (int) $cached['result_count'] === 0 );
       if ( ! $cached_empty ) {
@@ -2068,7 +2068,16 @@ function fw_si_query_api( string $query, array $options = [] ) {
         if ( function_exists( 'fw_si_query_cache_extend_ttl' ) ) {
           fw_si_query_cache_extend_ttl( $cache_key );
         }
-        if ( empty( $options['skip_log'] ) && function_exists( 'fw_si_report_cached_search_usage' ) && fw_si_report_cached_search_usage( $query, $live_session, $live_preview > 0, $search_source, $crawler, $crawler_ip ) ) {
+        // A visitor's plain repeat search is counted from WP-Cron in a batch, so the page does not wait for it.
+        // Predictive Search sessions and crawler searches still ask the service now: their count depends on it.
+        $plain_repeat = $live_session === '' && $live_preview === 0 && $crawler === '' && empty( $options['skip_log'] );
+        // Analytics records a queued search only after the service counts it (fw_si_cached_search_queue_note_analytics()).
+        if ( $plain_repeat && function_exists( 'fw_si_cached_search_queue_add' ) ) {
+          $queued = fw_si_cached_search_queue_add( $query, $search_source );
+          if ( $queued !== '' ) {
+            $cached['_fw_usage_queued'] = $queued;
+          }
+        } elseif ( empty( $options['skip_log'] ) && function_exists( 'fw_si_report_cached_search_usage' ) && fw_si_report_cached_search_usage( $query, $live_session, $live_preview > 0, $search_source, $crawler, $crawler_ip ) ) {
           $cached['_fw_usage_counted'] = true;
         }
         return $cached;
@@ -2082,7 +2091,7 @@ function fw_si_query_api( string $query, array $options = [] ) {
     // Word-list version changes with every index change, so object-cache hosts never serve previews from an old index.
     $cache_key = 'fw_si_query_live_' . md5( $cache_key . "\0" . $live_preview . "\0" . (string) get_option( 'fw_si_live_vocab_version', '' ) );
     if ( ! $is_debug && ! $is_wildcard && ! $fw_si_skip_query_cache ) {
-      $cached = get_transient( $cache_key );
+      $cached = fw_si_query_cache_get( $cache_key );
       if ( is_array( $cached ) && array_key_exists( 'all', $cached ) ) {
         if ( empty( $options['skip_log'] ) && function_exists( 'fw_si_report_cached_search_usage' ) && fw_si_report_cached_search_usage( $query, $live_session, true ) ) {
           $cached['_fw_usage_counted'] = true;
@@ -2249,7 +2258,7 @@ function fw_si_query_api( string $query, array $options = [] ) {
   $is_empty = empty( $decoded['all'] ) && ( empty( $decoded['result_count'] ) || (int) $decoded['result_count'] === 0 );
   if ( $live_preview > 0 ) {
     if ( $cache_ttl > 0 && ! $is_wildcard && ! $fw_si_skip_query_cache && empty( $decoded['live']['limit_reached'] ) ) {
-      set_transient( $cache_key, $decoded, $is_empty ? 10 * MINUTE_IN_SECONDS : $cache_ttl );
+      fw_si_query_cache_set( $cache_key, $decoded, $is_empty ? 10 * MINUTE_IN_SECONDS : $cache_ttl );
       // Register query→key so page-token invalidation can clear live previews when new docs are indexed
       // (doc-id invalidation alone misses brand-new products that were not in the old cached hit list).
       if ( ! $is_empty && function_exists( 'fw_si_query_cache_register' ) ) {
@@ -2265,7 +2274,7 @@ function fw_si_query_api( string $query, array $options = [] ) {
     return $decoded;
   }
   if ( $cache_ttl > 0 && ! $is_wildcard && ! $is_empty && ! $fw_si_skip_query_cache ) {
-    set_transient( $cache_key, $decoded, $cache_ttl );
+    fw_si_query_cache_set( $cache_key, $decoded, $cache_ttl );
     if ( function_exists( 'fw_si_query_cache_register' ) ) {
       fw_si_query_cache_register( $cache_key, $query );
     }
@@ -2393,7 +2402,7 @@ function fw_si_query_api_batch( array $queries, array $options = [] ) {
       continue;
     }
     if ( $cache_ttl > 0 ) {
-      set_transient( $cache_key, $payload, $cache_ttl );
+      fw_si_query_cache_set( $cache_key, $payload, $cache_ttl );
       if ( function_exists( 'fw_si_query_cache_register' ) ) {
         fw_si_query_cache_register( $cache_key, $q );
       }

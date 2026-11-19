@@ -3,7 +3,7 @@ Contributors: funnelwon
 Tags: site search, wordpress search, woocommerce search, internal search, product search
 Requires at least: 5.9
 Tested up to: 7.1
-Stable tag: 3.1.4
+Stable tag: 3.1.5
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -239,6 +239,10 @@ When reporting issues, include WordPress version, PHP version, active theme, and
 
 == Changelog ==
 
+= 3.1.5 =
+* Improved: Repeat searches load faster.
+* Improved: On servers without the pdftotext tool, PDF indexing no longer tries it for every PDF.
+
 = 3.1.4 =
 * Improved: Search uses less of your server. Search boxes send visitors straight to the results page instead of through a redirect.
 * Improved: Crawlers, monitors and scripts that request a search results page get a short page right away instead of a full results page. Their searches were already not counted.
@@ -396,6 +400,9 @@ When reporting issues, include WordPress version, PHP version, active theme, and
 * WordPress.org compliance: all plugin settings available on every plan; plan limits (indexed URLs, monthly queries, reindex allowance, attribution) enforced by the SearchUs API only. Readme and External services documentation updated accordingly.
 
 == Upgrade Notice ==
+
+= 3.1.5 =
+Repeat searches load faster. No reindex required.
 
 = 3.1.4 =
 Search uses less of the WordPress server resources and improved blocking of bot crawlers. No reindex required.

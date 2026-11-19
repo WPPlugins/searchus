@@ -258,9 +258,6 @@ function fw_si_live_serp_instant_default_migrate(): void {
 	if ( is_array( $saved ) && ( $saved['serp_mode'] ?? '' ) === 'words' ) {
 		$saved['serp_mode'] = 'instant';
 		update_option( FW_SI_OPTION_LIVE_SEARCH, $saved );
-		if ( ! empty( $saved['enabled'] ) ) {
-			update_option( 'fw_si_live_serp_instant_notice', '1', false );
-		}
 	}
 	update_option( 'fw_si_live_serp_instant_default_v1', '1', true );
 	if ( ! $was ) {

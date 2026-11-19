@@ -30,7 +30,7 @@ function fw_si_extract_pdf_text( string $file_path ): string {
 	$text = '';
 
 	// 1. Try pdftotext first (Poppler) — often more reliable for real-world PDFs
-	if ( function_exists( 'proc_open' ) ) {
+	if ( fw_si_proc_open_allowed() ) {
 		$text = fw_si_extract_pdf_text_via_pdftotext( $file_path );
 		$text = is_string( $text ) ? trim( $text ) : '';
 	}
@@ -63,13 +63,41 @@ function fw_si_extract_pdf_text( string $file_path ): string {
 }
 
 /**
+ * True when PHP may start programs (proc_open exists and is not listed in disable_functions).
+ * PHP 8 removes disabled functions; PHP 7.4 keeps them defined, so the ini setting is checked too.
+ *
+ * @return bool
+ */
+function fw_si_proc_open_allowed(): bool {
+	if ( ! function_exists( 'proc_open' ) ) {
+		return false;
+	}
+	$disabled = array_map( 'trim', explode( ',', strtolower( (string) ini_get( 'disable_functions' ) ) ) );
+	return ! in_array( 'proc_open', $disabled, true );
+}
+
+/** Transient set when no pdftotext could be started; skipped for a week, then tried again. */
+if ( ! defined( 'FW_SI_PDFTOTEXT_MISSING_TRANSIENT' ) ) {
+	define( 'FW_SI_PDFTOTEXT_MISSING_TRANSIENT', 'fw_si_pdftotext_missing' );
+}
+
+/**
  * Extract PDF text using pdftotext (Poppler) binary.
  * Tries full path /usr/bin/pdftotext first (web server often has minimal PATH), then 'pdftotext'.
+ * When neither can be started, remembers that for a week so later PDFs go straight to the built-in parser.
  *
  * @param string $file_path Absolute path to the PDF file.
  * @return string Extracted text or empty.
  */
 function fw_si_extract_pdf_text_via_pdftotext( string $file_path ): string {
+	static $missing = null;
+	if ( $missing === null ) {
+		$missing = (bool) get_transient( FW_SI_PDFTOTEXT_MISSING_TRANSIENT );
+	}
+	if ( $missing ) {
+		return '';
+	}
+	$started    = false;
 	$candidates = [ '/usr/bin/pdftotext', 'pdftotext' ];
 	foreach ( $candidates as $bin ) {
 		// phpcs:disable Generic.PHP.ForbiddenFunctions.Found,WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- pdftotext subprocess with bypass_shell; fclose closes pipe handles only.
@@ -88,6 +116,7 @@ function fw_si_extract_pdf_text_via_pdftotext( string $file_path ): string {
 		if ( ! is_resource( $p ) ) {
 			continue;
 		}
+		$started = true;
 		fclose( $pipes[0] );
 		$out = stream_get_contents( $pipes[1] );
 		fclose( $pipes[1] );
@@ -97,6 +126,10 @@ function fw_si_extract_pdf_text_via_pdftotext( string $file_path ): string {
 		if ( is_string( $out ) && trim( $out ) !== '' ) {
 			return $out;
 		}
+	}
+	if ( ! $started ) {
+		$missing = true;
+		set_transient( FW_SI_PDFTOTEXT_MISSING_TRANSIENT, 1, WEEK_IN_SECONDS );
 	}
 	return '';
 }

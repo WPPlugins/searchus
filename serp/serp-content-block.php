@@ -1688,11 +1688,15 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
         $fw_si_analytics_src = $fw_si_results_source;
         $fw_si_is_junk = function_exists( 'fw_si_is_junk_query' ) && fw_si_is_junk_query( $search_query );
         $fw_si_usage_counted = is_array( $payload ) && ! empty( $payload['_fw_usage_counted'] );
+        $fw_si_usage_queued  = is_array( $payload ) && ! empty( $payload['_fw_usage_queued'] ) && function_exists( 'fw_si_cached_search_queue_note_analytics' );
         // Continued from live search: the API counted the session already, but this is still the visitor's search.
-        if ( ! $fw_si_usage_counted && ! $is_404_recovery && is_array( $payload ) && function_exists( 'fw_si_live_claim_serp_session' ) ) {
+        if ( ! $fw_si_usage_counted && ! $fw_si_usage_queued && ! $is_404_recovery && is_array( $payload ) && function_exists( 'fw_si_live_claim_serp_session' ) ) {
           $fw_si_usage_counted = fw_si_live_claim_serp_session( $search_query );
         }
-        if ( ! $fw_si_payload_reused_from_loop && ! $fw_si_is_junk && $fw_si_usage_counted && function_exists( 'fw_si_analytics_record_search' ) && is_array( $payload ) ) {
+        if ( ! $fw_si_payload_reused_from_loop && ! $fw_si_is_junk && $fw_si_usage_queued ) {
+          // Counted later in a batch: analytics records it once the service has counted it.
+          fw_si_cached_search_queue_note_analytics( (string) $payload['_fw_usage_queued'], $fw_si_analytics_src, isset( $payload['all'] ) && is_array( $payload['all'] ) ? count( $payload['all'] ) : 0, $fw_si_analytics_bp );
+        } elseif ( ! $fw_si_payload_reused_from_loop && ! $fw_si_is_junk && $fw_si_usage_counted && function_exists( 'fw_si_analytics_record_search' ) && is_array( $payload ) ) {
           $total_returned = isset( $payload['all'] ) && is_array( $payload['all'] ) ? count( $payload['all'] ) : 0;
           if ( function_exists( 'fw_si_analytics_debug_log' ) && fw_si_analytics_debug_log() ) {
             fw_si_plugin_diagnostic_log( '[FW_SI_ANALYTICS] block calling record_search query=' . substr( $search_query, 0, 80 ) . ' source=' . $fw_si_analytics_src . ' total_returned=' . $total_returned );

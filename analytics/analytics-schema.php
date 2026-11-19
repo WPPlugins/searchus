@@ -216,8 +216,18 @@ function fw_si_analytics_local_date_start_of_today_minus_days( int $days_back ):
  * @return array{stat_local_date:string,hour_start_utc:string}
  */
 function fw_si_analytics_hour_bucket_for_now(): array {
+	return fw_si_analytics_hour_bucket_for_time( time() );
+}
+
+/**
+ * Hour bucket (site-local date and UTC hour start) for a Unix time.
+ *
+ * @param int $timestamp Unix time.
+ * @return array{stat_local_date:string,hour_start_utc:string}
+ */
+function fw_si_analytics_hour_bucket_for_time( int $timestamp ): array {
 	$tz = fw_si_analytics_effective_timezone();
-	$now = new DateTimeImmutable( 'now', $tz );
+	$now = ( new DateTimeImmutable( '@' . $timestamp ) )->setTimezone( $tz );
 	$h   = (int) $now->format( 'G' );
 	$hour_start_local = $now->setTime( $h, 0, 0 );
 	$utc              = $hour_start_local->setTimezone( new DateTimeZone( 'UTC' ) );

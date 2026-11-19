@@ -33,7 +33,7 @@ function fw_si_load_getid3_library(): bool {
 		define( 'GETID3_TEMP_DIR', get_temp_dir() );
 	}
 	if ( ! class_exists( 'getID3', false ) ) {
-		require_once $gid3_php;
+		require_once $gid3_php; // required-files: dynamic -- WordPress core's getID3, not a plugin file.
 	}
 	$loaded = class_exists( 'getID3', false );
 	return $loaded;

@@ -156,6 +156,102 @@ function fw_si_query_cache_doc_ids_from_payload( array $payload ) {
 	return array_values( array_unique( $ids ) );
 }
 
+if ( ! defined( 'FW_SI_OPTION_QUERY_CACHE_DOC_MAP' ) ) {
+	define( 'FW_SI_OPTION_QUERY_CACHE_DOC_MAP', 'fw_si_query_cache_doc_map' );
+}
+
+/**
+ * Compress a cached search result or the key-to-docs map before it is written to the database.
+ * Large results are mostly per-result metadata and shrink about 7x.
+ * Every result is compressed, not only large ones: earlier plugin versions cannot read these and
+ * fetch fresh results instead, so after a downgrade they never serve a result missing from their doc map.
+ *
+ * @param mixed $value Value to store.
+ * @return mixed Compressed wrapper array, or the value unchanged.
+ */
+function fw_si_query_cache_pack( $value ) {
+	if ( ! is_array( $value ) || ! function_exists( 'gzcompress' ) ) {
+		return $value;
+	}
+	$json = wp_json_encode( $value );
+	if ( ! is_string( $json ) ) {
+		return $value;
+	}
+	$z = gzcompress( $json, 6 );
+	return is_string( $z ) ? [ '_fw_gz' => bin2hex( $z ) ] : $value;
+}
+
+/**
+ * Reverse fw_si_query_cache_pack(). Values stored before compression was added pass through unchanged.
+ *
+ * @param mixed $value Stored value.
+ * @return mixed Original value, or false when a compressed value cannot be read.
+ */
+function fw_si_query_cache_unpack( $value ) {
+	if ( ! is_array( $value ) || ! isset( $value['_fw_gz'] ) || count( $value ) !== 1 ) {
+		return $value;
+	}
+	$hex = $value['_fw_gz'];
+	if ( ! is_string( $hex ) || ! function_exists( 'gzuncompress' ) || strlen( $hex ) % 2 !== 0 || strspn( $hex, '0123456789abcdef' ) !== strlen( $hex ) ) {
+		return false;
+	}
+	$z    = hex2bin( $hex );
+	$json = is_string( $z ) ? gzuncompress( $z ) : false;
+	$out  = is_string( $json ) ? json_decode( $json, true ) : null;
+	return is_array( $out ) ? $out : false;
+}
+
+/**
+ * Read a cached search result.
+ *
+ * @param string $cache_key Transient key.
+ * @return mixed Cached payload, or false.
+ */
+function fw_si_query_cache_get( $cache_key ) {
+	return fw_si_query_cache_unpack( get_transient( $cache_key ) );
+}
+
+/**
+ * Write a cached search result.
+ *
+ * @param string $cache_key Transient key.
+ * @param mixed  $value     Payload.
+ * @param int    $ttl       Seconds.
+ * @return bool
+ */
+function fw_si_query_cache_set( $cache_key, $value, $ttl ) {
+	return set_transient( $cache_key, fw_si_query_cache_pack( $value ), (int) $ttl );
+}
+
+/**
+ * Cache key => document IDs map used for selective invalidation.
+ * Stored compressed under its own option. Entries written by earlier versions to the uncompressed
+ * option are merged in until the next save removes it.
+ *
+ * @return array
+ */
+function fw_si_query_cache_key_to_docs() {
+	$map    = fw_si_query_cache_unpack( get_option( FW_SI_OPTION_QUERY_CACHE_DOC_MAP, [] ) );
+	$map    = is_array( $map ) ? $map : [];
+	$legacy = get_option( FW_SI_OPTION_QUERY_CACHE_KEY_TO_DOCS, [] );
+	if ( is_array( $legacy ) && $legacy ) {
+		$map = array_replace( $map, $legacy );
+	}
+	return $map;
+}
+
+/**
+ * Save the cache key => document IDs map.
+ *
+ * @param array $map Map.
+ */
+function fw_si_query_cache_key_to_docs_save( array $map ) {
+	update_option( FW_SI_OPTION_QUERY_CACHE_DOC_MAP, fw_si_query_cache_pack( $map ), false );
+	if ( false !== get_option( FW_SI_OPTION_QUERY_CACHE_KEY_TO_DOCS, false ) ) {
+		delete_option( FW_SI_OPTION_QUERY_CACHE_KEY_TO_DOCS );
+	}
+}
+
 /**
  * Register which document IDs are in this cached result (for selective invalidation on edit/removal).
  *
@@ -170,12 +266,9 @@ function fw_si_query_cache_register_doc_ids( $cache_key, array $payload ) {
 	if ( empty( $doc_ids ) ) {
 		return;
 	}
-	$map = get_option( FW_SI_OPTION_QUERY_CACHE_KEY_TO_DOCS, [] );
-	if ( ! is_array( $map ) ) {
-		$map = [];
-	}
+	$map = fw_si_query_cache_key_to_docs();
 	$map[ $cache_key ] = $doc_ids;
-	update_option( FW_SI_OPTION_QUERY_CACHE_KEY_TO_DOCS, $map, false );
+	fw_si_query_cache_key_to_docs_save( $map );
 }
 
 /**
@@ -187,12 +280,12 @@ function fw_si_query_cache_unregister_key_from_docs( $cache_key ) {
 	if ( $cache_key === '' ) {
 		return;
 	}
-	$map = get_option( FW_SI_OPTION_QUERY_CACHE_KEY_TO_DOCS, [] );
-	if ( ! is_array( $map ) ) {
+	$map = fw_si_query_cache_key_to_docs();
+	if ( ! isset( $map[ $cache_key ] ) ) {
 		return;
 	}
 	unset( $map[ $cache_key ] );
-	update_option( FW_SI_OPTION_QUERY_CACHE_KEY_TO_DOCS, $map, false );
+	fw_si_query_cache_key_to_docs_save( $map );
 }
 
 /**
@@ -206,10 +299,7 @@ function fw_si_query_cache_invalidate_for_doc_ids( array $doc_ids ) {
 	}
 	$doc_set = array_flip( array_map( 'strval', $doc_ids ) );
 	$map = get_option( FW_SI_OPTION_QUERY_CACHE_MAP, [] );
-	$key_to_docs = get_option( FW_SI_OPTION_QUERY_CACHE_KEY_TO_DOCS, [] );
-	if ( ! is_array( $key_to_docs ) ) {
-		$key_to_docs = [];
-	}
+	$key_to_docs = fw_si_query_cache_key_to_docs();
 	$cleared = [];
 	foreach ( $key_to_docs as $cache_key => $cached_doc_ids ) {
 		if ( ! is_array( $cached_doc_ids ) ) {
@@ -236,7 +326,7 @@ function fw_si_query_cache_invalidate_for_doc_ids( array $doc_ids ) {
 		if ( is_array( $map ) ) {
 			update_option( FW_SI_OPTION_QUERY_CACHE_MAP, $map, false );
 		}
-		update_option( FW_SI_OPTION_QUERY_CACHE_KEY_TO_DOCS, $key_to_docs, false );
+		fw_si_query_cache_key_to_docs_save( $key_to_docs );
 		fw_si_query_cache_mark_refresh( $cleared );
 	}
 }
@@ -308,6 +398,7 @@ function fw_si_query_cache_clear_map() {
  * Clear the cache key -> doc_ids mapping (call when clearing all query transients).
  */
 function fw_si_query_cache_clear_key_to_docs() {
+	delete_option( FW_SI_OPTION_QUERY_CACHE_DOC_MAP );
 	if ( defined( 'FW_SI_OPTION_QUERY_CACHE_KEY_TO_DOCS' ) ) {
 		delete_option( FW_SI_OPTION_QUERY_CACHE_KEY_TO_DOCS );
 	}
@@ -337,10 +428,7 @@ function fw_si_query_cache_trim_to_top( $max = 0 ) {
 			$keep_keys[ $key ] = true;
 		}
 	}
-	$key_to_docs = get_option( FW_SI_OPTION_QUERY_CACHE_KEY_TO_DOCS, [] );
-	if ( ! is_array( $key_to_docs ) ) {
-		$key_to_docs = [];
-	}
+	$key_to_docs = fw_si_query_cache_key_to_docs();
 	$removed = 0;
 	foreach ( array_keys( $map ) as $cache_key ) {
 		if ( isset( $keep_keys[ $cache_key ] ) ) {
@@ -353,7 +441,7 @@ function fw_si_query_cache_trim_to_top( $max = 0 ) {
 	}
 	if ( $removed > 0 ) {
 		update_option( FW_SI_OPTION_QUERY_CACHE_MAP, $map, false );
-		update_option( FW_SI_OPTION_QUERY_CACHE_KEY_TO_DOCS, $key_to_docs, false );
+		fw_si_query_cache_key_to_docs_save( $key_to_docs );
 	}
 }
 
@@ -510,10 +598,7 @@ function fw_si_query_cache_invalidate_for_page_tokens( array $page_tokens ) {
 	$page_set  = array_flip( array_map( 'strval', $page_tokens ) );
 	$stop      = function_exists( 'fw_si_live_stop_words' ) ? array_flip( fw_si_live_stop_words() ) : [];
 	$expansion = function_exists( 'fw_si_build_synonym_expansion_map' ) ? fw_si_build_synonym_expansion_map() : [];
-	$key_to_docs = get_option( FW_SI_OPTION_QUERY_CACHE_KEY_TO_DOCS, [] );
-	if ( ! is_array( $key_to_docs ) ) {
-		$key_to_docs = [];
-	}
+	$key_to_docs = fw_si_query_cache_key_to_docs();
 	$cleared = 0;
 	$cleared_keys = [];
 	foreach ( $map as $cache_key => $query ) {
@@ -542,7 +627,7 @@ function fw_si_query_cache_invalidate_for_page_tokens( array $page_tokens ) {
 	}
 	if ( $cleared > 0 ) {
 		update_option( FW_SI_OPTION_QUERY_CACHE_MAP, $map, false );
-		update_option( FW_SI_OPTION_QUERY_CACHE_KEY_TO_DOCS, $key_to_docs, false );
+		fw_si_query_cache_key_to_docs_save( $key_to_docs );
 		fw_si_query_cache_mark_refresh( $cleared_keys );
 	}
 	return $cleared;

@@ -914,6 +914,7 @@ function fw_si_analytics_render_panel( bool $smart404_only ): void {
 			</label>
 		<?php endif; ?>
 		</div>
+		<p class="description" style="margin:6px 0 0;"><?php esc_html_e( 'Repeat searches answered from saved results can take up to 5 minutes to appear here.', 'searchus' ); ?></p>
 
 		<?php if ( ! $smart404_only ) : ?>
 			<div class="fw-si-analytics-summary" style="display:none;margin-top:16px;gap:12px;flex-wrap:wrap;">
