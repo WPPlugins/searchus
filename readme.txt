@@ -3,7 +3,7 @@ Contributors: funnelwon
 Tags: site search, wordpress search, woocommerce search, internal search, product search
 Requires at least: 5.9
 Tested up to: 7.1
-Stable tag: 3.1.2
+Stable tag: 3.1.3
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -80,6 +80,7 @@ This plugin connects to **FunnelWon SearchUs** (hosted API and account dashboard
 * **Visitor search** – After activation, each real visitor search counts toward the monthly search allowance (unless blocked locally as junk; see below). The service ranks a search when this site does not already have that result saved. A repeat search can be answered from the saved result on the site and still counts.
 * **Predictive Search (if turned on)** – While a visitor types, the text typed so far is sent after a short pause to show preview results, with a random typing-session ID so the whole session counts as one search. The ID lives only in the open page (no cookie) and is not linked to the visitor. Word suggestions come from a word list the site downloads from the service after each index update; suggesting words sends nothing.
 * **Usage and configuration** – When the admin loads usage, reindex eligibility, or optional cloud settings backup/sync features you use.
+* **Attribution check (free plans)** – On free plans, the SearchUs service may load your site's public search page to confirm the SearchUs attribution is shown.
 
 **What is sent (summary)**
 
@@ -238,6 +239,11 @@ When reporting issues, include WordPress version, PHP version, active theme, and
 
 == Changelog ==
 
+= 3.1.3 =
+* Improved: SearchUs displays consistently across more themes, on the results page and in Predictive Search.
+* Improved: If SearchUs search is unavailable due to lack of payment or not following the Terms of Service, visitors get WordPress's built-in search instead of an error message.
+* Changed: Predictive Search counts up to 4 result previews within 30 seconds as one search, and going on to the results page isn't counted again.
+
 = 3.1.2 =
 * Improved: protection against bot and automated traffic adding to search usage and search credit charges.
 * Changed: predictive search counts up to 8 result previews within 60 seconds as one search.
@@ -385,6 +391,9 @@ When reporting issues, include WordPress version, PHP version, active theme, and
 * WordPress.org compliance: all plugin settings available on every plan; plan limits (indexed URLs, monthly queries, reindex allowance, attribution) enforced by the SearchUs API only. Readme and External services documentation updated accordingly.
 
 == Upgrade Notice ==
+
+= 3.1.3 =
+Theme compatibility improvements and a WordPress search fallback.
 
 = 3.1.2 =
 Improved protection against bot and automated traffic adding to search usage, and predictive search now counts up to 8 previews within 60 seconds as one search.

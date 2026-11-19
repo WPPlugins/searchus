@@ -204,19 +204,6 @@ html.fw-si-live-locked { overflow: hidden; }
 }
 .fw-si-live .fw-si-live__tab:hover { background: var(--fw-si-live-surface, #ffffff); color: var(--fw-si-live-text, #202124); }
 .fw-si-live .fw-si-live__tab.is-active { background: var(--fw-si-live-surface, #ffffff); color: var(--fw-si-live-text, #202124); border-bottom-color: var(--fw-si-live-surface, #ffffff); }
-.fw-si-live__footer {
-	display: flex; align-items: center; justify-content: center; padding: 0.6rem 1rem;
-	background: var(--fw-si-live-surface, #ffffff); font-size: 0.75rem; color: var(--fw-si-live-muted, #5f6368);
-}
-/* Over the monthly allowance and not paying (Free over its limit, or paid credits not being charged),
-   the service moves the credit above the search box, darker and heavier than the footer credit. */
-.fw-si-live__footer--top {
-	padding: 0.5rem 2.6rem 0; background: var(--fw-si-live-btn-muted, #f1f3f4);
-	font-size: 0.875rem; font-weight: 700; color: var(--fw-si-live-text, #202124);
-}
-.fw-si-live__footer--top .fw-si-live__brand a { color: var(--fw-si-live-text, #202124); font-weight: 700; }
-.fw-si-live__brand { white-space: nowrap; }
-.fw-si-live__brand a { color: var(--fw-si-live-link, #1a0dab); text-decoration: none; font-weight: 600; }
 
 /* Results-page box: inline dropdown */
 .fw-si-live--inline {
@@ -227,8 +214,6 @@ html.fw-si-live-locked { overflow: hidden; }
 .fw-si-live--inline.is-open[data-has-content="1"] { display: flex; }
 /* Theme search boxes and Search Embeds: same dropdown, fixed to the box (top/left/width/max-height set by the script). */
 .fw-si-live--float { position: fixed; top: auto; right: auto; bottom: auto; margin: 0; box-sizing: border-box; z-index: 2147482000; max-height: none; }
-.fw-si-live--float .fw-si-live__footer { flex: 0 0 auto; border-top: 1px solid var(--fw-si-live-border, #dadce0); }
-.fw-si-live--float .fw-si-live__footer--top { padding: 0.5rem 1rem; border-top: 0; border-bottom: 1px solid var(--fw-si-live-border, #dadce0); }
 
 @media (max-width: 640px) {
 	/* dvh: the visible height, so the browser's toolbar can't cover the bottom of the list. */

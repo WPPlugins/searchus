@@ -331,7 +331,7 @@ function fw_si_live_search_conflicts(): array {
 }
 
 function fw_si_live_search_enabled(): bool {
-	if ( function_exists( 'fw_si_use_wp_default_search' ) && fw_si_use_wp_default_search() ) {
+	if ( function_exists( 'fw_si_serve_wp_search' ) && fw_si_serve_wp_search() ) {
 		return false;
 	}
 	$settings = fw_si_live_search_settings();
@@ -2055,6 +2055,8 @@ function fw_si_live_enqueue_assets(): void {
 			'suggestCount' => (int) $settings['suggestion_count'],
 			'serpMode'     => (string) $settings['serp_mode'],
 			'onSerp'       => $on_serp ? 1 : 0,
+			// This page's search: themes put it back in their search boxes, and it isn't something the visitor typed.
+			'currentQuery' => (string) get_search_query( false ),
 			// Smart 404 recovery reuses the results template but never updates as the visitor types.
 			'serpRecovery' => ! empty( $GLOBALS['fw_si_serving_404_recovery'] ) ? 1 : 0,
 			'siteName'     => (string) get_bloginfo( 'name', 'display' ),

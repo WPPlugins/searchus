@@ -221,7 +221,7 @@ add_action( 'wp_enqueue_scripts', function () {
   if ( ! fw_si_should_enqueue_serp_frontend_assets() ) {
     return;
   }
-  if ( function_exists( 'fw_si_use_wp_default_search' ) && fw_si_use_wp_default_search() ) {
+  if ( function_exists( 'fw_si_serve_wp_search' ) && fw_si_serve_wp_search() ) {
     return;
   }
   $css_path = FW_SI_PLUGIN_DIR . '/serp/css/fw-si-serp.css';
@@ -292,7 +292,7 @@ add_action( 'wp_enqueue_scripts', function () {
   if ( ! fw_si_should_enqueue_serp_frontend_assets() ) {
     return;
   }
-  if ( function_exists( 'fw_si_use_wp_default_search' ) && fw_si_use_wp_default_search() ) {
+  if ( function_exists( 'fw_si_serve_wp_search' ) && fw_si_serve_wp_search() ) {
     return;
   }
   $analytics_click_js = FW_SI_PLUGIN_DIR . '/serp/js/fw-si-analytics-click.js';
@@ -352,7 +352,7 @@ add_action( 'pre_get_posts', function ( WP_Query $query ) {
   if ( is_admin() || ! $query->is_main_query() || ! $query->is_search() ) {
     return;
   }
-  if ( function_exists( 'fw_si_use_wp_default_search' ) && fw_si_use_wp_default_search() ) {
+  if ( function_exists( 'fw_si_serve_wp_search' ) && fw_si_serve_wp_search() ) {
     return; // User chose Default WordPress Search Results — let WP run normally
   }
   if ( ! get_option( 'fw_si_crawl_enabled', true ) ) {
@@ -378,7 +378,7 @@ add_filter( 'the_posts', function ( array $posts, WP_Query $query ): array {
   if ( function_exists( 'fw_si_is_license_activated' ) && ! fw_si_is_license_activated() ) {
     return $posts; // 5.5b: Unactivated — do not serve FunnelWon results
   }
-  if ( function_exists( 'fw_si_use_wp_default_search' ) && fw_si_use_wp_default_search() ) {
+  if ( function_exists( 'fw_si_serve_wp_search' ) && fw_si_serve_wp_search() ) {
     return $posts; // User chose Default WordPress Search Results
   }
   if ( ! get_option( 'fw_si_crawl_enabled', true ) ) {
@@ -406,6 +406,14 @@ add_filter( 'the_posts', function ( array $posts, WP_Query $query ): array {
       'context'              => $apply_rc ? 'funnelwon_serp' : 'theme_search',
     ]
   );
+  if ( is_array( $payload ) && ! empty( $payload['_fw_wp_fallback'] ) ) {
+    $vars = $query->query_vars;
+    unset( $vars['post__in'] );
+    $native               = new WP_Query( $vars );
+    $query->found_posts   = $native->found_posts;
+    $query->max_num_pages = $native->max_num_pages;
+    return $native->posts;
+  }
   $view    = fw_si_get_serp_view();
   $slice   = isset( $payload[ $view ] ) ? $payload[ $view ] : ( $payload['all'] ?? [] );
 
@@ -494,7 +502,7 @@ add_action( 'loop_start', function ( WP_Query $query ) {
   if ( ! $query->is_main_query() || ! is_search() ) {
     return;
   }
-  if ( function_exists( 'fw_si_use_wp_default_search' ) && fw_si_use_wp_default_search() ) {
+  if ( function_exists( 'fw_si_serve_wp_search' ) && fw_si_serve_wp_search() ) {
     return;
   }
   if ( function_exists( 'fw_si_is_funnelwon_template' ) && fw_si_is_funnelwon_template() ) {
@@ -524,7 +532,7 @@ add_action( 'loop_end', function ( WP_Query $query ) {
   if ( ! $query->is_main_query() || ! is_search() ) {
     return;
   }
-  if ( function_exists( 'fw_si_use_wp_default_search' ) && fw_si_use_wp_default_search() ) {
+  if ( function_exists( 'fw_si_serve_wp_search' ) && fw_si_serve_wp_search() ) {
     return;
   }
   if ( function_exists( 'fw_si_is_funnelwon_template' ) && fw_si_is_funnelwon_template() ) {
@@ -551,118 +559,136 @@ add_action( 'wp_footer', function () {
   if ( ! fw_si_should_enqueue_serp_frontend_assets() ) {
     return;
   }
-  if ( function_exists( 'fw_si_use_wp_default_search' ) && fw_si_use_wp_default_search() ) {
+  if ( function_exists( 'fw_si_serve_wp_search' ) && fw_si_serve_wp_search() ) {
     return;
   }
-  // Attribution slots come from the query API payload only (omitted when the service allows removal).
-  $fw_si_int_payload = $GLOBALS['fw_si_search_payload'] ?? null;
-  if ( ! is_array( $fw_si_int_payload ) || ! function_exists( 'fw_si_serp_api0_slots_from_payload' ) ) {
+  // Watches only the attribution boxes this page printed (none when the service allows removal).
+  $fw_si_pack = isset( $GLOBALS['fw_si_serp_api0_printed'] ) && is_array( $GLOBALS['fw_si_serp_api0_printed'] ) ? $GLOBALS['fw_si_serp_api0_printed'] : [];
+  if ( empty( $fw_si_pack ) ) {
     return;
   }
-  $fw_si_int_bb = fw_si_serp_api0_slots_from_payload( $fw_si_int_payload );
-  if ( $fw_si_int_bb['below'] === '' && $fw_si_int_bb['under'] === '' ) {
-    return;
-  }
-  $fw_si_int_allowed = function_exists( 'fw_si_serp_api0_link_kses' ) ? fw_si_serp_api0_link_kses() : [ 'a' => [ 'href' => true, 'target' => true, 'style' => true, 'rel' => true, 'data-nolinker' => true ] ];
-  $fw_si_pack        = [
-    'below' => [
-      'html' => $fw_si_int_bb['below'] !== '' ? wp_kses( $fw_si_int_bb['below'], $fw_si_int_allowed ) : '',
-    ],
-    'under' => [
-      'html' => $fw_si_int_bb['under'] !== '' ? wp_kses( $fw_si_int_bb['under'], $fw_si_int_allowed ) : '',
-    ],
-  ];
   ob_start();
   ?>
   (function(){
-    var C='fw-si-serp-api-0',PACK=<?php echo wp_json_encode( $fw_si_pack ); ?>;
-    var HREFS=['https://searchus.io','https://funnelwon.com/'];
-    var REL='noopener';
-    function slotKey(el){
-      var k=el.getAttribute('data-fw-si-a0-slot');
-      return (k==='under'||k==='below')?k:'below';
-    }
-    function packFor(el){
-      var pk=PACK[slotKey(el)];
-      return pk&&pk.html?pk:{html:''};
-    }
-    function qAll(){return document.querySelectorAll('.'+C)}
-    function mk(){
-      var p=document.querySelector('.fw-si-serp-content')||document.querySelector('.fw-si-serp-main')||document.body;
+    var PACK=<?php echo wp_json_encode( $fw_si_pack ); ?>;
+    var HOST='https://searchus.io';
+    // Stop repairing after this many fixes, so a script that keeps rewriting the box cannot start a loop.
+    var repairs=0,MAX_REPAIRS=30;
+    function each(fn){for(var k in PACK){if(PACK.hasOwnProperty(k)&&PACK[k]&&PACK[k].html){fn(k,PACK[k])}}}
+    function repair(){repairs++;return repairs<=MAX_REPAIRS}
+    // Expected style, content and text, read from the box the service sent.
+    each(function(k,pk){
+      var t=document.createElement('div');t.innerHTML=pk.html;
+      var b=t.firstElementChild;
+      pk.style=b?(b.getAttribute('style')||''):'';
+      pk.inner=b?b.innerHTML:pk.html;
+      pk.text=((b||t).textContent||'').replace(/^\s+|\s+$/g,'');
+    });
+    function boxFor(pk){return document.querySelector('.'+pk.cls)}
+    function mk(pk){
+      var p=document.querySelector('.fw-si-serp-content')||document.querySelector('.fw-si-serp-main');
       if(!p)return null;
-      var slot=PACK.below&&PACK.below.html?'below':(PACK.under&&PACK.under.html?'under':null);
-      if(!slot)return null;
-      var pk=PACK[slot];
-      var d=document.createElement('div');d.className=C;d.setAttribute('data-fw-si-a0-slot',slot);d.innerHTML=pk.html;p.appendChild(d);return d;
+      var t=document.createElement('div');t.innerHTML=pk.html;
+      var d=t.firstElementChild;if(!d)return null;p.appendChild(d);return d;
     }
-    function vis(el){
-      if(!el||!el.offsetParent&&el.style.position!=='fixed'&&el.style.position!=='relative')return false;
-      var s=window.getComputedStyle?window.getComputedStyle(el):{};
-      if(s.display==='none'||s.visibility==='hidden'||parseFloat(s.opacity)<0.1)return false;
+    function invisibleColor(c){return c==='transparent'||/rgba\([^)]*,\s*0(\.0*)?\)$/.test(c)}
+    function shown(el){
+      if(!window.getComputedStyle)return true;
+      var s=window.getComputedStyle(el);
+      if(s.display==='none'||s.visibility!=='visible'||parseFloat(s.opacity)<0.1)return false;
       if(el.offsetHeight<1||el.offsetWidth<1)return false;
-      return true;
+      return !invisibleColor(s.color);
     }
-    function fixAncestorOpacity(el){
-      if(!el||!window.getComputedStyle)return;
+    // Only fade and visibility are undone on parents: the plugin never fades its own containers on purpose.
+    function fixAncestors(el){
+      if(!window.getComputedStyle)return;
+      var stop=el.closest?el.closest('.fw-si-serp-main'):null;
       var n=el.parentElement;
       while(n&&n!==document.body){
-        var o=parseFloat(window.getComputedStyle(n).opacity);
-        if(o<0.1){n.style.setProperty('opacity','1','important')}
+        var s=window.getComputedStyle(n);
+        if(parseFloat(s.opacity)<0.1&&repair()){n.style.setProperty('opacity','1','important')}
+        if(s.visibility==='hidden'&&repair()){n.style.setProperty('visibility','visible','important')}
+        if(n===stop)break;
         n=n.parentElement;
       }
     }
-    function fixOverlay(el){
-      if(!el||!el.getBoundingClientRect||!document.elementFromPoint)return;
+    // Something drawn over the box is hidden, except the search dropdown, the media viewer, and fixed or
+    // sticky layers (headers, cookie bars, popups). The box's own containers are never hidden (see uncover).
+    function fixOverlay(el,pk){
+      if(!el.getBoundingClientRect||!document.elementFromPoint)return;
       var r=el.getBoundingClientRect();
       var cx=r.left+r.width/2,cy=r.top+r.height/2;
-      if(cx<0||cy<0)return;
+      if(cx<0||cy<0||cx>window.innerWidth||cy>window.innerHeight)return;
       var top=document.elementFromPoint(cx,cy);
-      if(!top)return;
-      if(top===el||el.contains(top))return;
-      var m=document.getElementById('fw-si-media-modal');
-      if(m&&(top===m||m.contains(top)))return;
-      if(top.style)top.style.setProperty('display','none','important');
+      if(!top||top===el||el.contains(top))return;
+      if(top.contains(el)){uncover(el,pk);return}
+      if(top.closest&&top.closest('.fw-si-live,.fw-si-live-overlay,#fw-si-media-modal'))return;
+      for(var n=top;n&&n!==document.body;n=n.parentElement){
+        var pos=window.getComputedStyle?window.getComputedStyle(n).position:'';
+        if(pos==='fixed'||pos==='sticky')return;
+      }
+      if(repair())top.style.setProperty('display','none','important');
     }
-    function fixLinks(el){
-      if(!el)return;
-      var links=el.getElementsByTagName('a');
-      for(var i=0;i<links.length;i++){
-        var a=links[i];
-        if(i<HREFS.length&&a.href!==HREFS[i]&&a.getAttribute('href')!==HREFS[i]){
-          a.setAttribute('href',HREFS[i]);
+    // The hit test lands on one of the box's own containers: a clip or height cut on it, or a ::before/::after
+    // layer it draws over the box. Undo clipping on the containers (overflow and height only inside the plugin's
+    // results area) and lift the box above the layer, still under the search dropdown (z-index 1000).
+    function uncover(el,pk){
+      if(!window.getComputedStyle||!repair())return;
+      var main=el.closest?el.closest('.fw-si-serp-main'):null;
+      var inside=!!main;
+      for(var n=el.parentElement;n&&n!==document.body;n=n.parentElement){
+        var s=window.getComputedStyle(n);
+        if(s.clipPath&&s.clipPath!=='none'){n.style.setProperty('clip-path','none','important')}
+        if(inside){
+          if(s.overflow!=='visible'){n.style.setProperty('overflow','visible','important')}
+          if(s.maxHeight!=='none'){n.style.setProperty('max-height','none','important')}
         }
-        if(a.getAttribute('rel')!==REL){a.setAttribute('rel',REL)}
-        if(!a.hasAttribute('data-nolinker')){a.setAttribute('data-nolinker','true')}
+        if(n===main){inside=false}
+      }
+      if(!pk.lifted){
+        pk.lifted=true;
+        pk.style=pk.style.replace(/;?\s*$/,';')+'z-index:999!important;';
+        el.setAttribute('style',pk.style);
       }
     }
     function fix(){
-      var els=qAll();
-      if(!els||els.length===0){mk();els=qAll()}
-      for(var i=0;i<els.length;i++){
-        var el=els[i];
-        var pk=packFor(el);
-        if(!pk.html)continue;
-        if(!el.innerHTML||el.innerHTML.indexOf('funnelwon')<0){el.innerHTML=pk.html}
-        fixLinks(el);
+      each(function(k,pk){
+        var el=boxFor(pk);
+        if(!el){if(!repair())return;el=mk(pk);if(!el)return}
+        var a=el.querySelector('a');
+        var ok=a&&(a.getAttribute('href')||'').indexOf(HOST)===0&&(el.textContent||'').replace(/^\s+|\s+$/g,'')===pk.text;
+        if(!ok&&repair()){el.innerHTML=pk.inner}
+        if(el.getAttribute('style')!==pk.style&&repair()){el.setAttribute('style',pk.style)}
+        if(!shown(el)){
+          fixAncestors(el);
+          // Kept in the expected style too, so the next check does not undo it.
+          if(window.getComputedStyle&&invisibleColor(window.getComputedStyle(el).color)&&repair()){
+            pk.style=pk.style.replace(/;?\s*$/,';')+'color:'+(k==='under'?'#202124':'#5f6368')+'!important;';
+            el.setAttribute('style',pk.style);
+          }
+        }
+      });
+    }
+    // A mask on any container can fade out just the box while the box still reports itself visible.
+    function unmask(el){
+      if(!window.getComputedStyle)return;
+      for(var n=el;n&&n!==document.body;n=n.parentElement){
+        var s=window.getComputedStyle(n);
+        if(((s.maskImage&&s.maskImage!=='none')||(s.webkitMaskImage&&s.webkitMaskImage!=='none'))&&repair()){
+          n.style.setProperty('mask-image','none','important');
+          n.style.setProperty('-webkit-mask-image','none','important');
+        }
       }
     }
     function run(){
-      var els=qAll();
-      if(!els||els.length===0){mk();els=qAll()}
-      for(var i=0;i<els.length;i++){
-        var el=els[i];
-        var pk=packFor(el);
-        if(!pk.html)continue;
-        fixAncestorOpacity(el);
-        fixOverlay(el);
-        fixLinks(el);
-      }
+      fix();
+      each(function(k,pk){var el=boxFor(pk);if(el){unmask(el);fixOverlay(el,pk)}});
     }
     if(typeof MutationObserver!=='undefined'){
       var t=null;
       new MutationObserver(function(){
-        if(t)return;t=setTimeout(function(){t=null;fix()},200);
-      }).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['style','class','href','rel']});
+        if(t||repairs>MAX_REPAIRS)return;t=setTimeout(function(){t=null;fix()},200);
+      }).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['style','class','href']});
     }
     setInterval(run,3000);
     if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',run)}else{run()}
@@ -686,7 +712,7 @@ add_action( 'wp_footer', function () {
   if ( ! is_search() || ! current_user_can( 'manage_options' ) ) {
     return;
   }
-  if ( function_exists( 'fw_si_use_wp_default_search' ) && fw_si_use_wp_default_search() ) {
+  if ( function_exists( 'fw_si_serve_wp_search' ) && fw_si_serve_wp_search() ) {
     return;
   }
   if ( ! function_exists( 'fw_si_fetch_usage_from_api' ) ) {

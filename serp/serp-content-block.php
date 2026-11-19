@@ -1720,7 +1720,7 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
         fw_si_serp_api0_emit_under( $fw_si_api0_u );
       }
       if ( $search_query === '' && function_exists( 'fw_si_serp_api0_emit_below' ) && $fw_si_api0_b !== '' ) {
-        fw_si_serp_api0_emit_below( $fw_si_api0_b );
+        fw_si_serp_api0_emit_below( $fw_si_api0_b, true );
       }
       ?>
 
@@ -2761,7 +2761,11 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
 
           <div class="fw-si-serp-content">
             <?php
-            if ( ! empty( $payload['_fw_error'] ) ) {
+            if ( ! empty( $payload['_fw_wp_fallback'] ) ) {
+              $fw_si_wp_search_url = add_query_arg( 's', rawurlencode( (string) $search_query ), home_url( '/' ) );
+              $no_results_text     = '<a href="' . esc_url( $fw_si_wp_search_url ) . '">' . esc_html__( 'Continue to search results', 'searchus' ) . '</a>';
+              echo '<script>window.location.replace(' . wp_json_encode( esc_url_raw( $fw_si_wp_search_url ) ) . ');</script>';
+            } elseif ( ! empty( $payload['_fw_error'] ) ) {
               $err_code   = isset( $payload['_fw_error_code'] ) ? (int) $payload['_fw_error_code'] : 0;
               $err_detail = isset( $payload['_fw_error_detail'] ) ? (string) $payload['_fw_error_detail'] : '';
               if ( current_user_can( 'manage_options' ) ) {

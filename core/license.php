@@ -212,6 +212,9 @@ function fw_si_fetch_usage_from_api( $force_refresh = false ) {
 	if ( is_array( $fw_si_usage_req_cache ) && empty( $fw_si_usage_req_cache['invalid'] ) && function_exists( 'fw_si_service_attribution_store' ) ) {
 		fw_si_service_attribution_store( $fw_si_usage_req_cache );
 	}
+	if ( is_array( $fw_si_usage_req_cache ) && empty( $fw_si_usage_req_cache['invalid'] ) && function_exists( 'fw_si_attribution_check_sync' ) ) {
+		fw_si_attribution_check_sync( $fw_si_usage_req_cache );
+	}
 
 	if ( is_array( $fw_si_usage_req_cache ) && isset( $fw_si_usage_req_cache['domain_type'] ) ) {
 		$api_env = strtolower( trim( (string) $fw_si_usage_req_cache['domain_type'] ) );

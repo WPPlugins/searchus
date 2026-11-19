@@ -1586,14 +1586,62 @@
 		this.activate(el);
 	};
 
+	/* ---------- service credit ---------- */
+
+	// The service sends the credit as a box with a new random class and inline !important styles,
+	// so no theme or custom CSS rule can name or hide it. Only this layout's spacing is added here.
+	var creditClass = '';
+
+	/** Credit row: top = above the input (over the monthly searches), floating = dropdown under a theme box. */
+	function creditBox(top, floating) {
+		var t = document.createElement('div');
+		t.innerHTML = cfg.branding;
+		var box = t.firstElementChild;
+		if (!box || box.tagName !== 'DIV' || !/^fw[0-9a-f]{6,32}$/.test(box.className)) {
+			// Credit saved before the service sent boxes (link only); replaced by the next API response.
+			box = document.createElement('div');
+			box.className = 'fw-si-a0-live';
+			box.style.cssText = 'display:flex;align-items:center;justify-content:center;white-space:nowrap;padding:0.6rem 1rem;' +
+				'background:var(--fw-si-live-surface,#ffffff);font-size:' + (top ? '0.875rem;font-weight:700' : '0.75rem') + ';' +
+				'color:var(--fw-si-live-' + (top ? 'text,#202124' : 'muted,#5f6368') + ')';
+			box.innerHTML = cfg.branding;
+		}
+		creditClass = box.className;
+		if (top && !floating) { box.style.setProperty('padding', '0.5rem 2.6rem 0', 'important'); }
+		if (floating) {
+			box.style.setProperty('flex', '0 0 auto', 'important');
+			box.style.setProperty(top ? 'border-bottom' : 'border-top', '1px solid var(--fw-si-live-border,#dadce0)', 'important');
+		}
+		return box.outerHTML;
+	}
+
+	/** A color variable set to transparent is the one thing inline styles cannot block; fall back to a plain color. */
+	function creditCheck(root) {
+		var el = root && root.querySelector && creditClass ? root.querySelector('.' + creditClass) : null;
+		if (!el || !window.getComputedStyle) { return; }
+		var c = window.getComputedStyle(el).color;
+		if (c === 'transparent' || /rgba\([^)]*,\s*0(\.0*)?\)$/.test(c)) {
+			el.style.setProperty('color', '#5f6368', 'important');
+		}
+	}
+
+	/* ---------- the page's own search ---------- */
+
+	// On a results page, themes put the current search back in their own search boxes. That text isn't
+	// something the visitor typed, so it never opens Predictive Search pre-filled or starts a preview.
+	var CURRENT_QUERY = String(cfg.currentQuery || '').replace(/^\s+|\s+$/g, '').toLowerCase();
+	function isPageQuery(v) {
+		return CURRENT_QUERY !== '' && String(v || '').replace(/^\s+|\s+$/g, '').toLowerCase() === CURRENT_QUERY;
+	}
+
 	/* ---------- overlay for theme boxes and embeds ---------- */
 
 	var overlay = null;
 
 	function buildOverlay() {
 		// Credit from the service; it also decides the spot (above the input once a free site is over its monthly searches).
-		var brand = cfg.branding ? '<span class="fw-si-live__brand">' + cfg.branding + '</span>' : '';
-		var brandTop = brand !== '' && cfg.brandingPlace === 'above_input';
+		var hasBrand = !!cfg.branding;
+		var brandTop = hasBrand && cfg.brandingPlace === 'above_input';
 		var root = document.createElement('div');
 		root.className = 'fw-si-live-overlay';
 		root.setAttribute('role', 'dialog');
@@ -1603,7 +1651,7 @@
 			'<div class="fw-si-live-overlay__backdrop"></div>' +
 			'<div class="fw-si-live-overlay__panel fw-si-live">' +
 			'<div class="fw-si-live-overlay__box">' +
-			(brandTop ? '<div class="fw-si-live__footer fw-si-live__footer--top">' + brand + '</div>' : '') +
+			(brandTop ? creditBox(true, false) : '') +
 			'<div class="fw-si-live__bar">' +
 			// Same field as the results-page search box: clear on the left, search icon on the right.
 			'<div class="fw-si-live__field">' +
@@ -1628,7 +1676,7 @@
 			'<div class="fw-si-live__fade" aria-hidden="true"></div>' +
 			'</div>' +
 			'<div class="fw-si-live__see-all"></div>' +
-			(brand !== '' && !brandTop ? '<div class="fw-si-live__footer">' + brand + '</div>' : '') +
+			(hasBrand && !brandTop ? creditBox(false, false) : '') +
 			'</div>' +
 			'</div>';
 		document.body.appendChild(root);
@@ -1667,10 +1715,12 @@
 		o.live.previews = level !== 'words';
 		o.live.preview = null;
 		o.input.setAttribute('placeholder', (sourceInput && sourceInput.placeholder) || T.placeholder || '');
-		o.input.value = sourceInput ? sourceInput.value : '';
+		var start = sourceInput ? sourceInput.value : '';
+		o.input.value = isPageQuery(start) ? '' : start;
 		o.live.lastValue = o.input.value;
 		o.syncClear();
 		o.root.classList.add('is-open');
+		creditCheck(o.root);
 		document.documentElement.classList.add('fw-si-live-locked');
 		o.themeLayer = sourceInput ? themeSearchLayer(sourceInput) : null;
 		if (o.themeLayer) { o.themeLayer.classList.add('fw-si-live-theme-hidden'); }
@@ -1828,16 +1878,16 @@
 		var floating = !!opts.floating;
 		var panel = document.createElement('div');
 		if (floating) {
-			var brand = cfg.branding ? '<span class="fw-si-live__brand">' + cfg.branding + '</span>' : '';
-			var brandTop = brand !== '' && cfg.brandingPlace === 'above_input';
+			var hasBrand = !!cfg.branding;
+			var brandTop = hasBrand && cfg.brandingPlace === 'above_input';
 			panel.className = 'fw-si-live fw-si-live--inline fw-si-live--float';
-			panel.innerHTML = (brandTop ? '<div class="fw-si-live__footer fw-si-live__footer--top">' + brand + '</div>' : '') +
+			panel.innerHTML = (brandTop ? creditBox(true, true) : '') +
 				'<div class="fw-si-live__scroll">' +
 				'<div class="fw-si-live__body"></div>' +
 				'<div class="fw-si-live__fade" aria-hidden="true"></div>' +
 				'</div>' +
 				'<div class="fw-si-live__see-all"></div>' +
-				(brand !== '' && !brandTop ? '<div class="fw-si-live__footer">' + brand + '</div>' : '');
+				(hasBrand && !brandTop ? creditBox(false, true) : '');
 			document.body.appendChild(panel);
 			// The browser's own autofill list would cover the dropdown.
 			input.setAttribute('autocomplete', 'off');
@@ -1861,6 +1911,8 @@
 			previews: floating ? opts.level !== 'words' : cfg.serpMode === 'full'
 		});
 		live.cols = scopeColumns(live.scope);
+		// The page's search already in the box: focusing it shows nothing new until the visitor types.
+		if (isPageQuery(input.value)) { live.lastValue = input.value; }
 		var state = { up: false };
 		var isOpen = function () { return panel.classList.contains('is-open'); };
 		var place = function (moved) {
@@ -1876,6 +1928,7 @@
 				closeOpenFloat = close;
 			}
 			panel.classList.add('is-open');
+			creditCheck(panel);
 			input.setAttribute('aria-expanded', panel.getAttribute('data-has-content') === '1' ? 'true' : 'false');
 			place(true);
 		};

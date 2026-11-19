@@ -296,7 +296,7 @@ function fw_si_build_smart404_h1( string $derived_query, array $payload ): strin
  * wp_enqueue_scripts: Enqueue SERP assets when showing 404 recovery.
  */
 add_action( 'wp_enqueue_scripts', function (): void {
-	if ( function_exists( 'fw_si_use_wp_default_search' ) && fw_si_use_wp_default_search() ) {
+	if ( function_exists( 'fw_si_serve_wp_search' ) && fw_si_serve_wp_search() ) {
 		return;
 	}
 	$serving_recovery = ! empty( $GLOBALS['fw_si_serving_404_recovery'] );
@@ -366,7 +366,7 @@ add_action( 'wp', function (): void {
 	if ( ! is_404() ) {
 		return;
 	}
-	if ( function_exists( 'fw_si_use_wp_default_search' ) && fw_si_use_wp_default_search() ) {
+	if ( function_exists( 'fw_si_serve_wp_search' ) && fw_si_serve_wp_search() ) {
 		return;
 	}
 	if ( function_exists( 'fw_si_is_request_on_search_page_path' ) && fw_si_is_request_on_search_page_path() ) {

@@ -202,7 +202,7 @@ function fw_si_redirect_search_to_page(): void {
 	if ( function_exists( 'is_customize_preview' ) && is_customize_preview() ) {
 		return;
 	}
-	if ( function_exists( 'fw_si_use_wp_default_search' ) && fw_si_use_wp_default_search() ) {
+	if ( function_exists( 'fw_si_serve_wp_search' ) && fw_si_serve_wp_search() ) {
 		return;
 	}
 	if ( function_exists( 'fw_si_use_funnelwon_serp_template' ) && ! fw_si_use_funnelwon_serp_template() ) {

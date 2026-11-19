@@ -108,6 +108,8 @@ function fw_si_compute_api_signature( $method, $url, $body = '' ) {
  * @return array Headers with HMAC headers merged in.
  */
 function fw_si_merge_hmac_headers( $headers, $method, $url, $body = '' ) {
+	// The service supports plugin versions from a minimum; it needs to know which one is calling.
+	$headers['X-Plugin-Version'] = FW_SI_VERSION;
 	$sig_headers = fw_si_compute_api_signature( $method, $url, $body );
 	if ( ! empty( $sig_headers ) ) {
 		$headers = array_merge( $headers, $sig_headers );

@@ -1868,7 +1868,7 @@ function fw_si_post_index_to_api( array $items, $synonym_map = null ) {
  * @param string $live_session Optional live search session id; the service counts one search per session.
  * @return bool True when the service counted the search.
  */
-function fw_si_report_cached_search_usage( string $query, string $live_session = '' ): bool {
+function fw_si_report_cached_search_usage( string $query, string $live_session = '', bool $is_preview = false ): bool {
   $site_id = function_exists( 'fw_si_get_site_id' ) ? fw_si_get_site_id() : '';
   if ( $site_id === '' || $query === '' ) {
     return false;
@@ -1883,7 +1883,10 @@ function fw_si_report_cached_search_usage( string $query, string $live_session =
     $body['tier'] = fw_si_tier();
   }
   if ( $live_session !== '' ) {
-    $body['live']         = true;
+    // A preview, or the results page reached from the typing session (counted differently).
+    if ( $is_preview ) {
+      $body['live'] = true;
+    }
     $body['live_session'] = $live_session;
   }
   $encoded = wp_json_encode( $body );
@@ -1907,6 +1910,13 @@ function fw_si_report_cached_search_usage( string $query, string $live_session =
   }
   $code = (int) wp_remote_retrieve_response_code( $response );
   if ( $code < 200 || $code >= 300 ) {
+    $err     = json_decode( wp_remote_retrieve_body( $response ), true );
+    $refusal = function_exists( 'fw_si_service_refusal_code' ) && is_array( $err ) && isset( $err['detail'] ) && is_string( $err['detail'] )
+      ? fw_si_service_refusal_code( $code, $err['detail'] ) : '';
+    if ( $refusal !== '' ) {
+      // This cached search was already shown; the next ones use WordPress search.
+      fw_si_search_fallback_set( $refusal );
+    }
     return false;
   }
   $decoded = json_decode( wp_remote_retrieve_body( $response ), true );
@@ -1976,7 +1986,7 @@ function fw_si_query_api( string $query, array $options = [] ) {
         if ( function_exists( 'fw_si_query_cache_extend_ttl' ) ) {
           fw_si_query_cache_extend_ttl( $cache_key );
         }
-        if ( empty( $options['skip_log'] ) && function_exists( 'fw_si_report_cached_search_usage' ) && fw_si_report_cached_search_usage( $query, $live_session ) ) {
+        if ( empty( $options['skip_log'] ) && function_exists( 'fw_si_report_cached_search_usage' ) && fw_si_report_cached_search_usage( $query, $live_session, $live_preview > 0 ) ) {
           $cached['_fw_usage_counted'] = true;
         }
         return $cached;
@@ -1992,7 +2002,7 @@ function fw_si_query_api( string $query, array $options = [] ) {
     if ( ! $is_debug && ! $is_wildcard && ! $fw_si_skip_query_cache ) {
       $cached = get_transient( $cache_key );
       if ( is_array( $cached ) && array_key_exists( 'all', $cached ) ) {
-        if ( empty( $options['skip_log'] ) && function_exists( 'fw_si_report_cached_search_usage' ) && fw_si_report_cached_search_usage( $query, $live_session ) ) {
+        if ( empty( $options['skip_log'] ) && function_exists( 'fw_si_report_cached_search_usage' ) && fw_si_report_cached_search_usage( $query, $live_session, true ) ) {
           $cached['_fw_usage_counted'] = true;
         }
         return $cached;

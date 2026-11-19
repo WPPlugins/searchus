@@ -269,6 +269,11 @@ function fw_si_get_search_results( string $query, array $options = [] ): array {
         $empty['_fw_error']        = true;
         $empty['_fw_error_code']   = isset( $payload['_fw_error_code'] ) ? (int) $payload['_fw_error_code'] : 0;
         $empty['_fw_error_detail'] = isset( $payload['_fw_error_detail'] ) ? (string) $payload['_fw_error_detail'] : '';
+        $fw_si_refusal = function_exists( 'fw_si_service_refusal_code' ) ? fw_si_service_refusal_code( $empty['_fw_error_code'], $empty['_fw_error_detail'] ) : '';
+        if ( $fw_si_refusal !== '' ) {
+          fw_si_search_fallback_set( $fw_si_refusal );
+          $empty['_fw_wp_fallback'] = true;
+        }
         return $empty;
       }
       if ( is_array( $payload ) && array_key_exists( 'all', $payload ) ) {
@@ -374,7 +379,11 @@ function fw_si_serp_all_tab_fallback_html( array $payload, array $tab_visibility
 
 function fw_si_serp_api0_link_kses(): array {
   return [
-    'a' => [
+    'div' => [
+      'class' => true,
+      'style' => true,
+    ],
+    'a'   => [
       'href'          => true,
       'target'        => true,
       'style'         => true,
@@ -450,24 +459,56 @@ function fw_si_serp_api0_slots_from_usage( $usage ): array {
   ];
 }
 
-function fw_si_serp_api0_emit_below( string $html ): void {
+/**
+ * Attribution box from the service: <div class="fw…" style="…">link</div>. The service picks a new random
+ * class on every response and sets the box style inline, so the plugin holds no fixed name a rule could target.
+ *
+ * @return string Box class, or '' when the HTML is not a service box (attribution saved before 3.1.3: link only).
+ */
+function fw_si_serp_api0_box_class( string $html ): string {
+  return preg_match( '/^<div class="(fw[0-9a-f]{6,32})"/', $html, $m ) ? $m[1] : '';
+}
+
+/**
+ * Print one attribution box and remember it, so the footer guard watches exactly what this page printed.
+ *
+ * @param string $slot       'below' (under the results) or 'under' (prominent, right under the search box).
+ * @param bool   $under_form Below slot printed right under the search box (no search yet): clears a one-row live suggestion list.
+ */
+function fw_si_serp_api0_emit_box( string $slot, string $html, bool $under_form = false ): void {
+  $html = trim( wp_kses( $html, fw_si_serp_api0_link_kses() ) );
   if ( $html === '' ) {
     return;
   }
-  $allowed = fw_si_serp_api0_link_kses();
-  echo '<div class="fw-si-serp-api-0 fw-si-serp-api-0--below" data-fw-si-a0-slot="below">';
-  echo wp_kses( $html, $allowed );
-  echo '</div>';
+  $class = fw_si_serp_api0_box_class( $html );
+  if ( $class === '' ) {
+    // Saved before the service sent boxes; replaced by the next API response.
+    $class = 'fw-si-a0-' . $slot;
+    $size  = $slot === 'under' ? 'font-size:15px;font-weight:700;margin:0.75em auto 1.25em' : 'font-size:12px;margin:2em auto 1em';
+    $html  = '<div class="' . $class . '" style="display:block;text-align:center;max-width:800px;' . $size . '">' . $html . '</div>';
+  }
+  $GLOBALS['fw_si_serp_api0_printed'][ $slot ] = [
+    'html' => $html,
+    'cls'  => $class,
+  ];
+  if ( $under_form ) {
+    echo '<div aria-hidden="true" style="height:36px"></div>';
+  }
+  echo $html; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- passed wp_kses above.
+}
+
+function fw_si_serp_api0_emit_below( string $html, bool $under_form = false ): void {
+  if ( $html === '' ) {
+    return;
+  }
+  fw_si_serp_api0_emit_box( 'below', $html, $under_form );
 }
 
 function fw_si_serp_api0_emit_under( string $html ): void {
   if ( $html === '' ) {
     return;
   }
-  $allowed = fw_si_serp_api0_link_kses();
-  echo '<div class="fw-si-serp-api-0 fw-si-serp-api-0--under" data-fw-si-a0-slot="under">';
-  echo wp_kses( $html, $allowed );
-  echo '</div>';
+  fw_si_serp_api0_emit_box( 'under', $html );
 }
 
 function fw_si_empty_payload(): array {

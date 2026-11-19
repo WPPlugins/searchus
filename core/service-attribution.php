@@ -68,6 +68,21 @@ function fw_si_service_attribution_fetch(): void {
 add_action( 'fw_si_attribution_fetch', 'fw_si_service_attribution_fetch' );
 
 /**
+ * Stored slots with the service's random box class blanked, for comparing two copies.
+ *
+ * @param array<string,string> $slots Attribution slots.
+ * @return array<string,string>
+ */
+function fw_si_service_attribution_unclassed( array $slots ): array {
+	foreach ( [ 'below', 'under', 'live' ] as $k ) {
+		if ( isset( $slots[ $k ] ) ) {
+			$slots[ $k ] = (string) preg_replace( '/^<div class="fw[0-9a-f]{6,32}"/', '<div class=""', $slots[ $k ] );
+		}
+	}
+	return $slots;
+}
+
+/**
  * Keep the attribution from an API response. Only keys present in the response are updated,
  * so a response without attribution fields leaves the stored copy alone.
  *
@@ -105,8 +120,14 @@ function fw_si_service_attribution_store( $data ): void {
 		$new['live']       = $new['below'] !== '' ? $new['below'] : $new['under'];
 		$new['live_place'] = 'footer';
 	}
-	// Saved even when empty (paid plans), so the background fetch is not repeated.
-	if ( $new !== $cur || get_option( FW_SI_OPTION_SERVICE_ATTRIBUTION, null ) === null ) {
+	// Saved even when empty (paid plans), so the background fetch is not repeated. The service sends a new
+	// random box class on every response; a new class alone is saved at most once an hour, not on every search.
+	$saved = get_option( FW_SI_OPTION_SERVICE_ATTRIBUTION, null );
+	$stale = ! is_array( $saved ) || (int) ( $saved['at'] ?? 0 ) < time() - HOUR_IN_SECONDS;
+	if ( $saved === null
+		|| fw_si_service_attribution_unclassed( $new ) !== fw_si_service_attribution_unclassed( $cur )
+		|| ( $new !== $cur && $stale ) ) {
+		$new['at'] = time();
 		update_option( FW_SI_OPTION_SERVICE_ATTRIBUTION, $new, true );
 	}
 }
