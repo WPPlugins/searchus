@@ -77,20 +77,15 @@ if ( function_exists( 'fw_si_render_serp_content_block' ) ) {
 	$recovery_h1 = '';
 	$recovery_query_text = '';
 	$hide_recovery_detail = false;
-	if ( function_exists( 'fw_si_get_search_results' ) ) {
-		$payload = fw_si_get_search_results(
-			$fw_si_recovery_query,
-			[
-				'apply_result_control' => true,
-				'context'              => 'smart404',
-			]
-		);
+	// Same search the status code was decided from (smart-404.php, template_include).
+	if ( function_exists( 'fw_si_smart404_recovery' ) ) {
+		$fw_si_recovery       = fw_si_smart404_recovery();
+		$fw_si_recovery_query = $fw_si_recovery['query'];
+		$payload              = $fw_si_recovery['payload'];
+		$recovery_h1          = $fw_si_recovery['h1'];
 	}
 	// Analytics: do not call fw_si_analytics_record_search here — fw_si_render_serp_content_block()
 	// records smart404 searches once when it renders (avoids double count with preloaded payload).
-	if ( is_array( $payload ) && function_exists( 'fw_si_build_smart404_h1' ) ) {
-		$recovery_h1 = fw_si_build_smart404_h1( $fw_si_recovery_query, $payload );
-	}
 	if ( $recovery_h1 !== '' ) {
 		$recovery_query_text = $recovery_h1;
 	} else {

@@ -73,6 +73,38 @@ function fw_si_smart404_debug_bail( string $reason ): void {
 }
 
 /**
+ * True when the missing URL ends in an image, style, script, font or media file extension.
+ *
+ * @return bool
+ */
+function fw_si_smart404_path_is_static_file(): bool {
+	$uri  = isset( $_SERVER['REQUEST_URI'] ) ? sanitize_text_field( wp_unslash( (string) $_SERVER['REQUEST_URI'] ) ) : '';
+	$path = (string) wp_parse_url( $uri, PHP_URL_PATH );
+	return (bool) preg_match( '/\.(?:jpe?g|png|gif|webp|avif|svg|ico|bmp|tiff?|css|js|mjs|map|json|xml|txt|woff2?|ttf|otf|eot|mp4|webm|mov|mp3|wav|ogg|zip|gz)$/i', $path );
+}
+
+/**
+ * True when the missing URL is being opened as a page by a visitor's browser or a search engine or AI crawler.
+ * Those crawlers see the recovery page with similar results and the attribution. Other crawlers and scripts,
+ * and missing images or scripts, get the theme's 404.
+ *
+ * @return bool
+ */
+function fw_si_smart404_request_wants_page(): bool {
+	if ( function_exists( 'fw_si_is_bot_request' ) && fw_si_is_bot_request() ) {
+		// Crawlers often send Accept: */*, so file type comes from the URL.
+		return function_exists( 'fw_si_search_crawler_name' ) && fw_si_search_crawler_name() !== '' && ! fw_si_smart404_path_is_static_file();
+	}
+	$dest = isset( $_SERVER['HTTP_SEC_FETCH_DEST'] ) ? strtolower( sanitize_text_field( wp_unslash( (string) $_SERVER['HTTP_SEC_FETCH_DEST'] ) ) ) : '';
+	if ( $dest !== '' ) {
+		return in_array( $dest, array( 'document', 'iframe', 'frame' ), true );
+	}
+	// Browsers without Sec-Fetch-Dest still list text/html when opening a page.
+	$accept = isset( $_SERVER['HTTP_ACCEPT'] ) ? strtolower( sanitize_text_field( wp_unslash( (string) $_SERVER['HTTP_ACCEPT'] ) ) ) : '';
+	return strpos( $accept, 'text/html' ) !== false;
+}
+
+/**
  * Derive a search query from the 404 URL.
  *
  * Priority: 1) Use ?s= parameter if present, 2) derive from path segments.
@@ -300,7 +332,7 @@ add_action( 'wp_enqueue_scripts', function (): void {
 		return;
 	}
 	$serving_recovery = ! empty( $GLOBALS['fw_si_serving_404_recovery'] );
-	$is_404_recovery = $serving_recovery || ( is_404() && (bool) get_option( 'fw_si_smart_404_enabled', true ) && fw_si_derive_query_from_404_url() !== '' );
+	$is_404_recovery = $serving_recovery || ( is_404() && (bool) get_option( 'fw_si_smart_404_enabled', true ) && fw_si_smart404_request_wants_page() && fw_si_derive_query_from_404_url() !== '' );
 	if ( ! $is_404_recovery ) {
 		return;
 	}
@@ -379,6 +411,12 @@ add_action( 'wp', function (): void {
 		}
 		return;
 	}
+	if ( ! fw_si_smart404_request_wants_page() ) {
+		if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
+			fw_si_smart404_debug_bail( 'not_a_visitor_page_request' );
+		}
+		return;
+	}
 	$query = fw_si_derive_query_from_404_url();
 	if ( $query === '' ) {
 		$debug = defined( 'WP_DEBUG' ) && WP_DEBUG;
@@ -421,6 +459,165 @@ add_action( 'wp', function (): void {
 }, 1 );
 
 /**
+ * Search, payload and heading for this request's Smart 404 page. The search runs once, before the page
+ * header is sent, so the HTTP status can say whether similar results were found.
+ *
+ * @return array{query:string,payload:array,h1:string,found:bool}
+ */
+function fw_si_smart404_recovery(): array {
+	static $recovery = null;
+	if ( $recovery !== null ) {
+		return $recovery;
+	}
+	$query   = fw_si_derive_query_from_404_url();
+	$payload = ( $query !== '' && function_exists( 'fw_si_get_search_results' ) )
+		? fw_si_get_search_results(
+			$query,
+			[
+				'apply_result_control' => true,
+				'context'              => 'smart404',
+			]
+		)
+		: [];
+	$payload  = is_array( $payload ) ? $payload : [];
+	$recovery = [
+		'query'   => $query,
+		'payload' => $payload,
+		'h1'      => $payload ? fw_si_build_smart404_h1( $query, $payload ) : '',
+		// Similar means a word from the missing URL is in the shown results' titles, not just any fuzzy match.
+		'found'   => fw_si_smart404_url_words_in_titles( $query, $payload ) && fw_si_smart404_payload_has_results( $payload ),
+	];
+	return $recovery;
+}
+
+/**
+ * True when a word from the missing URL (plural or not) appears in a title of the first 12 results.
+ *
+ * @param string $query   Query derived from the URL.
+ * @param array  $payload Search payload.
+ * @return bool
+ */
+function fw_si_smart404_url_words_in_titles( string $query, array $payload ): bool {
+	// Singular forms a word may stand for: "hoodies" → hoodie, "boxes" → box, "berries" → berry.
+	$forms = static function ( string $word ): array {
+		$out = [ $word ];
+		$len = strlen( $word );
+		if ( $len > 3 && substr( $word, -1 ) === 's' ) {
+			$out[] = substr( $word, 0, -1 );
+		}
+		if ( $len > 4 && substr( $word, -2 ) === 'es' ) {
+			$out[] = substr( $word, 0, -2 );
+		}
+		if ( $len > 4 && substr( $word, -3 ) === 'ies' ) {
+			$out[] = substr( $word, 0, -3 ) . 'y';
+		}
+		return $out;
+	};
+	$filler    = array_flip( array( '404', 'www', 'http', 'https', 'html', 'htm', 'php', 'com', 'net', 'org', 'bad', 'url', 'page', 'post', 'search', 'old', 'new', 'the', 'and', 'for', 'with' ) );
+	$url_words = [];
+	foreach ( preg_split( '/[^a-z0-9]+/', strtolower( $query ), -1, PREG_SPLIT_NO_EMPTY ) ?: [] as $word ) {
+		if ( strlen( $word ) >= 2 && ! isset( $filler[ $word ] ) ) {
+			foreach ( $forms( $word ) as $form ) {
+				$url_words[ $form ] = true;
+			}
+		}
+	}
+	if ( ! $url_words || empty( $payload['all'] ) || ! is_array( $payload['all'] ) ) {
+		return false;
+	}
+	$titles = isset( $payload['titles'] ) && is_array( $payload['titles'] ) ? $payload['titles'] : [];
+	foreach ( array_slice( $payload['all'], 0, 12 ) as $rid ) {
+		$title = isset( $titles[ $rid ] ) ? (string) $titles[ $rid ] : '';
+		if ( $title === '' && function_exists( 'fw_si_resolve_post_id' ) && ( is_int( $rid ) || is_string( $rid ) ) ) {
+			$post_id = fw_si_resolve_post_id( $rid );
+			$title   = $post_id ? (string) get_the_title( $post_id ) : '';
+		}
+		foreach ( preg_split( '/[^a-z0-9]+/', strtolower( $title ), -1, PREG_SPLIT_NO_EMPTY ) ?: [] as $word ) {
+			foreach ( $forms( $word ) as $form ) {
+				if ( isset( $url_words[ $form ] ) ) {
+					return true;
+				}
+			}
+		}
+	}
+	return false;
+}
+
+/**
+ * True when the payload has at least one result the Smart 404 page shows.
+ *
+ * @param array $payload Search payload.
+ * @return bool
+ */
+function fw_si_smart404_payload_has_results( array $payload ): bool {
+	if ( ! empty( $payload['_fw_error'] ) || empty( $payload['all'] ) || ! is_array( $payload['all'] ) ) {
+		return false;
+	}
+	foreach ( array_slice( $payload['all'], 0, 50 ) as $rid ) {
+		if ( function_exists( 'fw_si_result_control_is_synthetic_result_id' ) && fw_si_result_control_is_synthetic_result_id( $rid ) ) {
+			return true;
+		}
+		$post_id = ( function_exists( 'fw_si_resolve_post_id' ) && ( is_int( $rid ) || is_string( $rid ) ) ) ? fw_si_resolve_post_id( $rid ) : null;
+		$post    = $post_id ? get_post( $post_id ) : null;
+		if ( $post instanceof WP_Post && ( ! function_exists( 'fw_si_serp_post_allowed_for_404_recovery' ) || fw_si_serp_post_allowed_for_404_recovery( $post ) ) ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/**
+ * This request's URL (no query string), the Smart 404 page's own address.
+ *
+ * @return string
+ */
+function fw_si_smart404_page_url(): string {
+	$uri  = isset( $_SERVER['REQUEST_URI'] ) ? esc_url_raw( wp_unslash( (string) $_SERVER['REQUEST_URI'] ) ) : '/';
+	$path = (string) wp_parse_url( $uri, PHP_URL_PATH );
+	$home = wp_parse_url( home_url( '/' ) );
+	if ( ! is_array( $home ) || empty( $home['host'] ) ) {
+		return '';
+	}
+	$port = isset( $home['port'] ) ? ':' . (int) $home['port'] : '';
+	return esc_url_raw( ( $home['scheme'] ?? 'https' ) . '://' . $home['host'] . $port . ( $path !== '' ? $path : '/' ) );
+}
+
+/**
+ * Head tags for the Smart 404 page. The page is built on the results page with the home page's header, so
+ * WordPress and SEO plugins would otherwise name the home page as canonical and use the site name as title.
+ * With results: canonical is the page's own URL, so search engines can index it. Without: no canonical.
+ *
+ * @param array $recovery fw_si_smart404_recovery().
+ */
+function fw_si_smart404_page_head( array $recovery ): void {
+	remove_action( 'wp_head', 'rel_canonical' );
+	remove_action( 'wp_head', 'wp_shortlink_wp_head', 10 );
+	$canonical = ! empty( $recovery['found'] ) ? fw_si_smart404_page_url() : '';
+	$canonical_filter = static function () use ( $canonical ) {
+		return $canonical !== '' ? $canonical : false;
+	};
+	add_filter( 'wpseo_canonical', $canonical_filter, 999 );
+	add_filter( 'rank_math/frontend/canonical', $canonical_filter, 999 );
+	if ( $canonical !== '' && ! defined( 'WPSEO_VERSION' ) && ! defined( 'RANK_MATH_VERSION' ) ) {
+		add_action(
+			'wp_head',
+			static function () use ( $canonical ) {
+				echo '<link rel="canonical" href="' . esc_url( $canonical ) . '" />' . "\n";
+			},
+			10
+		);
+	}
+	$heading = ! empty( $recovery['found'] ) && isset( $recovery['h1'] ) ? trim( (string) $recovery['h1'] ) : '';
+	$title   = ( $heading !== '' ? $heading : __( 'Page not found', 'searchus' ) ) . ' | ' . get_bloginfo( 'name', 'display' );
+	$title_filter = static function () use ( $title ) {
+		return esc_html( $title );
+	};
+	add_filter( 'pre_get_document_title', $title_filter, 999 );
+	add_filter( 'wpseo_title', $title_filter, 999 );
+	add_filter( 'rank_math/frontend/title', $title_filter, 999 );
+}
+
+/**
  * template_include: Serve recovery template when we replaced 404 with Search page (theme header renders).
  * Runs at 5 so we override before search-page.php (25) when serving Smart 404.
  */
@@ -440,8 +637,11 @@ add_filter( 'template_include', function ( string $template ): string {
 	}
 	$recovery_template = FW_SI_PLUGIN_DIR . '/serp/page-template-404-recovery.php';
 	if ( file_exists( $recovery_template ) ) {
-		status_header( 404 );
+		// A page of similar results is content search engines may index; a page with none is still a 404.
+		$recovery = fw_si_smart404_recovery();
+		status_header( $recovery['found'] ? 200 : 404 );
 		nocache_headers();
+		fw_si_smart404_page_head( $recovery );
 		return $recovery_template;
 	}
 	return $template;

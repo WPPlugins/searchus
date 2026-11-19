@@ -3,7 +3,7 @@ Contributors: funnelwon
 Tags: site search, wordpress search, woocommerce search, internal search, product search
 Requires at least: 5.9
 Tested up to: 7.1
-Stable tag: 3.1.3
+Stable tag: 3.1.4
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -239,6 +239,11 @@ When reporting issues, include WordPress version, PHP version, active theme, and
 
 == Changelog ==
 
+= 3.1.4 =
+* Improved: Search uses less of your server. Search boxes send visitors straight to the results page instead of through a redirect.
+* Improved: Crawlers, monitors and scripts that request a search results page get a short page right away instead of a full results page. Their searches were already not counted.
+* Improved: Smart 404 no longer searches for missing addresses made only of scanner words (such as /admin/login or /api/config), and more scanner and spam patterns in searches are ignored, so they don't count toward your plan.
+
 = 3.1.3 =
 * Improved: SearchUs displays consistently across more themes, on the results page and in Predictive Search.
 * Improved: If SearchUs search is unavailable due to lack of payment or not following the Terms of Service, visitors get WordPress's built-in search instead of an error message.
@@ -391,6 +396,9 @@ When reporting issues, include WordPress version, PHP version, active theme, and
 * WordPress.org compliance: all plugin settings available on every plan; plan limits (indexed URLs, monthly queries, reindex allowance, attribution) enforced by the SearchUs API only. Readme and External services documentation updated accordingly.
 
 == Upgrade Notice ==
+
+= 3.1.4 =
+Search uses less of the WordPress server resources and improved blocking of bot crawlers. No reindex required.
 
 = 3.1.3 =
 Theme compatibility improvements and a WordPress search fallback.

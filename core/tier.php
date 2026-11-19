@@ -6,14 +6,14 @@
 if ( ! defined( 'ABSPATH' ) ) exit;
 
 /**
- * Plan/tier detection. Single source of truth: plan name (Free, Growth, Pro, Business, Enterprise, Custom).
+ * Plan/tier detection. Single source of truth: plan name (Free, Starter, Growth, Scale, Pro, Enterprise, Custom).
  * API and plugin use the same concept; binary "free vs paid" is derived from plan.
  *
  * Plan comes from the option set on license activation (fw_si_license_plan).
  */
 
 /** Canonical plan names (API and plugin). */
-define( 'FW_SI_PLANS', 'Free,Growth,Pro,Business,Enterprise,Custom' );
+define( 'FW_SI_PLANS', 'Free,Starter,Growth,Scale,Pro,Enterprise,Custom' );
 
 /**
  * Whether dev mode is enabled: wp-config constant FW_SI_DEV_MODE and/or the companion
@@ -89,11 +89,11 @@ function fw_si_dev_tools_plugin_loaded(): bool {
 }
 
 /**
- * Current plan name: 'Free' | 'Growth' | 'Pro' | 'Business' | 'Enterprise' | 'Custom'.
+ * Current plan name: 'Free' | 'Starter' | 'Growth' | 'Scale' | 'Pro' | 'Enterprise' | 'Custom'.
  * From activation response (stored in fw_si_license_plan); default 'Free' if no license or not set.
  */
 function fw_si_plan(): string {
-  $plans = array( 'Free', 'Growth', 'Pro', 'Business', 'Enterprise', 'Custom' );
+  $plans = array( 'Free', 'Starter', 'Growth', 'Scale', 'Pro', 'Enterprise', 'Custom' );
 
   // From activation response (stored in fw_si_license_plan)
   $opt = defined( 'FW_SI_OPTION_LICENSE_PLAN' ) ? FW_SI_OPTION_LICENSE_PLAN : 'fw_si_license_plan';

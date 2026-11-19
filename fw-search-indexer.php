@@ -4,7 +4,7 @@
  *
  * Plugin Name: SearchUs – Site Search for WordPress and WooCommerce
  * Description: Intelligent indexing, intent scoring, and SERP control for WordPress.
- * Version: 3.1.3
+ * Version: 3.1.4
  * Author: FunnelWon
  * Author URI: https://searchus.io
  * License: GPL v2 or later
@@ -128,7 +128,7 @@ add_action( 'init', function () {
    CONSTANTS
 ========================================================= */
 
-define( 'FW_SI_VERSION', '3.1.3' );
+define( 'FW_SI_VERSION', '3.1.4' );
 define( 'FW_SI_PATCH', 13 );
 define( 'FW_SI_PLUGIN_DIR', __DIR__ );
 /** Send cap + this many extra candidates to API; server keeps first cap with tokens (matches FunnelWon API FW_SI_INDEX_OVERSEND default 1000). */
@@ -339,6 +339,7 @@ add_filter( 'pre_update_option', function ( $value, $option ) {
   // Service status from the SearchUs service (WordPress search fallback, attribution check). Not merchant settings.
   $fw_si_lock_bypass[] = 'fw_si_search_fallback';
   $fw_si_lock_bypass[] = 'fw_si_attribution_check';
+  $fw_si_lock_bypass[] = 'fw_si_api_backoff';
   if ( in_array( $option, $fw_si_lock_bypass, true ) ) {
     return $value;
   }
@@ -888,6 +889,7 @@ if ( file_exists( FW_SI_PLUGIN_DIR . '/serp/search-page.php' ) ) {
   require_once FW_SI_PLUGIN_DIR . '/serp/search-page.php';
 }
 require_once FW_SI_PLUGIN_DIR . '/serp/search-integration.php';
+require_once FW_SI_PLUGIN_DIR . '/serp/search-request-guard.php';
 require_once FW_SI_PLUGIN_DIR . '/serp/smart-404.php';
 require_once FW_SI_PLUGIN_DIR . '/admin/result-control-admin.php';
 require_once FW_SI_PLUGIN_DIR . '/admin/search-embeds-admin.php';

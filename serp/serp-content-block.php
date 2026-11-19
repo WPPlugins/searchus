@@ -1645,6 +1645,9 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
           $slice = array_slice( $view_ids, $offset, $per_page );
         }
         $qt_build_start = $qt_serp_debug ? microtime( true ) : 0;
+        if ( function_exists( 'fw_si_prime_result_post_caches' ) ) {
+          fw_si_prime_result_post_caches( $is_404_recovery ? array_slice( $slice, 0, 12 ) : $slice );
+        }
         foreach ( $slice as $rid ) {
           if ( $is_404_recovery && count( $serp_display ) >= 6 ) {
             break;

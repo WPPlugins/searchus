@@ -205,12 +205,23 @@ function fw_si_get_search_results( string $query, array $options = [] ): array {
     $keyword_query = $query;
   }
 
-  // Crawlers, monitors and scripts: no API call, so nothing is billed or recorded.
-  $fw_si_bot = function_exists( 'fw_si_is_bot_request' ) && fw_si_is_bot_request();
+  $fw_si_is_smart404 = ( $options['context'] ?? '' ) === 'smart404';
+  // Crawlers, monitors and scripts: no API call, so nothing is billed or recorded. Search engine and AI
+  // crawlers on a Smart 404 page, or on a results page on the Free plan, are the exception: the service
+  // never counts their searches and returns results when the request's address is the crawler's.
+  $fw_si_bot     = function_exists( 'fw_si_is_bot_request' ) && fw_si_is_bot_request();
+  $fw_si_crawler = ( $fw_si_bot && empty( $options['live_preview'] ) && function_exists( 'fw_si_search_crawler_name' )
+    && ( $fw_si_is_smart404 || ( function_exists( 'fw_si_crawlers_read_results_pages' ) && fw_si_crawlers_read_results_pages() ) ) )
+    ? fw_si_search_crawler_name() : '';
+  if ( $fw_si_crawler !== '' ) {
+    $fw_si_bot = false;
+  }
   // Only stop words: the API would drop every word and still bill the search, so skip it.
   // Live previews are exempt: their last word is a prefix ("and" may complete to "android").
   $fw_si_stop_only = empty( $options['live_preview'] ) && function_exists( 'fw_si_is_stop_words_only_query' ) && fw_si_is_stop_words_only_query( $api_query );
-  if ( $fw_si_bot || $fw_si_stop_only ) {
+  // A missing URL made only of scanner path words (/admin/login, /api/config) is a probe, not a visitor.
+  $fw_si_probe = $fw_si_is_smart404 && function_exists( 'fw_si_is_smart404_probe_query' ) && fw_si_is_smart404_probe_query( $api_query );
+  if ( $fw_si_bot || $fw_si_stop_only || $fw_si_probe ) {
     if ( $fw_si_bot ) {
       // A page cache must not keep this empty page and serve it to visitors.
       if ( ! defined( 'DONOTCACHEPAGE' ) ) {
@@ -253,6 +264,21 @@ function fw_si_get_search_results( string $query, array $options = [] ): array {
         if ( ! empty( $options[ $live_key ] ) ) {
           $api_options[ $live_key ] = $options[ $live_key ];
         }
+      }
+      if ( $fw_si_is_smart404 ) {
+        $api_options['source'] = 'smart404';
+      }
+      if ( $fw_si_crawler !== '' ) {
+        $api_options['crawler'] = $fw_si_crawler;
+        // REMOTE_ADDR only: forwarded-for headers are set by whoever sends the request.
+        $remote_addr = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( (string) $_SERVER['REMOTE_ADDR'] ) ) : '';
+        /**
+         * Address sent to the service to verify a crawler's search (default REMOTE_ADDR).
+         * Behind a proxy that does not restore the visitor's address, return the trusted client address here.
+         *
+         * @param string $remote_addr Request address.
+         */
+        $api_options['crawler_ip'] = (string) apply_filters( 'fw_si_search_crawler_ip', $remote_addr );
       }
       // Results page reached from live search (Enter / See all): same session, so it is not counted twice.
       if ( empty( $api_options['live_session'] ) && function_exists( 'fw_si_public_query_string' ) ) {
@@ -547,12 +573,46 @@ function fw_si_empty_payload(): array {
 }
 
 /**
+ * Load the posts for a page of results, with their meta, terms and featured images, in a few queries
+ * instead of several per result.
+ *
+ * @param array $ids Result IDs (int or "media:attachment:123"); others are skipped.
+ */
+function fw_si_prime_result_post_caches( array $ids ): void {
+  if ( ! function_exists( '_prime_post_caches' ) || ! function_exists( 'fw_si_resolve_post_id' ) ) {
+    return;
+  }
+  $post_ids = [];
+  foreach ( $ids as $rid ) {
+    $pid = ( is_int( $rid ) || is_string( $rid ) ) ? fw_si_resolve_post_id( $rid ) : null;
+    if ( $pid !== null && $pid > 0 ) {
+      $post_ids[ $pid ] = $pid;
+    }
+  }
+  if ( ! $post_ids ) {
+    return;
+  }
+  _prime_post_caches( array_values( $post_ids ), true, true );
+  $thumbs = [];
+  foreach ( $post_ids as $pid ) {
+    $thumb = (int) get_post_meta( $pid, '_thumbnail_id', true );
+    if ( $thumb > 0 ) {
+      $thumbs[ $thumb ] = $thumb;
+    }
+  }
+  if ( $thumbs ) {
+    _prime_post_caches( array_values( $thumbs ), false, true );
+  }
+}
+
+/**
  * Convert payload IDs to WP_Post array for the_posts filter.
  *
  * @param array $ids Array of IDs (int or "media:attachment:123").
  * @return array Array of WP_Post.
  */
 function fw_si_payload_ids_to_posts( array $ids ): array {
+  fw_si_prime_result_post_caches( $ids );
   $posts = [];
   foreach ( $ids as $pid ) {
     $post_id = fw_si_resolve_post_id( $pid );

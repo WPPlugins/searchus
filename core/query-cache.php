@@ -358,6 +358,21 @@ function fw_si_query_cache_trim_to_top( $max = 0 ) {
 }
 
 /**
+ * Trim the cache in a cron run once it holds more than FW_SI_QUERY_CACHE_MAX_ENTRIES searches.
+ * Trimming asks the service for its top tokens, which a visitor's search should not wait for.
+ */
+function fw_si_query_cache_schedule_trim() {
+	$map = get_option( FW_SI_OPTION_QUERY_CACHE_MAP, [] );
+	if ( ! is_array( $map ) || count( $map ) <= (int) FW_SI_QUERY_CACHE_MAX_ENTRIES ) {
+		return;
+	}
+	if ( ! wp_next_scheduled( 'fw_si_query_cache_trim' ) ) {
+		wp_schedule_single_event( time(), 'fw_si_query_cache_trim' );
+	}
+}
+add_action( 'fw_si_query_cache_trim', 'fw_si_query_cache_trim_to_top' );
+
+/**
  * Get tokens for a query (tokenize; optionally expand with synonyms for overlap check).
  *
  * @param string   $query Query string.

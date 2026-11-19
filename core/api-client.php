@@ -1860,15 +1860,76 @@ function fw_si_post_index_to_api( array $items, $synonym_map = null ) {
   return $blob;
 }
 
+if ( ! defined( 'FW_SI_OPTION_API_BACKOFF' ) ) {
+  /** Option: visitor searches skip the API until this time (after HTTP 429 Retry-After, or the API not answering). */
+  define( 'FW_SI_OPTION_API_BACKOFF', 'fw_si_api_backoff' );
+}
+
+/**
+ * Active API pause for visitor searches: ['until' => unix time, 'code' => 429 or 0], or [] when none.
+ * Stored autoloaded, so checking it on every search costs no database query.
+ *
+ * @return array{until?:int,code?:int}
+ */
+function fw_si_api_backoff(): array {
+  $v = get_option( FW_SI_OPTION_API_BACKOFF, null );
+  if ( $v === null ) {
+    add_option( FW_SI_OPTION_API_BACKOFF, [], '', true );
+    return [];
+  }
+  return ( is_array( $v ) && (int) ( $v['until'] ?? 0 ) > time() ) ? $v : [];
+}
+
+/**
+ * Pause visitor searches for $seconds (1–120). A longer pause already running is kept.
+ *
+ * @param int $seconds Pause length.
+ * @param int $code    429 (service asked to slow down) or 0 (service did not answer).
+ */
+function fw_si_api_backoff_start( int $seconds, int $code ): void {
+  $until = time() + max( 1, min( 120, $seconds ) );
+  $cur   = fw_si_api_backoff();
+  if ( (int) ( $cur['until'] ?? 0 ) >= $until ) {
+    return;
+  }
+  update_option( FW_SI_OPTION_API_BACKOFF, [ 'until' => $until, 'code' => $code ], true );
+}
+
+/**
+ * Start a pause when the service answered 429 (uses its Retry-After) or could not be reached in time.
+ * Without it, every search during the burst or outage holds a PHP worker for the full HTTP timeout.
+ *
+ * @param array|WP_Error $response wp_remote_post() result.
+ */
+function fw_si_api_backoff_note_response( $response ): void {
+  if ( is_wp_error( $response ) ) {
+    /**
+     * Seconds visitor searches skip the API after it could not be reached in time.
+     *
+     * @param int $seconds Default 10.
+     */
+    fw_si_api_backoff_start( (int) apply_filters( 'fw_si_api_unreachable_pause_seconds', 10 ), 0 );
+    return;
+  }
+  if ( (int) wp_remote_retrieve_response_code( $response ) === 429 ) {
+    $retry = (int) wp_remote_retrieve_header( $response, 'retry-after' );
+    fw_si_api_backoff_start( $retry > 0 ? $retry : 5, 429 );
+  }
+}
+
 /**
  * Tell the service to count a visitor search that was answered from the local cache.
  * Does not send the cached results and does not ask the service to rank again.
  *
  * @param string $query        Search text the visitor submitted.
  * @param string $live_session Optional live search session id; the service counts one search per session.
+ * @param bool   $is_preview   True for a Predictive Search preview.
+ * @param string $source       'smart404' for a Smart 404 recovery search; empty otherwise.
+ * @param string $crawler      Search engine or AI crawler short name; empty for visitors.
+ * @param string $crawler_ip   The crawler request's address, verified by the service.
  * @return bool True when the service counted the search.
  */
-function fw_si_report_cached_search_usage( string $query, string $live_session = '', bool $is_preview = false ): bool {
+function fw_si_report_cached_search_usage( string $query, string $live_session = '', bool $is_preview = false, string $source = '', string $crawler = '', string $crawler_ip = '' ): bool {
   $site_id = function_exists( 'fw_si_get_site_id' ) ? fw_si_get_site_id() : '';
   if ( $site_id === '' || $query === '' ) {
     return false;
@@ -1876,11 +1937,22 @@ function fw_si_report_cached_search_usage( string $query, string $live_session =
   if ( function_exists( 'fw_si_is_junk_query' ) && fw_si_is_junk_query( $query ) ) {
     return false;
   }
+  // The cached results are still shown; the search is just not counted while the service asked for a pause.
+  if ( fw_si_api_backoff() ) {
+    return false;
+  }
   $base = fw_si_get_api_base_url();
   $url  = $base . '/v1/query-count';
   $body = [ 'query' => $query ];
   if ( function_exists( 'fw_si_tier' ) ) {
     $body['tier'] = fw_si_tier();
+  }
+  if ( $source === 'smart404' ) {
+    $body['source'] = 'smart404';
+  }
+  if ( $crawler !== '' && ! $is_preview ) {
+    $body['crawler']    = $crawler;
+    $body['crawler_ip'] = $crawler_ip;
   }
   if ( $live_session !== '' ) {
     // A preview, or the results page reached from the typing session (counted differently).
@@ -1900,11 +1972,17 @@ function fw_si_report_cached_search_usage( string $query, string $live_session =
   $response = wp_remote_post(
     $url,
     [
-      'timeout' => 8,
+      /**
+       * Seconds a visitor's page waits for the service to count a cached search.
+       *
+       * @param int $timeout Default 3.
+       */
+      'timeout' => (int) apply_filters( 'fw_si_query_count_timeout', 3 ),
       'headers' => $headers,
       'body'    => $encoded,
     ]
   );
+  fw_si_api_backoff_note_response( $response );
   if ( is_wp_error( $response ) ) {
     return false;
   }
@@ -1932,6 +2010,7 @@ function fw_si_report_cached_search_usage( string $query, string $live_session =
  *                        ['filters' => array] = API-side embed/scope filters (included in cache key).
  *                        ['live_session' => string] = live search session id (one counted search per session).
  *                        ['live_preview' => int] = live search preview: completes a partial last word, top N results.
+ *                        ['source' => 'smart404'] = Smart 404 recovery search (the service drops scanner path probes).
  * @return array|null Payload (all, content, media, ...) or debug payload (debug_results); null on failure.
  */
 function fw_si_query_api( string $query, array $options = [] ) {
@@ -1971,6 +2050,9 @@ function fw_si_query_api( string $query, array $options = [] ) {
     ? $options['live_session']
     : '';
   $live_preview   = isset( $options['live_preview'] ) ? max( 0, (int) $options['live_preview'] ) : 0;
+  $search_source  = ( isset( $options['source'] ) && $options['source'] === 'smart404' ) ? 'smart404' : '';
+  $crawler        = ( $live_preview === 0 && isset( $options['crawler'] ) && is_string( $options['crawler'] ) ) ? sanitize_key( $options['crawler'] ) : '';
+  $crawler_ip     = ( $crawler !== '' && isset( $options['crawler_ip'] ) && is_string( $options['crawler_ip'] ) ) ? $options['crawler_ip'] : '';
   // Transient cache applies to all tiers so repeat queries avoid POST /v1/query. Return true from
   // fw_si_query_api_skip_transient_cache to bypass (e.g. if service-supplied attribution HTML must stay in lockstep with usage before TTL).
   $fw_si_skip_query_cache = (bool) apply_filters( 'fw_si_query_api_skip_transient_cache', false, $tier_for_cache, $query );
@@ -1986,7 +2068,7 @@ function fw_si_query_api( string $query, array $options = [] ) {
         if ( function_exists( 'fw_si_query_cache_extend_ttl' ) ) {
           fw_si_query_cache_extend_ttl( $cache_key );
         }
-        if ( empty( $options['skip_log'] ) && function_exists( 'fw_si_report_cached_search_usage' ) && fw_si_report_cached_search_usage( $query, $live_session, $live_preview > 0 ) ) {
+        if ( empty( $options['skip_log'] ) && function_exists( 'fw_si_report_cached_search_usage' ) && fw_si_report_cached_search_usage( $query, $live_session, $live_preview > 0, $search_source, $crawler, $crawler_ip ) ) {
           $cached['_fw_usage_counted'] = true;
         }
         return $cached;
@@ -2009,6 +2091,16 @@ function fw_si_query_api( string $query, array $options = [] ) {
       }
     }
   }
+  $backoff = $is_debug ? [] : fw_si_api_backoff();
+  if ( $backoff ) {
+    $wait = max( 1, (int) $backoff['until'] - time() );
+    return [
+      '_fw_error'        => true,
+      '_fw_error_code'   => (int) ( $backoff['code'] ?? 0 ),
+      /* translators: %d: seconds until searches are sent to the service again */
+      '_fw_error_detail' => sprintf( __( 'Searches paused for %d seconds after the service was busy or unreachable.', 'searchus' ), $wait ),
+    ];
+  }
   $base = fw_si_get_api_base_url();
   $url  = $is_debug ? ( $base . '/v1/debug/query' ) : ( $base . '/v1/query' );
   // Service uses stored config (pushed on save). Send tier so free-tier limits apply.
@@ -2028,6 +2120,13 @@ function fw_si_query_api( string $query, array $options = [] ) {
     $body['live']          = true;
     $body['preview_limit'] = $live_preview;
   }
+  if ( $search_source !== '' ) {
+    $body['source'] = $search_source;
+  }
+  if ( $crawler !== '' ) {
+    $body['crawler']    = $crawler;
+    $body['crawler_ip'] = $crawler_ip;
+  }
   if ( ! $is_debug && function_exists( 'fw_si_query_cache_take_refresh' ) && fw_si_query_cache_take_refresh( $cache_key ) ) {
     $body['cache_refresh'] = true;
   }
@@ -2046,14 +2145,19 @@ function fw_si_query_api( string $query, array $options = [] ) {
   }
 
   $qt_http_start = $qt_api_debug ? microtime( true ) : 0;
+  // A visitor's page holds a PHP worker while it waits; debug and pre-cache runs are not on a visitor's page.
+  $visitor_wait = $is_debug || ! empty( $options['skip_log'] ) ? 15 : (int) apply_filters( 'fw_si_query_api_timeout', 6, $live_preview > 0 );
   $response = wp_remote_post(
     $url,
     [
-      'timeout' => 15,
+      'timeout' => $visitor_wait,
       'headers' => $headers,
       'body'    => $query_encoded,
     ]
   );
+  if ( ! $is_debug ) {
+    fw_si_api_backoff_note_response( $response );
+  }
   if ( $qt_api_debug ) { fw_si_plugin_diagnostic_log( '[FW_SI_QT] api_source=http query=' . substr( $query, 0, 40 ) . ' http_ms=' . round( ( microtime( true ) - $qt_http_start ) * 1000 ) ); }
   if ( is_wp_error( $response ) ) {
     if ( fw_si_debug_api_http_log_enabled() ) {
@@ -2168,8 +2272,8 @@ function fw_si_query_api( string $query, array $options = [] ) {
     if ( function_exists( 'fw_si_query_cache_register_doc_ids' ) ) {
       fw_si_query_cache_register_doc_ids( $cache_key, $decoded );
     }
-    if ( function_exists( 'fw_si_query_cache_trim_to_top' ) ) {
-      fw_si_query_cache_trim_to_top();
+    if ( function_exists( 'fw_si_query_cache_schedule_trim' ) ) {
+      fw_si_query_cache_schedule_trim();
     }
     if ( ! $is_debug && empty( $options['skip_log'] ) && function_exists( 'fw_si_log_query_for_precache' ) ) {
       fw_si_log_query_for_precache( $query );
