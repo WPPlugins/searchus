@@ -29,7 +29,7 @@ function fw_si_render_serp_live_search_panel(): void {
 			<?php esc_html_e( 'Shows suggestions and top results while visitors type in your header search, and wherever else you choose below. Pressing Enter still opens the full results page.', 'searchus' ); ?>
 		</p>
 		<p class="description">
-			<?php esc_html_e( 'Word suggestions come from your own index and never count as searches. Result previews count as one search per typing session, even if the visitor pauses several times.', 'searchus' ); ?>
+			<?php esc_html_e( 'Word suggestions come from your own index and never count as searches. Result previews count as one search per typing session, even if the visitor pauses several times. A session covers up to 8 previews within 60 seconds; typing past that starts a new counted search.', 'searchus' ); ?>
 		</p>
 		<?php if ( ! $can_edit ) : ?>
 			<p class="description"><?php esc_html_e( 'Unlock settings to change Predictive Search.', 'searchus' ); ?></p>

@@ -208,8 +208,13 @@ html.fw-si-live-locked { overflow: hidden; }
 	display: flex; align-items: center; justify-content: center; padding: 0.6rem 1rem;
 	background: var(--fw-si-live-surface, #ffffff); font-size: 0.75rem; color: var(--fw-si-live-muted, #5f6368);
 }
-/* Over a free site's monthly searches the service moves the credit above the search box. */
-.fw-si-live__footer--top { padding: 0.5rem 2.6rem 0; background: var(--fw-si-live-btn-muted, #f1f3f4); }
+/* Over the monthly allowance and not paying (Free over its limit, or paid credits not being charged),
+   the service moves the credit above the search box, darker and heavier than the footer credit. */
+.fw-si-live__footer--top {
+	padding: 0.5rem 2.6rem 0; background: var(--fw-si-live-btn-muted, #f1f3f4);
+	font-size: 0.875rem; font-weight: 700; color: var(--fw-si-live-text, #202124);
+}
+.fw-si-live__footer--top .fw-si-live__brand a { color: var(--fw-si-live-text, #202124); font-weight: 700; }
 .fw-si-live__brand { white-space: nowrap; }
 .fw-si-live__brand a { color: var(--fw-si-live-link, #1a0dab); text-decoration: none; font-weight: 600; }
 

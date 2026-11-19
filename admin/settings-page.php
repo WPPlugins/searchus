@@ -563,7 +563,8 @@ function fw_si_should_render_usage_notice( array $usage ): bool {
 	}
 	$over        = isset( $usage['overage_blocks'] ) ? (int) $usage['overage_blocks'] : 0;
 	$over_billed = isset( $usage['overage_blocks_billed'] ) ? (int) $usage['overage_blocks_billed'] : 0;
-	if ( $over > 0 || $over_billed > 0 ) {
+	// Attribution on (over the allowance and not paying): show again even if dismissed.
+	if ( $over > 0 || $over_billed > 0 || ! empty( $usage['attribution_reason'] ) ) {
 		return true;
 	}
 	$max_pct = fw_si_usage_notice_max_percent( $usage );
@@ -2556,7 +2557,7 @@ add_action( 'wp_ajax_fw_si_activate_license', function () {
     if ( is_array( $data ) && isset( $data['query_cap'] ) && ( isset( $data['query_usage'] ) || isset( $data['query_count'] ) ) ) {
       $usage_blob = array();
       // Omit index_count: activate payload can mirror domain-level counts; GET /v1/usage is authoritative.
-      $usage_keys = array( 'query_usage', 'query_count', 'query_cap', 'query_pool_total', 'usage_percent', 'next_reset', 'overage_blocks', 'overage_block_size', 'overage_blocks_billed', 'index_cap', 'plan_name', 'message', 'first_activated_at', 'daily_query_usage', 'daily_query_cap', 'domain_type', 'domain_locked', 'locked_env_types', 'index_capped_count', 'index_ineligible_count' );
+      $usage_keys = array( 'query_usage', 'query_count', 'query_cap', 'query_pool_total', 'usage_percent', 'next_reset', 'overage_blocks', 'overage_block_size', 'overage_blocks_billed', 'credit_price_cents', 'credit_monthly_cap', 'credits_billable', 'attribution_reason', 'index_cap', 'plan_name', 'message', 'first_activated_at', 'daily_query_usage', 'daily_query_cap', 'domain_type', 'domain_locked', 'locked_env_types', 'index_capped_count', 'index_ineligible_count' );
       foreach ( $usage_keys as $k ) {
         if ( array_key_exists( $k, $data ) ) {
           $usage_blob[ $k ] = $data[ $k ];
@@ -3846,7 +3847,7 @@ function fw_si_settings_page() {
         <p class="fw-si-usage-queries" style="margin:0.35em 0 0;">
           <?php
           echo esc_html( sprintf(
-            /* translators: 1: Queries used (formatted number), 2: Query pool cap — included plus any purchased overage blocks (formatted number). */
+            /* translators: 1: Queries used (formatted number), 2: Query allowance — included plus any search credits bought this month (formatted number). */
             __( '%1$s / %2$s queries used', 'searchus' ),
             number_format_i18n( $qu_show ),
             number_format_i18n( $qc )
@@ -3859,10 +3860,10 @@ function fw_si_settings_page() {
           <?php
           if ( $overage_blocks_billed > 0 && $overage_block_size > 0 && $query_cap_included >= 0 ) :
             $fw_si_breakdown = sprintf(
-              /* translators: 1: Included monthly queries (formatted). 2: Number of overage blocks purchased this month (formatted). 3: Queries per block (formatted). */
+              /* translators: 1: Included monthly searches (formatted). 2: Number of search credits bought this month (formatted). 3: Searches per credit (formatted). */
               _n(
-                '%1$s included + %2$s block of %3$s queries (billed this month)',
-                '%1$s included + %2$s blocks of %3$s queries each (billed this month)',
+                '%1$s included + %2$s search credit of %3$s searches (billed this month)',
+                '%1$s included + %2$s search credits of %3$s searches each (billed this month)',
                 $overage_blocks_billed,
                 'searchus'
               ),
@@ -3873,6 +3874,44 @@ function fw_si_settings_page() {
             ?>
         <p class="fw-si-usage-queries-breakdown description" style="margin:0.25em 0 0;"><?php echo esc_html( $fw_si_breakdown ); ?></p>
           <?php endif; ?>
+          <?php
+          // Search credits (paid production with a subscription): how many this month, out of the plan's automatic limit.
+          $fw_si_credit_cap   = isset( $fw_si_usage['credit_monthly_cap'] ) && $fw_si_usage['credit_monthly_cap'] !== null ? (int) $fw_si_usage['credit_monthly_cap'] : 0;
+          $fw_si_credit_cents = isset( $fw_si_usage['credit_price_cents'] ) ? (int) $fw_si_usage['credit_price_cents'] : 0;
+          if ( ! empty( $fw_si_usage['credits_billable'] ) && $overage_block_size > 0 && $fw_si_credit_cap > 0 ) :
+            $fw_si_credit_price = '$' . number_format_i18n( $fw_si_credit_cents / 100, ( $fw_si_credit_cents % 100 ) ? 2 : 0 );
+            ?>
+        <p class="fw-si-usage-credits description" style="margin:0.25em 0 0;">
+          <?php
+          echo esc_html( sprintf(
+            /* translators: 1: Search credits bought this month. 2: Most added automatically per month. 3: Searches per credit. 4: Price per credit, e.g. $6. */
+            __( 'Search credits this month: %1$s of %2$s (+%3$s searches for %4$s each, added automatically)', 'searchus' ),
+            number_format_i18n( $overage_blocks_billed ),
+            number_format_i18n( $fw_si_credit_cap ),
+            number_format_i18n( $overage_block_size ),
+            $fw_si_credit_price
+          ) );
+          ?>
+        </p>
+          <?php endif; ?>
+        <?php endif; ?>
+        <?php
+        $fw_si_attr_reason = isset( $fw_si_usage['attribution_reason'] ) && is_string( $fw_si_usage['attribution_reason'] ) ? $fw_si_usage['attribution_reason'] : '';
+        $fw_si_attr_text   = '';
+        if ( $fw_si_attr_reason === 'free_over_limit' ) {
+          $fw_si_attr_text = __( 'This site used its Free monthly searches. Search keeps working; the attribution shows until usage resets or until you upgrade.', 'searchus' );
+        } elseif ( $fw_si_attr_reason === 'limit_reached' ) {
+          $fw_si_attr_text = __( 'This month’s search-credit limit is used. Search keeps working with no further charges; the attribution shows until usage resets or until you upgrade.', 'searchus' );
+        } elseif ( $fw_si_attr_reason === 'payment_failed' ) {
+          $fw_si_attr_text = __( 'The last search-credit payment didn’t go through. Update your card under Manage Subscription in your SearchUs account; the credit is then added and the attribution comes off.', 'searchus' );
+        }
+        if ( $fw_si_attr_text !== '' ) :
+          ?>
+        <p class="fw-si-usage-attribution" style="margin:0.5em 0 0;padding:6px 8px;border-left:3px solid #dba617;background:#fcf9e8;">
+          <strong><?php esc_html_e( 'SearchUs attribution is on.', 'searchus' ); ?></strong>
+          <?php echo esc_html( $fw_si_attr_text ); ?>
+          <a href="<?php echo esc_url( 'https://searchus.io/account?tab=licenses' ); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Open your SearchUs account', 'searchus' ); ?></a>
+        </p>
         <?php endif; ?>
         <?php
         if ( $idx_cap !== null && $idx_cap >= 0 ) :

@@ -1753,10 +1753,12 @@ a.fw-si-serp-result-favicon-link {
   margin-top: 60px !important;
 }
 
+/* Over the monthly allowance and not paying (Free over its limit, or a paid plan whose credits are not being charged). */
 .fw-si-serp-api-0--under {
-  font-size: 14px !important;
-  font-weight: 600 !important;
+  font-size: 15px !important;
+  font-weight: 700 !important;
   line-height: 1.4 !important;
+  color: var(--fw-si-serp-api-0-prominent-color, #202124) !important;
   margin: 0.75em auto 1.25em !important;
 }
 
@@ -1777,6 +1779,11 @@ a.fw-si-serp-result-favicon-link {
   position: static !important;
   transform: none !important;
   pointer-events: auto !important;
+}
+
+.fw-si-serp-content .fw-si-serp-api-0--under a,
+.fw-si-serp-main .fw-si-serp-api-0--under a {
+  color: var(--fw-si-serp-api-0-prominent-color, #202124) !important;
 }
 
 .fw-si-serp-content .fw-si-serp-api-0 a:hover,

@@ -3,7 +3,7 @@ Contributors: funnelwon
 Tags: site search, wordpress search, woocommerce search, internal search, product search
 Requires at least: 5.9
 Tested up to: 7.1
-Stable tag: 3.1.1
+Stable tag: 3.1.2
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -215,9 +215,9 @@ No. **SearchUs by FunnelWon** is developed and maintained by FunnelWon. It is no
 This is **one plugin** with the same settings UI on every plan. Upgrading means a **FunnelWon / SearchUs license** with higher **service quotas**, for example:
 
 * More **indexed URLs** (index cap on the API).
-* Higher **monthly search queries** (and, on paid production sites, optional metered overage per your subscription).
+* Higher **monthly search queries**. On paid production sites, search keeps working past the monthly allowance: **search credits** are added automatically (up to a monthly limit per plan), and if credits are not being charged the SearchUs attribution shows until the month resets or you upgrade.
 * More frequent **full reindexes** when your plan allows (the service returns allowance and retry timing in usage/API responses—not hidden timers in the plugin).
-* **Attribution removal** on results where your paid license and API response allow it.
+* **Attribution removal** on results while your paid site is within its allowance.
 
 Ranking weights, intent, media extraction, SERP injections, reordering, and multi-user mode remain available in the plugin; the service applies your saved configuration when processing search and indexing. For plan comparison and pricing, see https://searchus.io/
 
@@ -237,6 +237,10 @@ In most cases, yes. **After license activation**, the plugin adds a dedicated se
 When reporting issues, include WordPress version, PHP version, active theme, and (if asked) a paste of **Tools → Site Health → Info**—see the Privacy section.
 
 == Changelog ==
+
+= 3.1.2 =
+* Improved: protection against bot and automated traffic adding to search usage and search credit charges.
+* Changed: predictive search counts up to 8 result previews within 60 seconds as one search.
 
 = 3.1.1 =
 * Fixed: searching from the results page (Enter, "Search for …", a suggested word, results per page, product filters) and from Search Embed boxes dropped any extra settings in your search page's address (for example ?lang=fr), which could open the wrong page.
@@ -260,7 +264,7 @@ When reporting issues, include WordPress version, PHP version, active theme, and
 * Word suggestions come from your own index, finish partly typed words, and never count as searches. Optional popular searches suggest what other visitors searched for.
 * Result previews show All, Images, and Shopping tabs. Products show image, price, and an Add to Cart or Buy Now button with its own destination setting. Shopping previews put products that match the color and size you typed ahead of partial matches.
 * “See all results” stays visible while the preview list scrolls, with a fade when more results are below.
-* A typing session counts as one search. Continuing to the results page with Enter or “See all results” is not counted again.
+* A typing session counts as one search (up to 8 previews within 60 seconds; typing past that starts a new counted search). Continuing to the results page with Enter or “See all results” is not counted again.
 * Choose how many results and how many word suggestions appear, and what the results-page search box shows.
 * Blocked words and a built-in offensive-word filter keep unwanted suggestions out of the dropdown. Search results are never filtered.
 * Analytics shows Predictive Search sessions, dropdown click rate, and how many sessions went on to the results page.
@@ -381,6 +385,9 @@ When reporting issues, include WordPress version, PHP version, active theme, and
 * WordPress.org compliance: all plugin settings available on every plan; plan limits (indexed URLs, monthly queries, reindex allowance, attribution) enforced by the SearchUs API only. Readme and External services documentation updated accordingly.
 
 == Upgrade Notice ==
+
+= 3.1.2 =
+Improved protection against bot and automated traffic adding to search usage, and predictive search now counts up to 8 previews within 60 seconds as one search.
 
 = 3.1.0 =
 The results-page search box now updates results as visitors type (each update counts as one search). No reindex required.
