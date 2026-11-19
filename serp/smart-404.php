@@ -444,11 +444,20 @@ add_action( 'wp', function (): void {
 	global $wp_query;
 	$wp_query = new WP_Query( array( 'page_id' => $page_id, 'post_type' => 'page' ) );
 	$GLOBALS['wp_query'] = $wp_query;
+	// SEO plugins read the main query: point it at the page being shown, not the original 404.
+	$GLOBALS['wp_the_query'] = $wp_query;
 	$wp_query->is_404 = false;
 	if ( $wp_query->have_posts() ) {
 		$wp_query->the_post();
 	}
 	$GLOBALS['fw_si_serving_404_recovery'] = true;
+	// Yoast SEO may have worked out the page's details (as a 404) earlier on this hook.
+	if ( function_exists( 'YoastSEO' ) && class_exists( '\Yoast\WP\SEO\Memoizers\Meta_Tags_Context_Memoizer' ) ) {
+		$fw_si_yoast_context = YoastSEO()->classes->get( \Yoast\WP\SEO\Memoizers\Meta_Tags_Context_Memoizer::class );
+		if ( is_object( $fw_si_yoast_context ) && method_exists( $fw_si_yoast_context, 'clear_for_current_page' ) ) {
+			$fw_si_yoast_context->clear_for_current_page();
+		}
+	}
 
 	$debug = function_exists( 'fw_si_debug_plugin_log_enabled' ) && fw_si_debug_plugin_log_enabled();
 	if ( $debug ) {
@@ -615,6 +624,54 @@ function fw_si_smart404_page_head( array $recovery ): void {
 	add_filter( 'pre_get_document_title', $title_filter, 999 );
 	add_filter( 'wpseo_title', $title_filter, 999 );
 	add_filter( 'rank_math/frontend/title', $title_filter, 999 );
+	add_filter( 'wpseo_opengraph_title', $title_filter, 999 );
+	add_filter( 'rank_math/opengraph/facebook/og_title', $title_filter, 999 );
+	$page_url_filter = static function () {
+		return fw_si_smart404_page_url();
+	};
+	add_filter( 'wpseo_opengraph_url', $page_url_filter, 999 );
+	add_filter( 'rank_math/opengraph/url', $page_url_filter, 999 );
+	add_filter(
+		'wpseo_schema_webpage',
+		static function ( $piece ) use ( $title ) {
+			if ( is_array( $piece ) ) {
+				$piece['url']  = fw_si_smart404_page_url();
+				$piece['name'] = $title;
+			}
+			return $piece;
+		},
+		999
+	);
+
+	// A page with similar results may be indexed; one with none is still a 404. While the site asks search
+	// engines to stay away (Settings > Reading), that choice is left alone.
+	if ( ! get_option( 'blog_public' ) ) {
+		return;
+	}
+	$found = ! empty( $recovery['found'] );
+	add_filter(
+		'wp_robots',
+		static function ( $robots ) use ( $found ) {
+			if ( ! is_array( $robots ) ) {
+				return $robots;
+			}
+			if ( $found ) {
+				unset( $robots['noindex'] );
+			} else {
+				$robots['noindex'] = true;
+			}
+			return $robots;
+		},
+		999
+	);
+	$seo_robots_filter = static function ( $robots ) use ( $found ) {
+		if ( is_array( $robots ) ) {
+			$robots['index'] = $found ? 'index' : 'noindex';
+		}
+		return $robots;
+	};
+	add_filter( 'wpseo_robots_array', $seo_robots_filter, 999 );
+	add_filter( 'rank_math/frontend/robots', $seo_robots_filter, 999 );
 }
 
 /**

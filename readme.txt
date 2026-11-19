@@ -3,7 +3,7 @@ Contributors: funnelwon
 Tags: site search, wordpress search, woocommerce search, internal search, product search
 Requires at least: 5.9
 Tested up to: 7.1
-Stable tag: 3.1.5
+Stable tag: 3.1.6
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -80,7 +80,7 @@ This plugin connects to **FunnelWon SearchUs** (hosted API and account dashboard
 * **Visitor search** – After activation, each real visitor search counts toward the monthly search allowance (unless blocked locally as junk; see below). The service ranks a search when this site does not already have that result saved. A repeat search can be answered from the saved result on the site and still counts.
 * **Predictive Search (if turned on)** – While a visitor types, the text typed so far is sent after a short pause to show preview results, with a random typing-session ID so the whole session counts as one search. The ID lives only in the open page (no cookie) and is not linked to the visitor. Word suggestions come from a word list the site downloads from the service after each index update; suggesting words sends nothing.
 * **Usage and configuration** – When the admin loads usage, reindex eligibility, or optional cloud settings backup/sync features you use.
-* **Attribution check (free plans)** – On free plans, the SearchUs service may load your site's public search page to confirm the SearchUs attribution is shown.
+* **Attribution check (free plans)** – On free plans, the SearchUs service may load your site's public search results and Smart 404 pages to confirm the SearchUs attribution is shown and its link is followed.
 
 **What is sent (summary)**
 
@@ -238,6 +238,13 @@ In most cases, yes. **After license activation**, the plugin adds a dedicated se
 When reporting issues, include WordPress version, PHP version, active theme, and (if asked) a paste of **Tools → Site Health → Info**—see the Privacy section.
 
 == Changelog ==
+
+= 3.1.6 =
+* Improved: Smarter spelling help. Misspelled searches show results for the corrected words, with up to three "Did you mean" suggestions that always have results.
+* Improved: A word that matches nothing is crossed out instead of hiding the other results.
+* Improved: Pages load with fewer database queries and less memory.
+* Improved: The search page loads faster when it's opened without a search.
+* Updated: The bundled PDF reader libraries.
 
 = 3.1.5 =
 * Improved: Repeat searches load faster.
@@ -400,6 +407,9 @@ When reporting issues, include WordPress version, PHP version, active theme, and
 * WordPress.org compliance: all plugin settings available on every plan; plan limits (indexed URLs, monthly queries, reindex allowance, attribution) enforced by the SearchUs API only. Readme and External services documentation updated accordingly.
 
 == Upgrade Notice ==
+
+= 3.1.6 =
+Smarter spelling help, and faster page loading. No reindex required.
 
 = 3.1.5 =
 Repeat searches load faster. No reindex required.

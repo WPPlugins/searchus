@@ -879,12 +879,20 @@ html.fw-si-serp-facets-open {
 .fw-si-serp-spell-suggestion {
   font-size: 14px;
   color: var(--fw-si-serp-secondary, #5f6368);
-  margin: 0.5em 0 0;
+  margin: 0.25em 0 0.5em;
 }
 
 .fw-si-serp-spell-suggestion a {
   color: var(--fw-si-serp-link, #1a0dab);
 }
+
+.fw-si-serp-dropped-word {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+
+/* Hidden text for screen readers, whatever the theme defines. */
+.fw-si-serp-main .screen-reader-text { border: 0; clip: rect(1px, 1px, 1px, 1px); clip-path: inset(50%); height: 1px; margin: -1px; overflow: hidden; padding: 0; position: absolute !important; width: 1px; word-wrap: normal !important; }
 
 .fw-si-serp-load-more-sentinel {
   width: 100%;

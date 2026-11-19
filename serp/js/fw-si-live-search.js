@@ -372,6 +372,34 @@
 		return String(str || '').replace('%s', val);
 	}
 
+	/** Translated sentence with markup in place of %s: the text is escaped, the given HTML is not. */
+	function fmtHtml(str, html) {
+		var parts = String(str || '%s').split('%s');
+		return esc(parts.shift()) + html + esc(parts.join('%s'));
+	}
+
+	/** What was typed with the words that match nothing crossed out ("red <del>ferari</del>"). */
+	function droppedHtml(typed, dropped) {
+		var gone = {};
+		var i;
+		for (i = 0; i < dropped.length; i++) { gone[String(dropped[i]).toLowerCase()] = 1; }
+		var words = trimQ(typed).split(' ');
+		var out = [];
+		for (i = 0; i < words.length; i++) {
+			out.push(gone[words[i].toLowerCase()]
+				? '<del class="fw-si-live__dropped">' + esc(words[i]) + '</del><span class="screen-reader-text"> ' + esc(T.noResultsWord || '(no results)') + '</span>'
+				: esc(words[i]));
+		}
+		return out.join(' ');
+	}
+
+	/** "A", "A or B", "A, B or C" from link HTML, with the translated patterns (%1$s, %2$s, %3$s). */
+	function orList(links) {
+		if (links.length < 2) { return links[0] || ''; }
+		var pattern = esc(links.length === 2 ? (T.orTwo || '%1$s or %2$s') : (T.orThree || '%1$s, %2$s or %3$s'));
+		return pattern.replace(/%([1-3])\$s/g, function (m, n) { return links[n - 1] || ''; });
+	}
+
 	/** Media opens on the results page (its tab) with the media viewer already showing that file. */
 	function mediaUrl(r, tabs) {
 		for (var i = 0; i < tabs.length; i++) {
@@ -1343,8 +1371,22 @@
 		window.location.href = url;
 	};
 
+	/**
+	 * What a search from the box runs: the completed word the previews are showing ("trai" showing trainer),
+	 * so the results page matches the dropdown; otherwise what was typed. The service completes only a word
+	 * the site doesn't have, so a whole word ("trail") is never swapped.
+	 */
+	Live.prototype.submitQuery = function () {
+		var q = trimQ(this.input.value);
+		var p = this.preview;
+		if (q === '' || !p || !p.search_q || !(p.tabs && p.tabs.length) || (limitReached && this.previews) || (p.spell && p.spell.suggestion)) {
+			return q;
+		}
+		return trimQ(p.q).toLowerCase() === q.toLowerCase() ? trimQ(p.search_q) : q;
+	};
+
 	Live.prototype.submit = function () {
-		var q = this.input.value.replace(/^\s+|\s+$/g, '');
+		var q = this.submitQuery();
 		if (q === '') { return; }
 		this.go(this.resultsUrl(q));
 	};
@@ -1385,12 +1427,20 @@
 		var p = this.preview;
 		var tabs = (p && p.tabs) || [];
 		var showingResults = tabs.length && !(limitReached && this.previews);
+		// Spelling help, as on the results page: a fixed search shows the fixed words; "suggest" only offers them.
+		var spell = (p && p.spell) ? p.spell : null;
+		var corrected = (spell && spell.suggestion) ? spell : null;
 		// A suggestion that is the search already shown adds nothing.
 		if (showingResults) {
-			var shown = String(p.search_q || v).replace(/^\s+|\s+$/g, '').toLowerCase();
+			var shown = String(corrected ? corrected.suggestion : (p.search_q || v)).replace(/^\s+|\s+$/g, '').toLowerCase();
+			// Words offered in "Did you mean …" are not listed again.
+			var offered = {};
+			var offeredAlts = (spell && spell.alternatives) || [];
+			for (i = 0; i < offeredAlts.length; i++) { offered[String(offeredAlts[i].word).toLowerCase()] = 1; }
 			var kept = [];
 			for (i = 0; i < list.length; i++) {
-				if (String(list[i]).replace(/^\s+|\s+$/g, '').toLowerCase() !== shown) { kept.push(list[i]); }
+				var listed = String(list[i]).replace(/^\s+|\s+$/g, '').toLowerCase();
+				if (listed !== shown && !offered[listed]) { kept.push(list[i]); }
 			}
 			list = kept;
 		}
@@ -1421,13 +1471,23 @@
 			for (i = 0; i < tabs.length; i++) {
 				if (tabs[i].id === this.tab) { tab = tabs[i]; }
 			}
-			var searchedFor = p.search_q || v;
+			var searchedFor = corrected ? corrected.suggestion : (p.search_q || v);
 			if (this.letterFallback) {
 				html += '<div class="fw-si-live__note">' + esc(T.keepTypingLetter) + '</div>';
 			}
 			if (searchedFor) {
 				html += '<div class="fw-si-live__words fw-si-live__words--showing"><span class="fw-si-live__words-label">' + esc(T.showingFor) + '</span> ' +
-					'<span class="fw-si-live__searched">' + esc(searchedFor) + '</span></div>';
+					'<span class="fw-si-live__searched">' + (spell && spell.dropped && spell.dropped.length ? droppedHtml(v, spell.dropped) : esc(searchedFor)) + '</span></div>';
+			}
+			if (spell && spell.original) {
+				var altLinks = [];
+				var alts = spell.alternatives || [];
+				for (i = 0; i < alts.length && altLinks.length < 3; i++) {
+					altLinks.push('<a href="' + esc(alts[i].url) + '" class="fw-si-live__item fw-si-live__suggested">' + esc(alts[i].word) + '</a>');
+				}
+				var spellLine = spell.kind === 'spelling' ? fmtHtml(T.noResultsFor, '<strong>' + esc(spell.original) + '</strong>') : '';
+				if (altLinks.length) { spellLine += (spellLine ? ' ' : '') + fmtHtml(T.didYouMean, orList(altLinks)); }
+				if (spellLine) { html += '<div class="fw-si-live__words fw-si-live__words--noresults">' + spellLine + '</div>'; }
 			}
 			html += '<div class="fw-si-live__section"><ul class="fw-si-live__list">';
 			for (i = 0; i < tab.items.length; i++) { html += resultRow(tab.items[i], tabs); }
@@ -1968,6 +2028,8 @@
 			};
 			if (form) {
 				form.addEventListener('submit', function () {
+					var q = live.submitQuery();
+					if (q !== '') { input.value = q; }
 					if (!live.session) { return; }
 					var hidden = form.querySelector('input[name="fw_ls"]') || document.createElement('input');
 					hidden.type = 'hidden';
@@ -2024,7 +2086,9 @@
 		} else {
 			live.submit = function () {
 				if (!form) { return; }
-				if (input.value.replace(/^\s+|\s+$/g, '') === '') { return; }
+				var q = live.submitQuery();
+				if (q === '') { return; }
+				input.value = q;
 				if (live.session) {
 					var hidden = form.querySelector('input[name="fw_ls"]') || document.createElement('input');
 					hidden.type = 'hidden';

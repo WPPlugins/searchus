@@ -4,7 +4,7 @@
  *
  * Plugin Name: SearchUs – Site Search for WordPress and WooCommerce
  * Description: Intelligent indexing, intent scoring, and SERP control for WordPress.
- * Version: 3.1.5
+ * Version: 3.1.6
  * Author: FunnelWon
  * Author URI: https://searchus.io
  * License: GPL v2 or later
@@ -21,6 +21,76 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 require_once __DIR__ . '/core/php-compat.php';
+
+/**
+ * Read the settings SearchUs uses on every request in one query instead of one each (WordPress 6.4+).
+ * Names that are not in the database are remembered as missing for the request, so they cost no query either.
+ * The list only saves queries; a setting left off it is still read normally.
+ */
+function fw_si_prime_request_options(): void {
+	if ( ! function_exists( 'wp_prime_option_caches' ) ) {
+		return;
+	}
+	wp_prime_option_caches(
+		[
+			'fw_si_settings_locked',
+			'fw_si_crawl_enabled',
+			'fw_si_analytics_enabled',
+			'fw_si_analytics_db_version',
+			'fw_si_exclude_urls_home_default_v1',
+			'fw_si_exclude_urls_empty_backfill_v2',
+			'fw_si_patch',
+			'fw_si_slug_migrated_to_searchus',
+			'fw_si_search_page_id',
+			'fw_si_search_page_slug',
+			'fw_si_activation_verify_created_at',
+			'fw_si_domain_proof_token',
+			'fw_si_search_embeds',
+			'fw_si_enable_media',
+			'fw_si_license_key',
+			'fw_si_signing_secret',
+			'fw_si_reindex_job_id',
+			'fw_si_reindex_running',
+			'fw_si_search_fallback',
+			'fw_si_search_result_source',
+			'fw_si_serp_template',
+			'fw_si_config',
+			'fw_si_stop_words_raw',
+			'fw_si_live_vocab_scope_sig',
+		]
+	);
+}
+fw_si_prime_request_options();
+
+/**
+ * Read the settings a search uses in one query (results page, Smart 404, Predictive Search preview).
+ */
+function fw_si_prime_search_options(): void {
+	static $done = false;
+	if ( $done || ! function_exists( 'wp_prime_option_caches' ) ) {
+		return;
+	}
+	$done = true;
+	wp_prime_option_caches(
+		[
+			'fw_si_site_id',
+			'fw_si_api_site_binding',
+			'fw_si_api_base_url',
+			'fw_si_license_plan',
+			'fw_si_api_backoff',
+			'fw_si_query_cache_refresh',
+			'fw_si_query_cache_map',
+			'fw_si_query_cache_doc_map',
+			'fw_si_query_cache_key_to_docs',
+			'fw_si_result_control_pins',
+			'fw_si_result_control_inserts',
+			'fw_si_hero_image_map',
+			'fw_si_smart_404_enabled',
+			'fw_si_smart404_analytics_enabled',
+			'fw_si_analytics_timezone',
+		]
+	);
+}
 
 /**
  * Text domain: searchus (Domain Path: /languages).
@@ -128,7 +198,7 @@ add_action( 'init', function () {
    CONSTANTS
 ========================================================= */
 
-define( 'FW_SI_VERSION', '3.1.5' );
+define( 'FW_SI_VERSION', '3.1.6' );
 define( 'FW_SI_PATCH', 13 );
 define( 'FW_SI_PLUGIN_DIR', __DIR__ );
 /** Send cap + this many extra candidates to API; server keeps first cap with tokens (matches FunnelWon API FW_SI_INDEX_OVERSEND default 1000). */
@@ -304,7 +374,7 @@ add_filter( 'pre_update_option', function ( $value, $option ) {
   }
 
   // ALWAYS allow reindex state, install binding token, and edit sessions (authoritative system state)
-  $fw_si_lock_bypass = [ 'fw_si_reindex_running', 'fw_si_reindex_started_at', 'fw_si_edit_session', 'fw_si_live_vocab', 'fw_si_live_vocab_version', 'fw_si_live_past_rows', 'fw_si_live_past_built', 'fw_si_service_attribution' ];
+  $fw_si_lock_bypass = [ 'fw_si_reindex_running', 'fw_si_reindex_started_at', 'fw_si_edit_session', 'fw_si_live_vocab', 'fw_si_live_vocab_version', 'fw_si_live_vocab_scope_sig', 'fw_si_live_past_rows', 'fw_si_live_past_built', 'fw_si_service_attribution' ];
   // Auto-crawl bookkeeping (queue, index records, crawl log, cached-search invalidation). Not merchant settings.
   array_push(
     $fw_si_lock_bypass,

@@ -130,6 +130,7 @@ function fw_si_attribution_check_sync( array $usage ): void {
 		'status'   => in_array( $status, [ 'warned', 'suspended' ], true ) ? $status : 'ok',
 		'deadline' => isset( $usage['attribution_check_deadline'] ) && is_string( $usage['attribution_check_deadline'] ) ? $usage['attribution_check_deadline'] : '',
 		'reason'   => isset( $usage['attribution_check_reason'] ) && is_string( $usage['attribution_check_reason'] ) ? $usage['attribution_check_reason'] : '',
+		'notice'   => isset( $usage['attribution_check_notice'] ) && is_string( $usage['attribution_check_notice'] ) ? $usage['attribution_check_notice'] : '',
 	];
 	$prev = get_option( FW_SI_OPTION_ATTRIBUTION_CHECK, [] );
 	$prev = is_array( $prev ) ? $prev : [];
@@ -156,8 +157,37 @@ function fw_si_attribution_check_reason_text( string $reason ): string {
 		'The attribution was on the page but hidden.'                 => __( 'The attribution was on the page but hidden.', 'searchus' ),
 		'A required SearchUs script was missing from the page.'       => __( 'A required SearchUs script was missing from the page.', 'searchus' ),
 		'The Predictive Search attribution was missing.'              => __( 'The Predictive Search attribution was missing.', 'searchus' ),
+		'The attribution link was marked nofollow, sponsored or ugc.' => __( 'The attribution link was marked nofollow, sponsored or ugc.', 'searchus' ),
 	];
 	return $known[ $reason ] ?? $reason;
+}
+
+/**
+ * SearchUs settings, Free plan: tell the owner when search engines are asked not to follow links on SearchUs
+ * pages. This is never a failed check; search keeps working.
+ *
+ * @param string $service_notice The attribution check's notice from the service, in English.
+ */
+function fw_si_attribution_follow_notice( string $service_notice ): void {
+	if ( ! function_exists( 'fw_si_tier' ) || fw_si_tier() !== 'free' ) {
+		return;
+	}
+	$env = (string) get_option( 'fw_si_site_env_type', '' );
+	if ( ! get_option( 'blog_public' ) && ( $env === '' || $env === 'primary' ) ) {
+		echo '<div class="notice notice-warning"><p><strong>' . esc_html__( 'Search engines are asked not to follow links on your site', 'searchus' ) . '</strong></p><p>'
+			. esc_html__( 'Settings > Reading > "Discourage search engines from indexing this site" is on, so search engines don\'t follow links on your SearchUs pages, including the SearchUs attribution link the Free plan includes. Search keeps working. Turn the setting off when your site is ready for search engines.', 'searchus' )
+			. '</p><p><a class="button" href="' . esc_url( admin_url( 'options-reading.php' ) ) . '">' . esc_html__( 'Open Reading settings', 'searchus' ) . '</a></p></div>';
+		return;
+	}
+	if ( $service_notice === '' ) {
+		return;
+	}
+	$known = [
+		'Your search pages tell search engines not to follow links, so the SearchUs attribution link isn\'t followed. This usually comes from Settings > Reading > "Discourage search engines", a site-wide SEO plugin setting, or a header added by your host or CDN.'
+			=> __( 'Your search pages tell search engines not to follow links, so the SearchUs attribution link isn\'t followed. This usually comes from Settings > Reading > "Discourage search engines", a site-wide SEO plugin setting, or a header added by your host or CDN.', 'searchus' ),
+	];
+	echo '<div class="notice notice-warning"><p><strong>' . esc_html__( 'Search engines are asked not to follow links on your search pages', 'searchus' ) . '</strong></p><p>'
+		. esc_html( $known[ $service_notice ] ?? $service_notice ) . ' ' . esc_html__( 'Search keeps working.', 'searchus' ) . '</p></div>';
 }
 
 /**
@@ -234,6 +264,9 @@ add_action( 'admin_notices', function () {
 		if ( get_transient( 'fw_si_attribution_all_clear' ) ) {
 			delete_transient( 'fw_si_attribution_all_clear' );
 			echo '<div class="notice notice-success is-dismissible"><p>' . esc_html__( 'All clear: the SearchUs attribution was found. Thanks!', 'searchus' ) . '</p></div>';
+		}
+		if ( (string) $screen->id === 'toplevel_page_searchus' ) {
+			fw_si_attribution_follow_notice( (string) ( $check['notice'] ?? '' ) );
 		}
 		return;
 	}

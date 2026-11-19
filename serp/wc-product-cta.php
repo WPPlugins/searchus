@@ -52,9 +52,28 @@ function fw_si_wc_get_serp_buy_now_destination(): string {
 }
 
 /**
+ * The words the results page's results are for when the service fixed the spelling ("rad bakpac" shown as red
+ * backpacks), so options and photos match them. Set by the results page; '' means what was typed.
+ *
+ * @param string|null $set Words to use, or null to read.
+ * @return string
+ */
+function fw_si_wc_serp_results_query( ?string $set = null ): string {
+  static $query = '';
+  if ( $set !== null ) {
+    $query = $set;
+  }
+  return $query;
+}
+
+/**
  * Current public search query string for SERP (color preselect, etc.).
  */
 function fw_si_wc_get_serp_search_query(): string {
+  $fixed = fw_si_wc_serp_results_query();
+  if ( $fixed !== '' ) {
+    return $fixed;
+  }
   // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Public SERP ?s= read-only.
   if ( isset( $_GET['s'] ) ) {
     // phpcs:ignore WordPress.Security.NonceVerification.Recommended

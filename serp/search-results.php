@@ -179,6 +179,9 @@ function fw_si_fill_payload_hero_for_content( array $payload ): array {
 }
 
 function fw_si_get_search_results( string $query, array $options = [] ): array {
+  if ( function_exists( 'fw_si_prime_search_options' ) ) {
+    fw_si_prime_search_options();
+  }
   $qt_debug = function_exists( 'fw_si_debug_plugin_log_enabled' ) && fw_si_debug_plugin_log_enabled();
   $qt_start = $qt_debug ? microtime( true ) : 0;
 

@@ -25,6 +25,10 @@ if ( ! defined( 'FW_SI_OPTION_LIVE_VOCAB' ) ) {
 if ( ! defined( 'FW_SI_OPTION_LIVE_VOCAB_VERSION' ) ) {
 	define( 'FW_SI_OPTION_LIVE_VOCAB_VERSION', 'fw_si_live_vocab_version' );
 }
+/** Limits the stored word list was downloaded with, kept apart so pages can compare it without loading the list. */
+if ( ! defined( 'FW_SI_OPTION_LIVE_VOCAB_SCOPE_SIG' ) ) {
+	define( 'FW_SI_OPTION_LIVE_VOCAB_SCOPE_SIG', 'fw_si_live_vocab_scope_sig' );
+}
 /** Words sent to the visitor's browser; larger lists send the most common words and ask the server for the rest. */
 if ( ! defined( 'FW_SI_LIVE_BROWSER_WORD_MAX' ) ) {
 	define( 'FW_SI_LIVE_BROWSER_WORD_MAX', 5000 );
@@ -402,6 +406,7 @@ function fw_si_live_fetch_vocabulary( bool $force = false ): bool {
 		$stored['fetched_at'] = time();
 		$stored['scope_sig']  = $scopes['sig'];
 		update_option( FW_SI_OPTION_LIVE_VOCAB, $stored, false );
+		update_option( FW_SI_OPTION_LIVE_VOCAB_SCOPE_SIG, $scopes['sig'], true );
 		return true;
 	}
 	$vocab = [
@@ -419,6 +424,7 @@ function fw_si_live_fetch_vocabulary( bool $force = false ): bool {
 	}
 	update_option( FW_SI_OPTION_LIVE_VOCAB, $vocab, false );
 	update_option( FW_SI_OPTION_LIVE_VOCAB_VERSION, $vocab['version'], true );
+	update_option( FW_SI_OPTION_LIVE_VOCAB_SCOPE_SIG, $vocab['scope_sig'], true );
 	return true;
 }
 
@@ -1663,6 +1669,42 @@ function fw_si_live_build_preview( string $q, array $payload, int $limit, string
 	}
 	$completed = isset( $payload['live']['completed'] ) && is_array( $payload['live']['completed'] ) ? $payload['live']['completed'] : null;
 	$search_q  = $completed && ! empty( $completed['query'] ) ? (string) $completed['query'] : $q;
+	// Same as the results page (see fw_si_render_serp_content_block): after a spelling fix ("spelling") or a fixed
+	// word that fits the other words ("partial") the overlay shows the fixed words; "dropped" / "suggest" show what
+	// was typed with the words that match nothing crossed out, and "suggest" offers a close fix. Joined words keep
+	// what was typed. The session, Analytics and "See all" keep what was typed.
+	$out['spell']   = null;
+	$match_q        = $search_q;
+	$spell_kind     = (string) ( $payload['spell_kind'] ?? '' );
+	$spell_fix      = isset( $payload['spell_suggestion'] ) && is_string( $payload['spell_suggestion'] ) ? trim( $payload['spell_suggestion'] ) : '';
+	$spell_original = isset( $payload['spell_original'] ) && is_string( $payload['spell_original'] ) && $payload['spell_original'] !== '' ? $payload['spell_original'] : $search_q;
+	$fixed          = in_array( $spell_kind, [ 'spelling', 'partial' ], true ) && $spell_fix !== '' && strtolower( $spell_original ) !== strtolower( $spell_fix );
+	$left_out       = in_array( $spell_kind, [ 'dropped', 'suggest' ], true ) && ! empty( $payload['spell_dropped'] ) && is_array( $payload['spell_dropped'] );
+	if ( $fixed || $left_out ) {
+		$words = is_array( $payload['spell_alternatives'] ?? null ) ? $payload['spell_alternatives'] : [];
+		if ( $spell_kind === 'suggest' && $spell_fix !== '' ) {
+			array_unshift( $words, $spell_fix );
+		}
+		$alternatives = [];
+		foreach ( $words as $alt ) {
+			if ( is_string( $alt ) && trim( $alt ) !== '' && count( $alternatives ) < 3 ) {
+				$alternatives[] = [
+					'word' => $alt,
+					'url'  => fw_si_live_results_url( $alt, $scope, '' ),
+				];
+			}
+		}
+		$out['spell'] = [
+			'kind'         => $spell_kind,
+			'suggestion'   => $fixed ? $spell_fix : '',
+			'original'     => $spell_original,
+			'dropped'      => $left_out ? array_values( array_filter( $payload['spell_dropped'], 'is_string' ) ) : [],
+			'alternatives' => $alternatives,
+		];
+		if ( $fixed ) {
+			$match_q = $spell_fix;
+		}
+	}
 
 	// Same tabs, order and visibility rules as the results page; each tab keeps the engine's ranking.
 	$tab_labels = [
@@ -1690,7 +1732,7 @@ function fw_si_live_build_preview( string $q, array $payload, int $limit, string
 		foreach ( array_slice( $list, 0, $slice_n ) as $pid ) {
 			$key = (string) $pid;
 			if ( ! array_key_exists( $key, $rows_cache ) ) {
-				$rows_cache[ $key ] = fw_si_live_preview_row( $pid, $payload, $search_q );
+				$rows_cache[ $key ] = fw_si_live_preview_row( $pid, $payload, $match_q );
 			}
 			if ( $rows_cache[ $key ] ) {
 				$items[] = $rows_cache[ $key ];
@@ -1701,7 +1743,7 @@ function fw_si_live_build_preview( string $q, array $payload, int $limit, string
 		}
 		// Live only: hard-tier attr match on Shopping. All tab left in engine score order for now.
 		if ( $tab_id === 'products' ) {
-			$items = array_slice( fw_si_live_sort_products_by_attr_tier( $items, $search_q ), 0, $limit );
+			$items = array_slice( fw_si_live_sort_products_by_attr_tier( $items, $match_q ), 0, $limit );
 		}
 		$out['tabs'][] = [
 			'id'          => $tab_id,
@@ -2029,9 +2071,17 @@ function fw_si_live_enqueue_assets(): void {
 	}
 	$vocab_scopes = fw_si_live_vocab_scopes();
 	// Word list downloaded for other limits (plugin update, category tree changed): download it again.
-	$stored_vocab = fw_si_live_get_vocab();
-	if ( ! empty( $stored_vocab['version'] ) && (string) ( $stored_vocab['scope_sig'] ?? '' ) !== $vocab_scopes['sig'] ) {
-		fw_si_live_schedule_vocab_refresh( 5 );
+	if ( (string) get_option( FW_SI_OPTION_LIVE_VOCAB_VERSION, '' ) !== '' ) {
+		$stored_sig = get_option( FW_SI_OPTION_LIVE_VOCAB_SCOPE_SIG, null );
+		if ( $stored_sig === null ) {
+			// Word list stored before its limits were kept separately: read them from the list once.
+			$stored_vocab = fw_si_live_get_vocab();
+			$stored_sig   = (string) ( $stored_vocab['scope_sig'] ?? '' );
+			update_option( FW_SI_OPTION_LIVE_VOCAB_SCOPE_SIG, $stored_sig, true );
+		}
+		if ( (string) $stored_sig !== $vocab_scopes['sig'] ) {
+			fw_si_live_schedule_vocab_refresh( 5 );
+		}
 	}
 	wp_localize_script(
 		'fw-si-live-search',
@@ -2101,6 +2151,15 @@ function fw_si_live_enqueue_assets(): void {
 				'search'      => __( 'Search', 'searchus' ),
 				'limit'       => __( 'Predictive results are paused. Press Enter to search.', 'searchus' ),
 				'showingFor'  => __( 'Showing Results For:', 'searchus' ),
+				/* translators: %s: search term the visitor typed, which found nothing (the results shown are for a corrected spelling) */
+				'noResultsFor' => __( 'No results for %s.', 'searchus' ),
+				'noResultsWord' => __( '(no results)', 'searchus' ),
+				/* translators: %s: one to three other search words the visitor may have meant (links) */
+				'didYouMean'   => __( 'Did you mean %s?', 'searchus' ),
+				/* translators: 1, 2: other search words the visitor may have meant (links) */
+				'orTwo'        => __( '%1$s or %2$s', 'searchus' ),
+				/* translators: 1, 2, 3: other search words the visitor may have meant (links) */
+				'orThree'      => __( '%1$s, %2$s or %3$s', 'searchus' ),
 				/* translators: %s: what the visitor typed */
 				'searchFor'   => __( 'Search for “%s”', 'searchus' ),
 				'updating'    => __( 'Updating results…', 'searchus' ),

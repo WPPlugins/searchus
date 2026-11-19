@@ -347,12 +347,46 @@ function fw_si_resolve_query_tokens_for_intent_check( array $query_tokens, ?arra
 }
 
 /**
+ * The same word written with or without a space or hyphen ("t shirt", "t-shirt", "tshirt"): not a synonym worth
+ * telling the visitor about.
+ *
+ * @param string $a Phrase.
+ * @param string $b Phrase.
+ * @return bool
+ */
+function fw_si_synonym_is_same_word( string $a, string $b ): bool {
+  $join = static function ( string $s ): string {
+    return (string) preg_replace( '/[^\p{L}\p{N}]+/u', '', function_exists( 'mb_strtolower' ) ? mb_strtolower( $s ) : strtolower( $s ) );
+  };
+  $a = $join( $a );
+  $b = $join( $b );
+  if ( $a === '' || $b === '' ) {
+    return false;
+  }
+  return $a === $b || fw_si_tokenize( $a ) === fw_si_tokenize( $b );
+}
+
+/**
  * Get synonym match info for SERP display (e.g. "developer" synonym of "website").
  *
  * @param string $query User's search query.
  * @return array|null ['query' => string, 'canonical' => string] or null if no synonym match.
  */
 function fw_si_get_synonym_match_for_display( string $query ): ?array {
+  $match = fw_si_find_synonym_match_for_display( $query );
+  if ( $match !== null && fw_si_synonym_is_same_word( (string) $match['query'], (string) $match['canonical'] ) ) {
+    return null;
+  }
+  return $match;
+}
+
+/**
+ * The first synonym the query matches, for fw_si_get_synonym_match_for_display().
+ *
+ * @param string $query User's search query.
+ * @return array|null ['query' => string, 'canonical' => string] or null if no synonym match.
+ */
+function fw_si_find_synonym_match_for_display( string $query ): ?array {
   $query = trim( $query );
   if ( $query === '' || ! function_exists( 'fw_si_tokenize' ) ) {
     return null;

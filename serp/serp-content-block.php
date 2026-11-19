@@ -10,6 +10,52 @@
 if ( ! defined( 'ABSPATH' ) ) exit;
 
 /**
+ * The search as typed with the words the service left out crossed out ("red <del>ferari</del>"), for the heading.
+ *
+ * @param string             $query   Search as typed.
+ * @param array<string,true> $dropped Lowercase words left out (they match nothing in this search).
+ * @return string HTML (escaped).
+ */
+function fw_si_serp_query_with_dropped_html( string $query, array $dropped ): string {
+  $out = [];
+  foreach ( preg_split( '/\s+/', trim( $query ) ) as $word ) {
+    if ( $word === '' ) {
+      continue;
+    }
+    if ( isset( $dropped[ strtolower( $word ) ] ) ) {
+      $out[] = '<del class="fw-si-serp-dropped-word">' . esc_html( $word ) . '</del><span class="screen-reader-text"> ' . esc_html__( '(no results)', 'searchus' ) . '</span>';
+    } else {
+      $out[] = esc_html( $word );
+    }
+  }
+  return implode( ' ', $out );
+}
+
+/**
+ * "Did you mean A, B or C?" for the other words the service offered after a spelling fix (each has results).
+ *
+ * @param string[] $links Up to three link HTML strings, already escaped.
+ * @return string HTML, or '' when there are none.
+ */
+function fw_si_serp_did_you_mean_html( array $links ): string {
+  $links = array_values( array_slice( $links, 0, 3 ) );
+  if ( ! $links ) {
+    return '';
+  }
+  if ( count( $links ) === 1 ) {
+    $list = $links[0];
+  } elseif ( count( $links ) === 2 ) {
+    /* translators: 1, 2: other search words the visitor may have meant (links) */
+    $list = sprintf( esc_html__( '%1$s or %2$s', 'searchus' ), $links[0], $links[1] );
+  } else {
+    /* translators: 1, 2, 3: other search words the visitor may have meant (links) */
+    $list = sprintf( esc_html__( '%1$s, %2$s or %3$s', 'searchus' ), $links[0], $links[1], $links[2] );
+  }
+  /* translators: %s: one to three other search words the visitor may have meant (links) */
+  return sprintf( esc_html__( 'Did you mean %s?', 'searchus' ), $list );
+}
+
+/**
  * Normalize candidate media URL (wrapper for shared hero extractor).
  *
  * @param string $url Raw URL.
@@ -1717,9 +1763,9 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
       if ( $search_query !== '' && isset( $payload ) && is_array( $payload ) ) {
         $fw_si_bb = function_exists( 'fw_si_serp_api0_slots_from_payload' ) ? fw_si_serp_api0_slots_from_payload( $payload ) : [ 'below' => '', 'under' => '' ];
         $fw_si_api0_u = $fw_si_bb['under'];
-      } elseif ( $search_query === '' && function_exists( 'fw_si_fetch_usage_from_api' ) ) {
-        $fw_si_usage_br = fw_si_fetch_usage_from_api();
-        $fw_si_bb       = function_exists( 'fw_si_serp_api0_slots_from_usage' ) ? fw_si_serp_api0_slots_from_usage( is_array( $fw_si_usage_br ) ? $fw_si_usage_br : [] ) : [ 'below' => '', 'under' => '' ];
+      } elseif ( $search_query === '' && function_exists( 'fw_si_service_attribution_ensure' ) ) {
+        // The service's attribution from its latest response: no search to run, so no API call on this page.
+        $fw_si_bb     = fw_si_service_attribution_ensure();
         $fw_si_api0_u = $fw_si_bb['under'];
         $fw_si_api0_b = $fw_si_bb['below'];
       }
@@ -1733,31 +1779,55 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
 
       <?php if ( $search_query !== '' && $payload !== null ) : ?>
         <?php
-        $spell_suggestion = $payload['spell_suggestion'] ?? null;
-        ?>
-        <?php
-        if ( ! $is_404_recovery && $spell_suggestion !== null && $spell_suggestion !== '' ) {
-          $suggested_args = [ 's' => $spell_suggestion, 'view' => $current_view ];
-          $suggested_url = add_query_arg( $suggested_args, $form_action );
-          ?>
-          <p class="fw-si-serp-spell-suggestion">
-            <?php
-            printf(
-              /* translators: %s: suggested search term (link to corrected search) */
-              esc_html__( 'Did you mean %s?', 'searchus' ),
-              '<a href="' . esc_url( $suggested_url ) . '">' . esc_html( $spell_suggestion ) . '</a>'
-            );
-            ?>
-            <span aria-hidden="true"> | </span>
-            <?php
-            printf(
-              /* translators: %s: suggested search term (link to corrected search) */
-              esc_html__( 'Search for %s', 'searchus' ),
-              '<a href="' . esc_url( $suggested_url ) . '">' . esc_html( $spell_suggestion ) . '</a>'
-            );
-            ?>
-          </p>
-          <?php
+        // Spelling help from the service (spell_kind):
+        // - spelling: what was typed found nothing; the heading shows the fixed words, the line under it says so.
+        // - partial: a word matching nothing was fixed to one that fits the other words ("red bakpak" as red
+        //   backpacks); the heading shows the fixed words.
+        // - dropped / suggest: words matching nothing were left out (spell_dropped) and appear crossed out in the
+        //   heading ("red ~~ferari~~"); suggest also offers a close fix ("Did you mean camping stove?").
+        // Up to three "Did you mean" words follow; each has results. Joined words ("t shirt" as tshirt) are the
+        // same search to the visitor, so nothing is shown for them.
+        $spell_heading  = '';
+        $spell_line     = '';
+        $spell_dropped  = [];
+        $spell_kind     = (string) ( $payload['spell_kind'] ?? '' );
+        $spell_original = isset( $payload['spell_original'] ) && is_string( $payload['spell_original'] ) && $payload['spell_original'] !== '' ? $payload['spell_original'] : $search_query;
+        $spell_fix      = is_string( $payload['spell_suggestion'] ?? null ) ? trim( $payload['spell_suggestion'] ) : '';
+        if ( ! $is_404_recovery && in_array( $spell_kind, [ 'spelling', 'partial', 'suggest', 'dropped' ], true ) ) {
+          $spell_words = is_array( $payload['spell_alternatives'] ?? null ) ? $payload['spell_alternatives'] : [];
+          if ( in_array( $spell_kind, [ 'dropped', 'suggest' ], true ) ) {
+            foreach ( is_array( $payload['spell_dropped'] ?? null ) ? $payload['spell_dropped'] : [] as $dropped_word ) {
+              if ( is_string( $dropped_word ) && $dropped_word !== '' ) {
+                $spell_dropped[ strtolower( $dropped_word ) ] = true;
+              }
+            }
+            if ( $spell_kind === 'suggest' && $spell_fix !== '' ) {
+              array_unshift( $spell_words, $spell_fix );
+            }
+          } elseif ( $spell_fix !== '' && strtolower( trim( $spell_original ) ) !== strtolower( $spell_fix ) ) {
+            $spell_heading = $spell_fix;
+            if ( $spell_kind === 'spelling' ) {
+              $spell_line = sprintf(
+                /* translators: %s: search term the visitor typed, which found nothing (the results below are for a corrected spelling) */
+                esc_html__( 'No results for %s.', 'searchus' ),
+                '<strong>' . esc_html( $spell_original ) . '</strong>'
+              );
+            }
+          }
+          $spell_links = [];
+          foreach ( $spell_words as $spell_word ) {
+            if ( is_string( $spell_word ) && trim( $spell_word ) !== '' && count( $spell_links ) < 3 ) {
+              $spell_links[] = '<a href="' . esc_url( add_query_arg( [ 's' => $spell_word, 'view' => $current_view ], $form_action ) ) . '">' . esc_html( $spell_word ) . '</a>';
+            }
+          }
+          if ( $spell_links ) {
+            $spell_line = trim( $spell_line . ' ' . fw_si_serp_did_you_mean_html( $spell_links ) );
+          }
+        }
+        // Product options and colour photos follow the words the results are for.
+        $spell_match_query = $spell_heading !== '' ? $spell_heading : $search_query;
+        if ( function_exists( 'fw_si_wc_serp_results_query' ) ) {
+          fw_si_wc_serp_results_query( $spell_heading );
         }
         ?>
         <?php if ( ! $is_404_recovery ) : ?>
@@ -1811,7 +1881,7 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
             printf(
               /* translators: %s: search query */
               esc_html__( 'Search Results for: %s', 'searchus' ),
-              '<span class="fw-si-serp-heading-query">' . esc_html( $search_query ) . '</span>'
+              '<span class="fw-si-serp-heading-query">' . ( $spell_dropped ? fw_si_serp_query_with_dropped_html( $search_query, $spell_dropped ) : esc_html( $spell_heading !== '' ? $spell_heading : $search_query ) ) . '</span>' // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Built from esc_html pieces.
             );
           }
           $synonym = $payload['synonym_match'] ?? null;
@@ -1825,6 +1895,9 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
           }
           ?>
         </h2>
+        <?php endif; ?>
+        <?php if ( $spell_line !== '' ) : ?>
+        <p class="fw-si-serp-spell-suggestion"><?php echo $spell_line; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Translated text is escaped; links are built with esc_url / esc_html above. ?></p>
         <?php endif; ?>
         <?php
         // Use payload result_count for "all" view so video variants count as 2 (Option C); otherwise count of current view IDs.
@@ -2443,7 +2516,7 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
                       if ( ! $thumb_html && $is_product_card ) {
                         $product_thumb_id = 0;
                         if ( function_exists( 'fw_si_serp_product_color_matched_thumb_id' ) && isset( $search_query ) && is_string( $search_query ) ) {
-                          $product_thumb_id = fw_si_serp_product_color_matched_thumb_id( (int) $post_id, $search_query );
+                          $product_thumb_id = fw_si_serp_product_color_matched_thumb_id( (int) $post_id, $spell_match_query ?? $search_query );
                         }
                         if ( ! $product_thumb_id ) {
                           $product_thumb_id = get_post_thumbnail_id( $post_id );
@@ -2459,7 +2532,7 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
                         if ( $is_product_card ) {
                           $product_thumb_id = 0;
                           if ( function_exists( 'fw_si_serp_product_color_matched_thumb_id' ) && isset( $search_query ) && is_string( $search_query ) ) {
-                            $product_thumb_id = fw_si_serp_product_color_matched_thumb_id( (int) $post_id, $search_query );
+                            $product_thumb_id = fw_si_serp_product_color_matched_thumb_id( (int) $post_id, $spell_match_query ?? $search_query );
                           }
                           if ( ! $product_thumb_id ) {
                             $product_thumb_id = get_post_thumbnail_id( $post_id );
@@ -2479,7 +2552,7 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
                       // Grid fallback cascade. Videos prefer poster/featured only, then placeholder.
                       $thumb_id         = get_post_thumbnail_id( $post_id );
                       if ( $is_product_card && function_exists( 'fw_si_serp_product_color_matched_thumb_id' ) && isset( $search_query ) && is_string( $search_query ) ) {
-                        $color_thumb = fw_si_serp_product_color_matched_thumb_id( (int) $post_id, $search_query );
+                        $color_thumb = fw_si_serp_product_color_matched_thumb_id( (int) $post_id, $spell_match_query ?? $search_query );
                         if ( $color_thumb ) {
                           $thumb_id = $color_thumb;
                         }

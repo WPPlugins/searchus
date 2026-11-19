@@ -301,3 +301,50 @@ function fw_si_wp_robots_noindex_search( $robots ) {
 	return $robots;
 }
 add_filter( 'wp_robots', 'fw_si_wp_robots_noindex_search', 20 );
+
+/**
+ * Whether this request is a SearchUs page whose links search engines should follow: the results page
+ * (with or without a search) or a Smart 404 page. Not while the site asks search engines to stay away
+ * (Settings > Reading > "Discourage search engines"), which is the owner's site-wide choice.
+ */
+function fw_si_searchus_page_follows(): bool {
+	if ( ! get_option( 'blog_public' ) ) {
+		return false;
+	}
+	if ( ! empty( $GLOBALS['fw_si_serving_404_recovery'] ) ) {
+		return true;
+	}
+	return function_exists( 'fw_si_is_request_on_search_page_path' ) && fw_si_is_request_on_search_page_path();
+}
+
+/**
+ * "follow" on SearchUs pages: they link to the site's own content. Removes a nofollow set for the page
+ * (for example in an SEO plugin's box on the SearchUs page); index or noindex is left as it is.
+ *
+ * @param array $robots wp_robots directives.
+ * @return array
+ */
+function fw_si_wp_robots_follow_searchus_pages( $robots ) {
+	if ( ! is_array( $robots ) || ! fw_si_searchus_page_follows() ) {
+		return $robots;
+	}
+	unset( $robots['nofollow'] );
+	$robots['follow'] = true;
+	return $robots;
+}
+add_filter( 'wp_robots', 'fw_si_wp_robots_follow_searchus_pages', 999 );
+
+/**
+ * Same for Yoast SEO and Rank Math, which print their own robots tag.
+ *
+ * @param mixed $robots Robots values, for example [ 'index' => 'noindex', 'follow' => 'nofollow' ].
+ * @return mixed
+ */
+function fw_si_seo_plugin_robots_follow( $robots ) {
+	if ( is_array( $robots ) && fw_si_searchus_page_follows() ) {
+		$robots['follow'] = 'follow';
+	}
+	return $robots;
+}
+add_filter( 'wpseo_robots_array', 'fw_si_seo_plugin_robots_follow', 999 );
+add_filter( 'rank_math/frontend/robots', 'fw_si_seo_plugin_robots_follow', 999 );

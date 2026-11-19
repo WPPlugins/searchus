@@ -2,14 +2,14 @@
 # This file is distributed under the GPL v2 or later.
 msgid ""
 msgstr ""
-"Project-Id-Version: SearchUs – Site Search for WordPress and WooCommerce 3.1.5\n"
+"Project-Id-Version: SearchUs – Site Search for WordPress and WooCommerce 3.1.6\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/searchus\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-11-04T22:05:14+00:00\n"
+"POT-Creation-Date: 2026-11-06T22:04:44+00:00\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "X-Generator: WP-CLI 2.12.0\n"
 "X-Domain: searchus\n"
@@ -18,7 +18,7 @@ msgstr ""
 #: fw-search-indexer.php
 #: admin/admin-menu.php:12
 #: admin/settings-page.php:36
-#: fw-search-indexer.php:39
+#: fw-search-indexer.php:109
 msgid "SearchUs – Site Search for WordPress and WooCommerce"
 msgstr ""
 
@@ -680,7 +680,7 @@ msgstr ""
 
 #: admin/result-control-admin.php:282
 #: admin/search-embeds-admin.php:224
-#: core/live-search.php:2076
+#: core/live-search.php:2126
 #: serp/search-embeds.php:748
 #: serp/search-embeds.php:938
 msgid "Search…"
@@ -935,7 +935,7 @@ msgstr ""
 
 #. translators: %d: Minimum excerpt length in characters (UTF-8).
 #: admin/result-control-admin.php:470
-#: fw-search-indexer.php:519
+#: fw-search-indexer.php:589
 #, php-format
 msgid "Required for this type: at least %d characters (UTF-8). For products this is the short description under the price."
 msgstr ""
@@ -1144,10 +1144,10 @@ msgid "Button Label"
 msgstr ""
 
 #: admin/search-embeds-admin.php:228
-#: core/live-search.php:2101
+#: core/live-search.php:2151
 #: serp/search-embeds.php:946
-#: serp/serp-content-block.php:1532
-#: serp/serp-content-block.php:1547
+#: serp/serp-content-block.php:1578
+#: serp/serp-content-block.php:1593
 msgid "Search"
 msgstr ""
 
@@ -1178,7 +1178,7 @@ msgstr ""
 
 #: admin/search-embeds-admin.php:265
 #: admin/settings-page.php:4776
-#: fw-search-indexer.php:431
+#: fw-search-indexer.php:501
 msgid "Delete"
 msgstr ""
 
@@ -1244,12 +1244,12 @@ msgstr ""
 #: admin/settings-page.php:229
 #: admin/settings-page.php:956
 #: admin/settings-page.php:982
-#: fw-search-indexer.php:480
+#: fw-search-indexer.php:550
 msgid "Another user"
 msgstr ""
 
 #: admin/settings-page.php:242
-#: fw-search-indexer.php:481
+#: fw-search-indexer.php:551
 msgid "Editing in progress."
 msgstr ""
 
@@ -1378,8 +1378,8 @@ msgstr ""
 #: admin/settings-page.php:1231
 #: admin/settings-page.php:1256
 #: admin/settings-page.php:3968
-#: serp/serp-content-block.php:2291
-#: serp/serp-content-block.php:2716
+#: serp/serp-content-block.php:2364
+#: serp/serp-content-block.php:2789
 msgid "Read more"
 msgstr ""
 
@@ -1480,15 +1480,15 @@ msgstr ""
 
 #: admin/settings-page.php:1480
 #: analytics/analytics-ui.php:763
-#: serp/serp-content-block.php:1859
-#: serp/serp-content-block.php:2746
+#: serp/serp-content-block.php:1932
+#: serp/serp-content-block.php:2819
 msgid "Previous"
 msgstr ""
 
 #: admin/settings-page.php:1494
 #: analytics/analytics-ui.php:763
-#: serp/serp-content-block.php:1874
-#: serp/serp-content-block.php:2761
+#: serp/serp-content-block.php:1947
+#: serp/serp-content-block.php:2834
 msgid "Next"
 msgstr ""
 
@@ -1558,8 +1558,8 @@ msgstr ""
 #: admin/settings-page.php:2690
 #: admin/settings-register.php:1020
 #: core/hmac-auth.php:213
-#: fw-search-indexer.php:736
-#: fw-search-indexer.php:798
+#: fw-search-indexer.php:806
+#: fw-search-indexer.php:868
 #: serp/search-page.php:695
 msgid "Unauthorized"
 msgstr ""
@@ -1786,12 +1786,12 @@ msgid "All settings have been reset to defaults."
 msgstr ""
 
 #: admin/settings-page.php:3198
-#: fw-search-indexer.php:440
+#: fw-search-indexer.php:510
 msgid "Disable Crawling"
 msgstr ""
 
 #: admin/settings-page.php:3198
-#: fw-search-indexer.php:441
+#: fw-search-indexer.php:511
 msgid "Enable Crawling"
 msgstr ""
 
@@ -2005,7 +2005,7 @@ msgid "Please wait."
 msgstr ""
 
 #: admin/settings-page.php:3760
-#: fw-search-indexer.php:438
+#: fw-search-indexer.php:508
 msgid "Reindex in progress."
 msgstr ""
 
@@ -2125,12 +2125,12 @@ msgstr ""
 
 #: admin/settings-page.php:4046
 #: admin/setup-wizard.php:78
-#: fw-search-indexer.php:486
+#: fw-search-indexer.php:556
 msgid "Unlock Settings"
 msgstr ""
 
 #: admin/settings-page.php:4046
-#: fw-search-indexer.php:487
+#: fw-search-indexer.php:557
 msgid "Lock Settings"
 msgstr ""
 
@@ -2160,7 +2160,7 @@ msgstr ""
 #: admin/settings-page.php:4782
 #: admin/settings-page.php:5104
 #: admin/settings-page.php:5223
-#: fw-search-indexer.php:430
+#: fw-search-indexer.php:500
 msgid "Expand"
 msgstr ""
 
@@ -2859,7 +2859,7 @@ msgid "Toggle save button size"
 msgstr ""
 
 #: admin/settings-page.php:5350
-#: fw-search-indexer.php:437
+#: fw-search-indexer.php:507
 msgid "Minimize"
 msgstr ""
 
@@ -3354,9 +3354,9 @@ msgid "Color picker: %s"
 msgstr ""
 
 #: admin/settings-renderers.php:1107
-#: core/live-search.php:1670
+#: core/live-search.php:1712
 #: serp/search-embeds.php:34
-#: serp/serp-content-block.php:1321
+#: serp/serp-content-block.php:1367
 msgid "Images"
 msgstr ""
 
@@ -3366,23 +3366,23 @@ msgid "PDFs"
 msgstr ""
 
 #: admin/settings-renderers.php:1109
-#: core/live-search.php:1672
+#: core/live-search.php:1714
 #: serp/search-embeds.php:36
-#: serp/serp-content-block.php:1323
+#: serp/serp-content-block.php:1369
 msgid "Documents"
 msgstr ""
 
 #: admin/settings-renderers.php:1110
-#: core/live-search.php:1671
-#: serp/serp-content-block.php:1322
+#: core/live-search.php:1713
+#: serp/serp-content-block.php:1368
 msgid "Videos"
 msgstr ""
 
 #: admin/settings-renderers.php:1111
-#: core/live-search.php:1673
-#: core/live-search.php:1928
+#: core/live-search.php:1715
+#: core/live-search.php:1970
 #: serp/search-embeds.php:38
-#: serp/serp-content-block.php:1324
+#: serp/serp-content-block.php:1370
 msgid "Audio"
 msgstr ""
 
@@ -3806,8 +3806,8 @@ msgstr ""
 
 #. translators: 1: Current page number, 2: Total number of pages.
 #: analytics/analytics-ui.php:761
-#: serp/serp-content-block.php:1866
-#: serp/serp-content-block.php:2753
+#: serp/serp-content-block.php:1939
+#: serp/serp-content-block.php:2826
 #, php-format
 msgid "Page %1$d of %2$d"
 msgstr ""
@@ -3821,14 +3821,14 @@ msgid "Searches:"
 msgstr ""
 
 #: analytics/analytics-ui.php:763
-#: serp/serp-content-block.php:1912
+#: serp/serp-content-block.php:1985
 msgid "Results Per Page:"
 msgstr ""
 
 #: analytics/analytics-ui.php:763
 #: analytics/analytics-ui.php:912
-#: core/live-search.php:1669
-#: serp/serp-content-block.php:1320
+#: core/live-search.php:1711
+#: serp/serp-content-block.php:1366
 msgid "All"
 msgstr ""
 
@@ -4209,157 +4209,191 @@ msgid "License re-activated for this domain."
 msgstr ""
 
 #. translators: %s: theme name, e.g. "Flatsome"
-#: core/live-search.php:325
+#: core/live-search.php:329
 #, php-format
 msgid "%s theme"
 msgstr ""
 
-#: core/live-search.php:1674
-#: serp/serp-content-block.php:1325
+#: core/live-search.php:1716
+#: serp/serp-content-block.php:1371
 msgid "Shopping"
 msgstr ""
 
-#: core/live-search.php:1769
-#: core/live-search.php:2094
-#: serp/serp-content-block.php:620
-#: serp/serp-content-block.php:625
-#: serp/serp-content-block.php:669
-#: serp/wc-product-cta.php:420
+#: core/live-search.php:1811
+#: core/live-search.php:2144
+#: serp/serp-content-block.php:666
+#: serp/serp-content-block.php:671
+#: serp/serp-content-block.php:715
+#: serp/wc-product-cta.php:439
 msgid "Buy Now"
 msgstr ""
 
-#: core/live-search.php:1770
-#: core/live-search.php:2095
+#: core/live-search.php:1812
+#: core/live-search.php:2145
 msgid "Select Options"
 msgstr ""
 
-#: core/live-search.php:1922
+#: core/live-search.php:1964
 msgid "Image"
 msgstr ""
 
-#: core/live-search.php:1925
+#: core/live-search.php:1967
 msgid "Video"
 msgstr ""
 
-#: core/live-search.php:1931
+#: core/live-search.php:1973
 msgid "Document"
 msgstr ""
 
-#: core/live-search.php:2077
+#: core/live-search.php:2127
 msgid "Result types"
 msgstr ""
 
-#: core/live-search.php:2078
+#: core/live-search.php:2128
 msgid "Suggested Words:"
 msgstr ""
 
-#: core/live-search.php:2079
+#: core/live-search.php:2129
 msgid "Other Suggested Words:"
 msgstr ""
 
 #. translators: %s: number of results
-#: core/live-search.php:2081
+#: core/live-search.php:2131
 #, php-format
 msgid "See all %s results"
 msgstr ""
 
-#: core/live-search.php:2082
+#: core/live-search.php:2132
 msgid "Search for this"
 msgstr ""
 
 #. translators: %s: what the visitor typed
-#: core/live-search.php:2084
+#: core/live-search.php:2134
 #, php-format
 msgid "No results for “%s”."
 msgstr ""
 
 #. translators: %s: what the visitor typed, e.g. "and"
-#: core/live-search.php:2086
+#: core/live-search.php:2136
 #, php-format
 msgid "“%s” is too common to search on its own. Keep typing."
 msgstr ""
 
-#: core/live-search.php:2087
+#: core/live-search.php:2137
 msgid "Keep typing, or pick a suggested word."
 msgstr ""
 
-#: core/live-search.php:2088
+#: core/live-search.php:2138
 msgid "Keep typing…"
 msgstr ""
 
-#: core/live-search.php:2089
-#: serp/serp-content-block.php:638
+#: core/live-search.php:2139
+#: serp/serp-content-block.php:684
 msgid "Out of stock"
 msgstr ""
 
-#: core/live-search.php:2090
+#: core/live-search.php:2140
 msgid "Add to Cart"
 msgstr ""
 
-#: core/live-search.php:2091
+#: core/live-search.php:2141
 msgid "Adding…"
 msgstr ""
 
-#: core/live-search.php:2092
+#: core/live-search.php:2142
 msgid "Added"
 msgstr ""
 
-#: core/live-search.php:2093
+#: core/live-search.php:2143
 msgid "View cart"
 msgstr ""
 
 #. translators: %s: attribute name (Color, Size)
 #. translators: %s: attribute name
-#: core/live-search.php:2097
-#: serp/serp-content-block.php:715
+#: core/live-search.php:2147
+#: serp/serp-content-block.php:761
 #, php-format
 msgid "Select %s"
 msgstr ""
 
-#: core/live-search.php:2098
+#: core/live-search.php:2148
 msgid "Close search"
 msgstr ""
 
-#: core/live-search.php:2099
-#: serp/serp-content-block.php:1541
+#: core/live-search.php:2149
+#: serp/serp-content-block.php:1587
 msgid "Clear"
 msgstr ""
 
-#: core/live-search.php:2100
-#: serp/serp-content-block.php:1541
+#: core/live-search.php:2150
+#: serp/serp-content-block.php:1587
 msgid "Clear search"
 msgstr ""
 
-#: core/live-search.php:2102
+#: core/live-search.php:2152
 msgid "Predictive results are paused. Press Enter to search."
 msgstr ""
 
-#: core/live-search.php:2103
+#: core/live-search.php:2153
 msgid "Showing Results For:"
 msgstr ""
 
+#. translators: %s: search term the visitor typed, which found nothing (the results shown are for a corrected spelling)
+#. translators: %s: search term the visitor typed, which found nothing (the results below are for a corrected spelling)
+#: core/live-search.php:2155
+#: serp/serp-content-block.php:1812
+#, php-format
+msgid "No results for %s."
+msgstr ""
+
+#: core/live-search.php:2156
+#: serp/serp-content-block.php:26
+msgid "(no results)"
+msgstr ""
+
+#. translators: %s: one to three other search words the visitor may have meant (links)
+#: core/live-search.php:2158
+#: serp/serp-content-block.php:55
+#, php-format
+msgid "Did you mean %s?"
+msgstr ""
+
+#. translators: 1, 2: other search words the visitor may have meant (links)
+#: core/live-search.php:2160
+#: serp/serp-content-block.php:49
+#, php-format
+msgid "%1$s or %2$s"
+msgstr ""
+
+#. translators: 1, 2, 3: other search words the visitor may have meant (links)
+#: core/live-search.php:2162
+#: serp/serp-content-block.php:52
+#, php-format
+msgid "%1$s, %2$s or %3$s"
+msgstr ""
+
 #. translators: %s: what the visitor typed
-#: core/live-search.php:2105
+#: core/live-search.php:2164
 #, php-format
 msgid "Search for “%s”"
 msgstr ""
 
-#: core/live-search.php:2106
+#: core/live-search.php:2165
 msgid "Updating results…"
 msgstr ""
 
 #. translators: %s: the search the results now show
-#: core/live-search.php:2108
+#: core/live-search.php:2167
 #, php-format
 msgid "Results updated for “%s”."
 msgstr ""
 
-#: core/live-search.php:2109
+#: core/live-search.php:2168
 msgid "Couldn’t update the results. Press Enter to search."
 msgstr ""
 
 #. translators: %s: search query
-#: core/live-search.php:2111
+#: core/live-search.php:2170
 #: serp/search-page.php:511
 #: serp/search-page.php:540
 #: serp/search-page.php:568
@@ -4388,135 +4422,163 @@ msgstr ""
 msgid "English"
 msgstr ""
 
-#: core/service-status.php:155
+#: core/service-status.php:156
 msgid "The attribution was missing from your search results page."
 msgstr ""
 
-#: core/service-status.php:156
+#: core/service-status.php:157
 msgid "The attribution was on the page but hidden."
 msgstr ""
 
-#: core/service-status.php:157
+#: core/service-status.php:158
 msgid "A required SearchUs script was missing from the page."
 msgstr ""
 
-#: core/service-status.php:158
+#: core/service-status.php:159
 msgid "The Predictive Search attribution was missing."
 msgstr ""
 
+#: core/service-status.php:160
+msgid "The attribution link was marked nofollow, sponsored or ugc."
+msgstr ""
+
+#: core/service-status.php:177
+msgid "Search engines are asked not to follow links on your site"
+msgstr ""
+
+#: core/service-status.php:178
+msgid "Settings > Reading > \"Discourage search engines from indexing this site\" is on, so search engines don't follow links on your SearchUs pages, including the SearchUs attribution link the Free plan includes. Search keeps working. Turn the setting off when your site is ready for search engines."
+msgstr ""
+
+#: core/service-status.php:179
+msgid "Open Reading settings"
+msgstr ""
+
+#: core/service-status.php:187
+msgid "Your search pages tell search engines not to follow links, so the SearchUs attribution link isn't followed. This usually comes from Settings > Reading > \"Discourage search engines\", a site-wide SEO plugin setting, or a header added by your host or CDN."
+msgstr ""
+
+#: core/service-status.php:189
+msgid "Search engines are asked not to follow links on your search pages"
+msgstr ""
+
+#: core/service-status.php:190
+msgid "Search keeps working."
+msgstr ""
+
 #. translators: Date format for the attribution check deadline (PHP date format; time is in UTC).
-#: core/service-status.php:172
+#: core/service-status.php:202
 msgid "F j, Y \\a\\t g:i A \\U\\T\\C"
 msgstr ""
 
-#: core/service-status.php:181
+#: core/service-status.php:211
 msgid "You do not have permission to do that."
 msgstr ""
 
-#: core/service-status.php:185
+#: core/service-status.php:215
 msgid "SearchUs could not be reached. Try again in a few minutes."
 msgstr ""
 
-#: core/service-status.php:204
+#: core/service-status.php:234
 msgid "Checking now. Refresh this page in about a minute to see the result."
 msgstr ""
 
-#: core/service-status.php:206
+#: core/service-status.php:236
 msgid "You've checked again 5 times today. The next automatic check will run within a few hours."
 msgstr ""
 
-#: core/service-status.php:222
+#: core/service-status.php:252
 msgid "Update SearchUs to keep search working"
 msgstr ""
 
-#: core/service-status.php:223
+#: core/service-status.php:253
 msgid "This version of SearchUs is no longer supported by the SearchUs service. Visitors get WordPress's built-in search until you update."
 msgstr ""
 
-#: core/service-status.php:224
+#: core/service-status.php:254
 msgid "Update now"
 msgstr ""
 
-#: core/service-status.php:236
+#: core/service-status.php:266
 msgid "All clear: the SearchUs attribution was found. Thanks!"
 msgstr ""
 
-#: core/service-status.php:243
+#: core/service-status.php:276
 msgid "SearchUs search is suspended on this site"
 msgstr ""
 
-#: core/service-status.php:244
+#: core/service-status.php:277
 msgid "The SearchUs attribution is still missing, so visitors are getting WordPress's built-in search instead of SearchUs."
 msgstr ""
 
 #. translators: %s: what the attribution check found, e.g. "The attribution was on the page but hidden."
-#: core/service-status.php:247
-#: core/service-status.php:255
+#: core/service-status.php:280
+#: core/service-status.php:288
 #, php-format
 msgid "What we found: %s"
 msgstr ""
 
-#: core/service-status.php:249
+#: core/service-status.php:282
 msgid "Search comes back as soon as a check passes."
 msgstr ""
 
-#: core/service-status.php:251
+#: core/service-status.php:284
 msgid "SearchUs attribution is missing on your search results"
 msgstr ""
 
-#: core/service-status.php:252
+#: core/service-status.php:285
 msgid "Our checks couldn't find the \"Site Search by SearchUs.io\" attribution that the Free plan requires."
 msgstr ""
 
 #. translators: %s: deadline, e.g. "October 30, 2026 at 3:00 PM UTC".
-#: core/service-status.php:262
+#: core/service-status.php:295
 #, php-format
 msgid "SearchUs search on this site will be suspended on %s unless it's restored."
 msgstr ""
 
-#: core/service-status.php:267
+#: core/service-status.php:300
 msgid "How to fix it:"
 msgstr ""
 
-#: core/service-status.php:268
+#: core/service-status.php:301
 msgid "Reinstall a clean copy of SearchUs from WordPress.org: deactivate, delete, then install and activate."
 msgstr ""
 
-#: core/service-status.php:269
+#: core/service-status.php:302
 msgid "Remove any custom code that hides or removes the attribution (theme functions.php, must-use plugins, custom CSS or scripts, CDN rules)."
 msgstr ""
 
-#: core/service-status.php:270
+#: core/service-status.php:303
 msgid "Click Check again."
 msgstr ""
 
-#: core/service-status.php:272
+#: core/service-status.php:305
 msgid "Check again"
 msgstr ""
 
-#: core/service-status.php:273
+#: core/service-status.php:306
 msgid "Upgrade to remove attribution"
 msgstr ""
 
 #: crawler/crawl-confirm.php:512
-#: fw-search-indexer.php:448
+#: fw-search-indexer.php:518
 msgid "Auto-Crawl Disabled"
 msgstr ""
 
 #. translators: %d: Number of pages sent to the service and waiting for it to confirm they are indexed.
 #: crawler/crawl-confirm.php:516
-#: fw-search-indexer.php:451
+#: fw-search-indexer.php:521
 #, php-format
 msgid "Waiting for confirmation (%d)"
 msgstr ""
 
 #: crawler/crawl-confirm.php:519
-#: fw-search-indexer.php:449
+#: fw-search-indexer.php:519
 msgid "Active — Processing queue"
 msgstr ""
 
 #: crawler/crawl-confirm.php:521
-#: fw-search-indexer.php:452
+#: fw-search-indexer.php:522
 msgid "Idle — No queued items"
 msgstr ""
 
@@ -4538,232 +4600,232 @@ msgid "Sent – waiting for confirmation"
 msgstr ""
 
 #. translators: %s: Current PHP version as reported by the server.
-#: fw-search-indexer.php:37
+#: fw-search-indexer.php:107
 #, php-format
 msgid "requires PHP 7.4 or higher. Your server is running PHP %s."
 msgstr ""
 
-#: fw-search-indexer.php:97
-#: fw-search-indexer.php:105
+#: fw-search-indexer.php:167
+#: fw-search-indexer.php:175
 msgid "Go to SearchUs Settings"
 msgstr ""
 
-#: fw-search-indexer.php:415
+#: fw-search-indexer.php:485
 msgid "Result"
 msgstr ""
 
-#: fw-search-indexer.php:416
+#: fw-search-indexer.php:486
 msgid "Injected"
 msgstr ""
 
 #. translators: %s: Previous title or label for a reordered search result.
-#: fw-search-indexer.php:418
+#: fw-search-indexer.php:488
 #, php-format
 msgid "(Previously %s)"
 msgstr ""
 
-#: fw-search-indexer.php:427
+#: fw-search-indexer.php:497
 msgid "Error"
 msgstr ""
 
-#: fw-search-indexer.php:428
+#: fw-search-indexer.php:498
 msgid "Reindex failed on server."
 msgstr ""
 
-#: fw-search-indexer.php:429
+#: fw-search-indexer.php:499
 msgid "Collapse"
 msgstr ""
 
-#: fw-search-indexer.php:432
+#: fw-search-indexer.php:502
 msgid "Deleting..."
 msgstr ""
 
 #. translators: %s = comma-separated list of query phrases where the URL is a duplicate
-#: fw-search-indexer.php:434
+#: fw-search-indexer.php:504
 #, php-format
 msgid "This URL already appears in organic search results for: %s. Duplicate injections are automatically skipped on the SERP, so this injection will not display. Remove the URL from the injection or from the index first."
 msgstr ""
 
-#: fw-search-indexer.php:435
+#: fw-search-indexer.php:505
 msgid "Save is taking longer than expected. The page did not finish loading — check whether your changes were saved, then try again."
 msgstr ""
 
-#: fw-search-indexer.php:436
+#: fw-search-indexer.php:506
 msgid "Close"
 msgstr ""
 
-#: fw-search-indexer.php:439
+#: fw-search-indexer.php:509
 msgid "Search index is rebuilding. Controls are temporarily locked."
 msgstr ""
 
-#: fw-search-indexer.php:442
+#: fw-search-indexer.php:512
 msgid "Active — Reindexing"
 msgstr ""
 
-#: fw-search-indexer.php:443
+#: fw-search-indexer.php:513
 msgid "Active"
 msgstr ""
 
-#: fw-search-indexer.php:444
+#: fw-search-indexer.php:514
 msgid "Paused"
 msgstr ""
 
-#: fw-search-indexer.php:445
+#: fw-search-indexer.php:515
 msgid "Indexing is paused."
 msgstr ""
 
-#: fw-search-indexer.php:446
+#: fw-search-indexer.php:516
 msgid "1 or more items are queued for crawling. Once crawling is enabled, these will be processed automatically."
 msgstr ""
 
-#: fw-search-indexer.php:447
+#: fw-search-indexer.php:517
 msgid "Unknown"
 msgstr ""
 
-#: fw-search-indexer.php:453
+#: fw-search-indexer.php:523
 msgid "Reindexing…"
 msgstr ""
 
-#: fw-search-indexer.php:454
+#: fw-search-indexer.php:524
 msgid "Settings are Locked - Click Unlock Settings to make edits"
 msgstr ""
 
-#: fw-search-indexer.php:455
+#: fw-search-indexer.php:525
 msgid "Settings are locked. Unlock settings to clear cache."
 msgstr ""
 
-#: fw-search-indexer.php:456
+#: fw-search-indexer.php:526
 msgid "Failed to clear cache."
 msgstr ""
 
-#: fw-search-indexer.php:457
+#: fw-search-indexer.php:527
 msgid "Settings are locked. Unlock settings to run pre-cache."
 msgstr ""
 
-#: fw-search-indexer.php:458
+#: fw-search-indexer.php:528
 msgid "Pre-cache failed."
 msgstr ""
 
-#: fw-search-indexer.php:459
+#: fw-search-indexer.php:529
 msgid "Reset endpoint is not available. Please refresh and try again."
 msgstr ""
 
-#: fw-search-indexer.php:460
+#: fw-search-indexer.php:530
 msgid "Settings are locked. Unlock settings to reset."
 msgstr ""
 
-#: fw-search-indexer.php:461
+#: fw-search-indexer.php:531
 msgid "Reset all settings to defaults? This cannot be undone."
 msgstr ""
 
-#: fw-search-indexer.php:462
+#: fw-search-indexer.php:532
 msgid "Final confirmation: this will overwrite your current settings. Continue?"
 msgstr ""
 
-#: fw-search-indexer.php:463
+#: fw-search-indexer.php:533
 msgid "Failed to reset settings."
 msgstr ""
 
-#: fw-search-indexer.php:464
+#: fw-search-indexer.php:534
 msgid "Replace all existing synonyms?"
 msgstr ""
 
-#: fw-search-indexer.php:465
+#: fw-search-indexer.php:535
 msgid "Replace all existing variant option aliases?"
 msgstr ""
 
-#: fw-search-indexer.php:466
+#: fw-search-indexer.php:536
 msgid "Replace all existing crawl exclusion rules?"
 msgstr ""
 
-#: fw-search-indexer.php:467
+#: fw-search-indexer.php:537
 msgid "Suggesting…"
 msgstr ""
 
-#: fw-search-indexer.php:468
+#: fw-search-indexer.php:538
 msgid "Suggest failed. Try again."
 msgstr ""
 
-#: fw-search-indexer.php:469
+#: fw-search-indexer.php:539
 msgid "Unlock settings to use Suggest."
 msgstr ""
 
-#: fw-search-indexer.php:470
+#: fw-search-indexer.php:540
 msgid ""
 "Rebuild the search index now?\n"
 "\n"
 "• During reindex, the site search will use the current index."
 msgstr ""
 
-#: fw-search-indexer.php:471
+#: fw-search-indexer.php:541
 msgid "Settings are locked. Unlock settings to change crawling."
 msgstr ""
 
-#: fw-search-indexer.php:472
+#: fw-search-indexer.php:542
 msgid "Enabling..."
 msgstr ""
 
-#: fw-search-indexer.php:473
+#: fw-search-indexer.php:543
 msgid "Disabling..."
 msgstr ""
 
-#: fw-search-indexer.php:474
+#: fw-search-indexer.php:544
 msgid "Settings are locked. Unlock settings to reindex."
 msgstr ""
 
-#: fw-search-indexer.php:475
+#: fw-search-indexer.php:545
 msgid "Analyzing..."
 msgstr ""
 
-#: fw-search-indexer.php:476
+#: fw-search-indexer.php:546
 msgid "Run Full Reindex"
 msgstr ""
 
-#: fw-search-indexer.php:477
+#: fw-search-indexer.php:547
 msgid "Reindex failed. Check your license and try again."
 msgstr ""
 
-#: fw-search-indexer.php:478
+#: fw-search-indexer.php:548
 msgid "OK"
 msgstr ""
 
-#: fw-search-indexer.php:479
+#: fw-search-indexer.php:549
 msgid "Reindex request failed. This may be a timeout on large sites. Refresh the page to check if the reindex completed in the background."
 msgstr ""
 
 #. translators: %s = editor display name
-#: fw-search-indexer.php:483
+#: fw-search-indexer.php:553
 #, php-format
 msgid "%s is currently editing FunnelWon Search Engine settings. You can view configuration, but editing is temporarily disabled."
 msgstr ""
 
 #. translators: %s: Remaining time until editing may be available (human-readable, e.g. countdown).
-#: fw-search-indexer.php:485
+#: fw-search-indexer.php:555
 #, php-format
 msgid "Editing access may become available in %s."
 msgstr ""
 
-#: fw-search-indexer.php:488
+#: fw-search-indexer.php:558
 msgid "- Settings are read-only to prevent accidental changes."
 msgstr ""
 
-#: fw-search-indexer.php:489
+#: fw-search-indexer.php:559
 msgid "- Changes are enabled. Remember to lock settings when finished."
 msgstr ""
 
-#: fw-search-indexer.php:490
+#: fw-search-indexer.php:560
 msgid "Unlocking..."
 msgstr ""
 
-#: fw-search-indexer.php:491
+#: fw-search-indexer.php:561
 msgid "Locking..."
 msgstr ""
 
-#: fw-search-indexer.php:492
+#: fw-search-indexer.php:562
 msgid "Dismiss this notice."
 msgstr ""
 
-#: fw-search-indexer.php:493
+#: fw-search-indexer.php:563
 msgid ""
 "Disable FunnelWon Search?\n"
 "\n"
@@ -4773,112 +4835,112 @@ msgid ""
 msgstr ""
 
 #. translators: %s = user display name
-#: fw-search-indexer.php:495
+#: fw-search-indexer.php:565
 #, php-format
 msgid "%s has taken over. Refreshing…"
 msgstr ""
 
-#: fw-search-indexer.php:496
+#: fw-search-indexer.php:566
 msgid "Settings are currently locked."
 msgstr ""
 
 #. translators: %s = countdown timer string like "2:30"
-#: fw-search-indexer.php:498
+#: fw-search-indexer.php:568
 #, php-format
 msgid " Try again in %s."
 msgstr ""
 
 #. translators: %s = editor display name
-#: fw-search-indexer.php:500
+#: fw-search-indexer.php:570
 #, php-format
 msgid "%s is currently editing these settings."
 msgstr ""
 
-#: fw-search-indexer.php:501
+#: fw-search-indexer.php:571
 msgid ""
 "\n"
 "\n"
 "Take over? (They will be locked out.)"
 msgstr ""
 
-#: fw-search-indexer.php:502
+#: fw-search-indexer.php:572
 msgid "Could not verify edit session. Please refresh the page and try again."
 msgstr ""
 
-#: fw-search-indexer.php:503
+#: fw-search-indexer.php:573
 msgid "Military Time:"
 msgstr ""
 
-#: fw-search-indexer.php:504
-#: serp/serp-content-block.php:1856
-#: serp/serp-content-block.php:2743
+#: fw-search-indexer.php:574
+#: serp/serp-content-block.php:1929
+#: serp/serp-content-block.php:2816
 msgid "Pagination"
 msgstr ""
 
-#: fw-search-indexer.php:505
+#: fw-search-indexer.php:575
 msgid "Enter a query above and click \"Show results\" to load the preview list."
 msgstr ""
 
-#: fw-search-indexer.php:506
+#: fw-search-indexer.php:576
 msgid "No results for this query."
 msgstr ""
 
-#: fw-search-indexer.php:507
+#: fw-search-indexer.php:577
 msgid "(Promoted)"
 msgstr ""
 
-#: fw-search-indexer.php:508
+#: fw-search-indexer.php:578
 msgid "Could not load results."
 msgstr ""
 
-#: fw-search-indexer.php:509
+#: fw-search-indexer.php:579
 msgid "Removing reorder rule…"
 msgstr ""
 
-#: fw-search-indexer.php:510
+#: fw-search-indexer.php:580
 msgid "Could not remove reorder rule."
 msgstr ""
 
-#: fw-search-indexer.php:511
+#: fw-search-indexer.php:581
 msgid "Saving reorder rule…"
 msgstr ""
 
-#: fw-search-indexer.php:512
+#: fw-search-indexer.php:582
 msgid "Reorder rule save failed."
 msgstr ""
 
-#: fw-search-indexer.php:513
+#: fw-search-indexer.php:583
 msgid "Removing…"
 msgstr ""
 
-#: fw-search-indexer.php:514
+#: fw-search-indexer.php:584
 msgid "Remove failed"
 msgstr ""
 
-#: fw-search-indexer.php:515
+#: fw-search-indexer.php:585
 msgid "Paste a single embed URL (https://www.youtube.com/embed/… or player.vimeo.com/…) or the full iframe block from the host's share dialog (we read src). Watch links are converted when possible. Must end up as https on an allowed host. After the first save, this cannot be changed."
 msgstr ""
 
-#: fw-search-indexer.php:516
+#: fw-search-indexer.php:586
 msgid "Not used for video embed injections. The SERP shows an \"Embed\" line; the modal uses an iframe player."
 msgstr ""
 
-#: fw-search-indexer.php:517
+#: fw-search-indexer.php:587
 msgid "Not used for this media type. The SERP shows size and format from the file URL when available (same as organic media results)."
 msgstr ""
 
-#: fw-search-indexer.php:520
+#: fw-search-indexer.php:590
 msgid "Please select a content type before saving an injection."
 msgstr ""
 
 #. translators: %1$d = min chars, %2$d = entered chars
-#: fw-search-indexer.php:522
+#: fw-search-indexer.php:592
 #, php-format
 msgid "Excerpt must be at least %1$d characters (%2$d entered). Use Clear form if you only want to save other settings."
 msgstr ""
 
 #. translators: 1: result type (e.g. Pages), 2: new position, 3: number of rows. Read out after reordering the All tab.
-#: fw-search-indexer.php:554
+#: fw-search-indexer.php:624
 #, php-format
 msgid "%1$s: position %2$d of %3$d"
 msgstr ""
@@ -5027,12 +5089,12 @@ msgid "All content"
 msgstr ""
 
 #: serp/search-embeds.php:717
-#: serp/serp-content-block.php:1438
+#: serp/serp-content-block.php:1484
 msgid "Limited results"
 msgstr ""
 
 #: serp/search-embeds.php:728
-#: serp/serp-content-block.php:1441
+#: serp/serp-content-block.php:1487
 msgid "Search is limited to products"
 msgstr ""
 
@@ -5125,7 +5187,7 @@ msgid "The page “%s” is required by SearchUs as the results page. Deleting i
 msgstr ""
 
 #. translators: %d: number of image results
-#: serp/search-results.php:379
+#: serp/search-results.php:382
 #, php-format
 msgid "See %d image"
 msgid_plural "See %d images"
@@ -5133,7 +5195,7 @@ msgstr[0] ""
 msgstr[1] ""
 
 #. translators: %d: number of video results
-#: serp/search-results.php:383
+#: serp/search-results.php:386
 #, php-format
 msgid "See %d video"
 msgid_plural "See %d videos"
@@ -5141,7 +5203,7 @@ msgstr[0] ""
 msgstr[1] ""
 
 #. translators: %d: number of document results
-#: serp/search-results.php:387
+#: serp/search-results.php:390
 #, php-format
 msgid "See %d document"
 msgid_plural "See %d documents"
@@ -5149,7 +5211,7 @@ msgstr[0] ""
 msgstr[1] ""
 
 #. translators: %d: number of audio results
-#: serp/search-results.php:391
+#: serp/search-results.php:394
 #, php-format
 msgid "See %d audio file"
 msgid_plural "See %d audio files"
@@ -5157,186 +5219,174 @@ msgstr[0] ""
 msgstr[1] ""
 
 #. translators: %d: number of product results
-#: serp/search-results.php:395
+#: serp/search-results.php:398
 #, php-format
 msgid "See %d product"
 msgid_plural "See %d products"
 msgstr[0] ""
 msgstr[1] ""
 
-#: serp/search-results.php:401
+#: serp/search-results.php:404
 msgid "No pages found."
 msgstr ""
 
-#: serp/serp-content-block.php:540
+#: serp/serp-content-block.php:586
 msgid "Embed"
 msgstr ""
 
-#: serp/serp-content-block.php:632
+#: serp/serp-content-block.php:678
 msgid "Buy product"
 msgstr ""
 
-#: serp/serp-content-block.php:670
-#: serp/wc-product-cta.php:421
+#: serp/serp-content-block.php:716
+#: serp/wc-product-cta.php:440
 msgid "Select options"
 msgstr ""
 
-#: serp/serp-content-block.php:1392
+#: serp/serp-content-block.php:1438
 msgid "Search..."
 msgstr ""
 
-#: serp/serp-content-block.php:1420
+#: serp/serp-content-block.php:1466
 msgid "Recovery Mode"
 msgstr ""
 
 #. translators: %s: Site (blog) name.
-#: serp/serp-content-block.php:1427
+#: serp/serp-content-block.php:1473
 #, php-format
 msgid "Search %s"
 msgstr ""
 
-#: serp/serp-content-block.php:1457
+#: serp/serp-content-block.php:1503
 msgid "Remove filter and search everything on this site"
 msgstr ""
 
 #. translators: %s: scope chip label e.g. Products
 #. translators: %s: price chip label e.g. Under $100
-#: serp/serp-content-block.php:1465
-#: serp/serp-content-block.php:1521
+#: serp/serp-content-block.php:1511
+#: serp/serp-content-block.php:1567
 #, php-format
 msgid "Remove %s filter"
 msgstr ""
 
-#: serp/serp-content-block.php:1513
+#: serp/serp-content-block.php:1559
 msgid "Remove price filter"
 msgstr ""
 
-#. translators: %s: suggested search term (link to corrected search)
-#: serp/serp-content-block.php:1747
-#, php-format
-msgid "Did you mean %s?"
-msgstr ""
-
-#. translators: %s: suggested search term (link to corrected search)
-#: serp/serp-content-block.php:1755
-#, php-format
-msgid "Search for %s"
-msgstr ""
-
-#: serp/serp-content-block.php:1774
+#: serp/serp-content-block.php:1844
 msgid "Search result types"
 msgstr ""
 
-#: serp/serp-content-block.php:1802
+#: serp/serp-content-block.php:1872
 msgid "Page not found; here are similar results."
 msgstr ""
 
 #. translators: %s: search query used to find similar results
-#: serp/serp-content-block.php:1806
+#: serp/serp-content-block.php:1876
 #, php-format
 msgid "Page not found; here are similar results for %s"
 msgstr ""
 
 #. translators: %s: search query
-#: serp/serp-content-block.php:1813
+#: serp/serp-content-block.php:1883
 #, php-format
 msgid "Search Results for: %s"
 msgstr ""
 
 #. translators: 1: matched query term, 2: canonical synonym
-#: serp/serp-content-block.php:1821
+#: serp/serp-content-block.php:1891
 #, php-format
 msgid " (%1$s is a synonym of %2$s)"
 msgstr ""
 
 #. translators: %d: number of results
-#: serp/serp-content-block.php:1849
-#: serp/serp-content-block.php:2737
+#: serp/serp-content-block.php:1922
+#: serp/serp-content-block.php:2810
 #, php-format
 msgid "%d Results"
 msgstr ""
 
-#: serp/serp-content-block.php:2773
+#: serp/serp-content-block.php:2846
 msgid "Continue to search results"
 msgstr ""
 
-#: serp/serp-content-block.php:2780
+#: serp/serp-content-block.php:2853
 msgid "Authentication failed"
 msgstr ""
 
-#: serp/serp-content-block.php:2782
+#: serp/serp-content-block.php:2855
 msgid "Rate limited"
 msgstr ""
 
-#: serp/serp-content-block.php:2784
+#: serp/serp-content-block.php:2857
 msgid "Could not reach search API"
 msgstr ""
 
-#: serp/serp-content-block.php:2786
+#: serp/serp-content-block.php:2859
 msgid "Search API error"
 msgstr ""
 
-#: serp/serp-content-block.php:2789
+#: serp/serp-content-block.php:2862
 msgid "Search is temporarily unavailable. Please try again later."
 msgstr ""
 
-#: serp/serp-content-block.php:2792
+#: serp/serp-content-block.php:2865
 msgid "Try a more specific search. Common words like “and” or “the” are skipped."
 msgstr ""
 
-#: serp/serp-content-block.php:2797
+#: serp/serp-content-block.php:2870
 msgid "Page not found. We couldn't find similar pages. Try searching above."
 msgstr ""
 
 #. translators: %s: the user's search query
-#: serp/serp-content-block.php:2801
+#: serp/serp-content-block.php:2874
 #, php-format
 msgid "No products matched “%s”."
 msgstr ""
 
-#: serp/serp-content-block.php:2804
+#: serp/serp-content-block.php:2877
 msgid "You’re searching products only. Try product names, styles, sizes, colors, or a budget — for example “red shoes size 7” or “red shoes under $100”."
 msgstr ""
 
 #. translators: %s: URL to sitewide search without product scope
 #. translators: %s: URL to sitewide search without scope
-#: serp/serp-content-block.php:2814
-#: serp/serp-content-block.php:2836
+#: serp/serp-content-block.php:2887
+#: serp/serp-content-block.php:2909
 #, php-format
 msgid "<a href=\"%s\">Search everything on this site</a>"
 msgstr ""
 
-#: serp/serp-content-block.php:2820
+#: serp/serp-content-block.php:2893
 msgid "this scope"
 msgstr ""
 
 #. translators: 1: search query, 2: scope phrase e.g. Products
-#: serp/serp-content-block.php:2823
+#: serp/serp-content-block.php:2896
 #, php-format
 msgid "No results for “%1$s” within %2$s."
 msgstr ""
 
-#: serp/serp-content-block.php:2840
+#: serp/serp-content-block.php:2913
 msgid "No results found."
 msgstr ""
 
-#: serp/serp-content-block.php:2870
+#: serp/serp-content-block.php:2943
 msgid "Media Preview"
 msgstr ""
 
-#: serp/serp-content-block.php:2872
+#: serp/serp-content-block.php:2945
 msgid "Expand to full screen"
 msgstr ""
 
-#: serp/serp-content-block.php:2875
+#: serp/serp-content-block.php:2948
 msgid "Close preview"
 msgstr ""
 
-#: serp/serp-content-block.php:2882
+#: serp/serp-content-block.php:2955
 msgid "Go to page"
 msgstr ""
 
-#: serp/serp-content-block.php:2883
+#: serp/serp-content-block.php:2956
 msgid "Open in new tab"
 msgstr ""
 
@@ -5384,6 +5434,6 @@ msgstr ""
 msgid "Sorry, you are not allowed to do that."
 msgstr ""
 
-#: serp/smart-404.php:611
+#: serp/smart-404.php:620
 msgid "Page not found"
 msgstr ""
