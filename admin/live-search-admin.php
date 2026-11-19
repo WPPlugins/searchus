@@ -2,7 +2,7 @@
 /**
  * Copyright © 2026 SearchUs by FunnelWon.com
  *
- * Admin: SERP > Live Search panel.
+ * Admin: Results → Predictive Search panel.
  *
  * @package FunnelWon_Search_Engine
  */
@@ -12,7 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * Render SERP > Live Search panel (fields post with the main settings form).
+ * Render Results → Predictive Search panel (fields post with the main settings form).
  */
 function fw_si_render_serp_live_search_panel(): void {
 	$settings = function_exists( 'fw_si_live_search_settings' ) ? fw_si_live_search_settings() : [];
@@ -110,7 +110,7 @@ function fw_si_render_serp_live_search_panel(): void {
 						<?php endforeach; ?>
 					</select>
 					<p class="description">
-						<?php esc_html_e( 'Your theme’s other search boxes: in page content, sidebars and footer widgets. Word suggestions only by default, which never counts as a search. Choose Full only if visitors search from those boxes often, since it counts one search per typing session there too. Set it to Off if those boxes should stay plain boxes that open the results page. Search Embeds have their own setting under SERP → Search Embeds, and the results page uses “On the results page” below.', 'searchus' ); ?>
+						<?php esc_html_e( 'Your theme’s other search boxes: in page content, sidebars and footer widgets. Word suggestions only by default, which never counts as a search. Choose Full only if visitors search from those boxes often, since it counts one search per typing session there too. Set it to Off if those boxes should stay plain boxes that open the results page. Search Embeds have their own setting under Results → Search Embeds, and the results page uses “On the results page” below.', 'searchus' ); ?>
 					</p>
 				</td>
 			</tr>
@@ -133,7 +133,7 @@ function fw_si_render_serp_live_search_panel(): void {
 						<input type="checkbox" id="fw-si-live-all-same" name="<?php echo esc_attr( $opt ); ?>[all_same]" value="1" <?php checked( ! empty( $settings['all_same'] ) ); ?><?php echo esc_attr( $disabled ); ?> aria-controls="fw-si-live-all-panel" />
 						<?php esc_html_e( 'Same as results page', 'searchus' ); ?>
 					</label>
-					<p class="description"><?php esc_html_e( 'When ticked, the dropdown’s All tab shows the same types, order and maximums as SERP → Layout → All Tab Results. Untick to choose them for the dropdown only.', 'searchus' ); ?></p>
+					<p class="description"><?php esc_html_e( 'When ticked, the dropdown’s All tab shows the same types, order and maximums as Results → Design & UX → All Tab Results. Untick to choose them for the dropdown only.', 'searchus' ); ?></p>
 					<div id="fw-si-live-all-panel" class="fw-si-live-all-panel"<?php echo empty( $settings['all_same'] ) ? '' : ' hidden'; ?>>
 						<?php
 						if ( function_exists( 'fw_si_render_all_tab_panel' ) ) {
@@ -353,7 +353,7 @@ add_action( 'admin_notices', function (): void {
 	}
 	$dismiss = wp_nonce_url( admin_url( 'admin-post.php?action=fw_si_dismiss_popular_on_notice' ), 'fw_si_dismiss_popular_on_notice' );
 	echo '<div class="notice notice-info"><p>';
-	esc_html_e( 'Predictive Search now suggests popular searches: ones made on several different days, where a visitor clicked a result. See the list and remove any under SERP → Predictive Search → Popular searches, or turn it off there.', 'searchus' );
+	esc_html_e( 'Predictive Search now suggests popular searches: ones made on several different days, where a visitor clicked a result. See the list and remove any under Results → Predictive Search → Popular searches, or turn it off there.', 'searchus' );
 	echo ' <a href="' . esc_url( $dismiss ) . '">' . esc_html__( 'Dismiss', 'searchus' ) . '</a>';
 	echo '</p></div>';
 } );

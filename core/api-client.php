@@ -684,9 +684,10 @@ function fw_si_record_index_push_diagnostics_failed( array $attempts ) {
   $snap      = get_option( 'fw_si_last_api_index_doc_map', null );
   $snap_at   = ( is_array( $snap ) && isset( $snap['updated_at'] ) ) ? (int) $snap['updated_at'] : 0;
   $last_rx   = (int) get_option( 'fw_si_last_full_reindex_at', 0 );
-  $base      = function_exists( 'fw_si_get_api_base_for_path' ) ? fw_si_get_api_base_for_path( '/v1/reindex' ) : ( function_exists( 'fw_si_get_api_base_url' ) ? fw_si_get_api_base_url() : '' );
-  $host      = $base !== '' ? (string) wp_parse_url( $base, PHP_URL_HOST ) : '';
+  $base       = function_exists( 'fw_si_get_api_base_for_path' ) ? fw_si_get_api_base_for_path( '/v1/reindex' ) : ( function_exists( 'fw_si_get_api_base_url' ) ? fw_si_get_api_base_url() : '' );
+  $host       = $base !== '' ? (string) wp_parse_url( $base, PHP_URL_HOST ) : '';
   $query_base = function_exists( 'fw_si_get_api_base_url' ) ? fw_si_get_api_base_url() : '';
+  $worker_base = function_exists( 'fw_si_get_worker_base_url' ) ? fw_si_get_worker_base_url() : '';
   $row       = array(
     'recorded_at'                      => time(),
     'recorded_at_readable'             => gmdate( 'c', time() ),
@@ -694,7 +695,7 @@ function fw_si_record_index_push_diagnostics_failed( array $attempts ) {
     'attempts'                       => $attempts,
     'api_base_url_host'              => $host,
     'query_base_url_host'            => $query_base !== '' ? (string) wp_parse_url( $query_base, PHP_URL_HOST ) : '',
-    'worker_base_url_host'           => $host,
+    'worker_base_url_host'           => $worker_base !== '' ? (string) wp_parse_url( $worker_base, PHP_URL_HOST ) : '',
     'site_id_configured'             => function_exists( 'fw_si_get_site_id' ) && fw_si_get_site_id() !== '',
     'snapshot_doc_map_updated_at'    => $snap_at,
     'snapshot_doc_map_updated_readable'=> $snap_at > 0 ? gmdate( 'c', $snap_at ) : null,
@@ -716,6 +717,7 @@ function fw_si_record_index_push_diagnostics_failed( array $attempts ) {
  */
 function fw_si_record_delta_index_diagnostics( $ok, array $extra = [] ) {
   $opt = 'fw_si_last_delta_index_diagnostics';
+  $index_base = function_exists( 'fw_si_get_api_base_for_path' ) ? fw_si_get_api_base_for_path( '/v1/index' ) : '';
   $row = array_merge(
     array(
       'recorded_at'          => time(),
@@ -723,6 +725,7 @@ function fw_si_record_delta_index_diagnostics( $ok, array $extra = [] ) {
       'push_succeeded'       => (bool) $ok,
       'endpoint'             => 'v1/index',
       'delta'                => true,
+      'api_base_url_host'    => $index_base !== '' ? (string) wp_parse_url( $index_base, PHP_URL_HOST ) : '',
     ),
     $extra
   );

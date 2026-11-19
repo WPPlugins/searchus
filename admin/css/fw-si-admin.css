@@ -1494,6 +1494,27 @@ input[type="submit"][aria-busy="true"]::before {
   margin-bottom: 0;
 }
 
+/* SERP Frame Width: number + unit select tight together */
+.fw-si-serp-frame-width {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  flex-wrap: nowrap;
+}
+.fw-si-serp-frame-width__input {
+  width: 6.5em;
+  max-width: 8em;
+  margin: 0 !important;
+  border-top-right-radius: 0 !important;
+  border-bottom-right-radius: 0 !important;
+}
+.fw-si-serp-frame-width__unit {
+  margin: 0 0 0 -1px !important;
+  min-width: 4.5em;
+  border-top-left-radius: 0 !important;
+  border-bottom-left-radius: 0 !important;
+}
+
 /* One column = label + swatch + hex; control strip uses fixed ch width so swatch === hex (not full 1fr) */
 .fw-si-serp-theme-col {
   --fw-si-serp-theme-control-w: 11ch;
@@ -1502,6 +1523,12 @@ input[type="submit"][aria-busy="true"]::before {
   align-items: center;
   gap: 10px;
   min-width: 0;
+}
+
+/* Highlight panel: same 11ch swatch/hex as SERP Colors, left-aligned in the form cell. */
+.fw-si-term-highlight-admin .fw-si-term-hl-color.fw-si-serp-theme-col {
+  align-items: flex-start;
+  max-width: var(--fw-si-serp-theme-control-w);
 }
 
 .fw-si-serp-theme-lbl {

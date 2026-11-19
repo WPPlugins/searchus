@@ -1,6 +1,6 @@
 <?php
 /**
- * Result control (Pr.1): admin UI — SERP > Reordering + SERP > Injections.
+ * Result control (Pr.1): admin UI — Results → Reordering + Results → Injections.
  *
  * @package FunnelWon_Search_Engine
  */
@@ -252,7 +252,7 @@ function fw_si_reorder_admin_build_preview( string $query ): array {
 }
 
 /**
- * SERP > Reordering (organic order rules for “All”).
+ * Results → Reordering (organic order rules for “All”).
  */
 function fw_si_render_serp_reordering_panel(): void {
 	$ctx         = fw_si_result_control_admin_context();
@@ -330,7 +330,7 @@ function fw_si_render_serp_reordering_panel(): void {
 }
 
 /**
- * SERP > Injections (synthetic promoted rows).
+ * Results → Injections (synthetic promoted rows).
  */
 function fw_si_render_serp_injections_panel(): void {
 	$ctx       = fw_si_result_control_admin_context();
@@ -360,7 +360,7 @@ function fw_si_render_serp_injections_panel(): void {
 				'audio'       => __( 'Audio Files', 'searchus' ),
 			];
 			?>
-			<p class="description"><?php esc_html_e( 'Matching queries (comma = OR) prepend a promoted row at result # 1–5. Each query matches when the visitor’s search contains all of its words (synonyms count). Result # and SERP > Reordering stay aligned when you save either tab (per-query rules that include this injection are updated). Duplicate URLs already in organic results are skipped. IDs are assigned as INJ-1, INJ-2, …; the same ID is reused if you remove an injection and add the same URL again (analytics continuity).', 'searchus' ); ?></p>
+			<p class="description"><?php esc_html_e( 'Matching queries (comma = OR) prepend a promoted row at result # 1–5. Each query matches when the visitor’s search contains all of its words (synonyms count). Result # and Results → Reordering stay aligned when you save either tab (per-query rules that include this injection are updated). Duplicate URLs already in organic results are skipped. IDs are assigned as INJ-1, INJ-2, …; the same ID is reused if you remove an injection and add the same URL again (analytics continuity).', 'searchus' ); ?></p>
 			<?php if ( $enabled && defined( 'FW_SI_OPTION_RESULT_CONTROL_INSERTS' ) ) : ?>
 			<h4><?php esc_html_e( 'Add or Edit Injection', 'searchus' ); ?></h4>
 			<p class="description"><?php esc_html_e( 'Choose a content type first; the form matches how that type appears on the live SERP. Use Save Changes (floating bar) to save. After a successful save, this form resets so you can add another.', 'searchus' ); ?></p>

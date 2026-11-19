@@ -1869,6 +1869,9 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
         }
         // Product options and colour photos follow the words the results are for.
         $spell_match_query = $spell_heading !== '' ? $spell_heading : $search_query;
+        if ( function_exists( 'fw_si_term_highlight_set_applied_query' ) ) {
+          fw_si_term_highlight_set_applied_query( (string) $spell_match_query );
+        }
         if ( function_exists( 'fw_si_wc_serp_results_query' ) ) {
           fw_si_wc_serp_results_query( $spell_heading );
         }

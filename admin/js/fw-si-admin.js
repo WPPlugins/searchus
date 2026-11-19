@@ -4229,6 +4229,43 @@ document.addEventListener('DOMContentLoaded', function () {
   }
   syncFwSiSerpBgTransparentUi();
 
+  // SERP Frame Width: keep number input min/max/step in sync with px | % (floors 800px / 50%).
+  (function bindFwSiSerpFrameWidthUnit() {
+    var input = document.getElementById('fw_si_serp_frame_width');
+    var unitEl = document.getElementById('fw_si_serp_frame_width_unit');
+    if (!input || !unitEl) {
+      return;
+    }
+    var minPx = parseFloat(input.getAttribute('data-fw-si-frame-min-px') || '800');
+    var minPct = parseFloat(input.getAttribute('data-fw-si-frame-min-pct') || '50');
+    if (isNaN(minPx)) {
+      minPx = 800;
+    }
+    if (isNaN(minPct)) {
+      minPct = 50;
+    }
+    function syncFrameUnit() {
+      var isPct = unitEl.value === '%';
+      var min = isPct ? minPct : minPx;
+      input.min = String(min);
+      input.max = isPct ? '100' : '5000';
+      input.step = isPct ? '0.1' : '1';
+      var n = parseFloat(input.value);
+      if (isNaN(n) || input.value === '') {
+        return;
+      }
+      if (n > 0 && n < min) {
+        input.value = String(min);
+      }
+      if (isPct && n > 100) {
+        input.value = '100';
+      }
+    }
+    unitEl.addEventListener('change', syncFrameUnit);
+    input.addEventListener('change', syncFrameUnit);
+    syncFrameUnit();
+  })();
+
   syncFwSiSerpThemeVisibility();
 
   if (wpDefaultRadio) {
@@ -4263,13 +4300,24 @@ document.addEventListener('DOMContentLoaded', function () {
     var editable = !!(fwOn && fwOn.checked && tplFw && tplFw.checked);
     wrap.setAttribute('data-fw-serp-layout-rows', editable ? '1' : '0');
 
+    var roots = [];
     var tables = document.querySelectorAll('.fw-si-serp-layout-fields-table');
-    if (!tables.length) {
-      return;
-    }
     var ti;
     for (ti = 0; ti < tables.length; ti++) {
-    var table = tables[ti];
+      roots.push(tables[ti]);
+    }
+    // Highlight requires SearchUs SERP template too (same gate as layout presentation fields).
+    var hlPanel = document.getElementById('fw-si-term-highlight-panel');
+    if (hlPanel) {
+      roots.push(hlPanel);
+    }
+    if (!roots.length) {
+      return;
+    }
+    var ri;
+    for (ri = 0; ri < roots.length; ri++) {
+    var table = roots[ri];
+    var isHl = table.id === 'fw-si-term-highlight-panel';
     var sel = 'input, select, textarea, button';
     var nodes = table.querySelectorAll(sel);
     var i;
@@ -4279,7 +4327,7 @@ document.addEventListener('DOMContentLoaded', function () {
       if (!el.name || el.type === 'hidden') {
         continue;
       }
-      if (fwSiSerpLayoutFieldIsQueryCaps(el)) {
+      if (!isHl && fwSiSerpLayoutFieldIsQueryCaps(el)) {
         if (el.getAttribute('data-fw-si-layout-locked') === '1') {
           el.disabled = el.getAttribute('data-fw-si-layout-prev-dis') === '1';
           el.removeAttribute('data-fw-si-layout-locked');
@@ -7650,6 +7698,61 @@ function fwSiOpenCrawlInclusion() {
     document.addEventListener('DOMContentLoaded', initAll);
   } else {
     initAll();
+  }
+})();
+
+// SERP > Highlight: dependent rows + color swatch/hex pair (same pattern as SERP Background).
+(function () {
+  function fwSiNormalizeHlHex(v) {
+    v = String(v || '').replace(/^\s+|\s+$/g, '');
+    if (!v) return '';
+    if (v.charAt(0) !== '#') v = '#' + v;
+    if (/^#([0-9A-Fa-f]{3})$/.test(v)) {
+      return ('#' + v.charAt(1) + v.charAt(1) + v.charAt(2) + v.charAt(2) + v.charAt(3) + v.charAt(3)).toUpperCase();
+    }
+    if (/^#([0-9A-Fa-f]{6})$/.test(v)) return v.toUpperCase();
+    return '';
+  }
+  function fwSiHexForColorInput(v) {
+    var n = fwSiNormalizeHlHex(v);
+    return n ? n.toLowerCase() : '#ffe58a';
+  }
+  document.addEventListener('change', function (event) {
+    var box = event.target;
+    if (!box || box.id !== 'fw-si-term-hl-results') return;
+    var panel = document.getElementById('fw-si-term-highlight-panel');
+    if (!panel) return;
+    var rows = panel.querySelectorAll('.fw-si-term-hl-dependent');
+    for (var i = 0; i < rows.length; i++) {
+      rows[i].style.display = box.checked ? '' : 'none';
+    }
+  });
+  function bindHlColor() {
+    var root = document.getElementById('fw-si-term-highlight-panel');
+    if (!root) return;
+    var colorEl = root.querySelector('.fw-si-serp-theme-color');
+    var hexEl = root.querySelector('.fw-si-serp-theme-hex');
+    if (!colorEl || !hexEl || colorEl.getAttribute('data-fw-si-hl-bound')) return;
+    colorEl.setAttribute('data-fw-si-hl-bound', '1');
+    colorEl.addEventListener('input', function () {
+      hexEl.value = String(colorEl.value || '').toUpperCase();
+    });
+    hexEl.addEventListener('input', function () {
+      var v = fwSiNormalizeHlHex(hexEl.value);
+      if (v) colorEl.value = fwSiHexForColorInput(v);
+    });
+    hexEl.addEventListener('blur', function () {
+      var v = fwSiNormalizeHlHex(hexEl.value);
+      if (v) {
+        hexEl.value = v;
+        colorEl.value = fwSiHexForColorInput(v);
+      }
+    });
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bindHlColor);
+  } else {
+    bindHlColor();
   }
 })();
 

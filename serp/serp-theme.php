@@ -47,6 +47,156 @@ function fw_si_serp_theme_bg_is_transparent(): bool {
 	return (bool) fw_si_config( 'serp_theme_bg_transparent', false );
 }
 
+/** Minimum SERP frame width in px (matches .fw-si-serp-inner content column). */
+function fw_si_serp_frame_width_min_px(): int {
+	return 800;
+}
+
+/** Minimum SERP frame width when unit is %. */
+function fw_si_serp_frame_width_min_pct(): float {
+	return 50.0;
+}
+
+/**
+ * Viewport max-width (px) at/below which a set SERP frame is always cleared
+ * (full width of parent) — aligned with existing SERP mobile layout rules.
+ */
+function fw_si_serp_frame_width_mobile_bp(): int {
+	return 639;
+}
+
+/**
+ * Normalized SERP frame width for .fw-si-serp-main (centered max-width).
+ * Width 0 = unconstrained (full width of parent — default).
+ * Non-zero values are floored to unit mins (800px / 50%).
+ *
+ * @return array{width: float, unit: string} unit is 'px' or '%'.
+ */
+function fw_si_serp_frame_width_settings(): array {
+	$width = function_exists( 'fw_si_config' ) ? (float) fw_si_config( 'serp_frame_width', 0 ) : 0.0;
+	$unit  = function_exists( 'fw_si_config' ) ? (string) fw_si_config( 'serp_frame_width_unit', 'px' ) : 'px';
+	if ( $unit !== '%' ) {
+		$unit = 'px';
+	}
+	if ( $width < 0 ) {
+		$width = 0.0;
+	}
+	if ( $width > 0 ) {
+		if ( $unit === '%' ) {
+			if ( $width < fw_si_serp_frame_width_min_pct() ) {
+				$width = fw_si_serp_frame_width_min_pct();
+			}
+			if ( $width > 100 ) {
+				$width = 100.0;
+			}
+		} else {
+			if ( $width < (float) fw_si_serp_frame_width_min_px() ) {
+				$width = (float) fw_si_serp_frame_width_min_px();
+			}
+			if ( $width > 5000 ) {
+				$width = 5000.0;
+			}
+		}
+	}
+	return [
+		'width' => $width,
+		'unit'  => $unit,
+	];
+}
+
+/**
+ * CSS max-width for the SERP frame, or '' when unconstrained.
+ * % uses max(N%, 800px) so the frame never paints narrower than the content column
+ * until responsive rules clear it to full width of the parent.
+ */
+function fw_si_serp_frame_width_css_value(): string {
+	$s = fw_si_serp_frame_width_settings();
+	if ( $s['width'] <= 0 ) {
+		return '';
+	}
+	$min_px = (int) fw_si_serp_frame_width_min_px();
+	if ( $s['unit'] === '%' ) {
+		$n = ( fmod( $s['width'], 1.0 ) === 0.0 ) ? (string) (int) $s['width'] : rtrim( rtrim( sprintf( '%.2F', $s['width'] ), '0' ), '.' );
+		return 'max(' . $n . '%, ' . $min_px . 'px)';
+	}
+	return (string) (int) round( $s['width'] ) . 'px';
+}
+
+/**
+ * Extra CSS to clear the SERP frame below breakpoints (safe literals only).
+ * Below the clear point the SERP is 100% of its parent (functional on small screens).
+ */
+function fw_si_serp_frame_width_responsive_css(): string {
+	$s = fw_si_serp_frame_width_settings();
+	if ( $s['width'] <= 0 ) {
+		return '';
+	}
+	$clear  = '.fw-si-serp-main{max-width:none;margin-left:0;margin-right:0;}';
+	$out    = '';
+	$min_px = (int) fw_si_serp_frame_width_min_px();
+	// px: clear when viewport ≤ chosen frame width.
+	if ( $s['unit'] === 'px' ) {
+		$bp = (int) round( $s['width'] );
+		if ( $bp > 0 ) {
+			$out .= '@media (max-width: ' . $bp . 'px){' . $clear . '}';
+		}
+	} else {
+		// %: clear when viewport ≤ 800px so max(N%, 800px) never forces overflow.
+		$out .= '@media (max-width: ' . $min_px . 'px){' . $clear . '}';
+	}
+	// Always hard-clear at the SERP mobile breakpoint (639px).
+	$mobile = fw_si_serp_frame_width_mobile_bp();
+	$out   .= '@media (max-width: ' . (int) $mobile . 'px){' . $clear . '}';
+	return $out;
+}
+
+/**
+ * Sanitize SERP frame width keys on fw_si_config.
+ * Empty/0 = full width. Non-zero clamped to unit mins (800px / 50%) and maxes.
+ *
+ * @param array<string, mixed> $config Config being sanitized.
+ * @return array<string, mixed>
+ */
+function fw_si_sanitize_serp_frame_width_config( array $config ): array {
+	// Do not use sanitize_key() — it strips "%".
+	$unit = isset( $config['serp_frame_width_unit'] ) ? trim( (string) $config['serp_frame_width_unit'] ) : 'px';
+	$config['serp_frame_width_unit'] = ( $unit === '%' ) ? '%' : 'px';
+
+	$raw = isset( $config['serp_frame_width'] ) ? $config['serp_frame_width'] : 0;
+	if ( is_string( $raw ) ) {
+		$raw = trim( $raw );
+	}
+	if ( $raw === '' || $raw === null ) {
+		$config['serp_frame_width'] = 0;
+		return $config;
+	}
+	$width = (float) $raw;
+	if ( $width <= 0 ) {
+		$config['serp_frame_width'] = 0;
+		return $config;
+	}
+	if ( $config['serp_frame_width_unit'] === '%' ) {
+		$min = fw_si_serp_frame_width_min_pct();
+		if ( $width < $min ) {
+			$width = $min;
+		}
+		if ( $width > 100 ) {
+			$width = 100.0;
+		}
+		$config['serp_frame_width'] = ( fmod( $width, 1.0 ) === 0.0 ) ? (int) $width : round( $width, 1 );
+	} else {
+		$min = (float) fw_si_serp_frame_width_min_px();
+		if ( $width < $min ) {
+			$width = $min;
+		}
+		if ( $width > 5000 ) {
+			$width = 5000.0;
+		}
+		$config['serp_frame_width'] = (int) round( $width );
+	}
+	return $config;
+}
+
 /**
  * Human labels for admin (same order as fw_si_serp_theme_color_keys()).
  *
@@ -296,7 +446,20 @@ function fw_si_get_serp_theme_inline_css(): string {
 	$api0_color      = fw_si_serp_ensure_contrast( $sec_effective, $bg_for_contrast, 3.0 );
 	$lines[]         = '--fw-si-serp-api-0-color: ' . $api0_color . ';';
 
-	return '.fw-si-serp-main{' . implode( '', $lines ) . '}';
+	// Optional centered frame so theme page gutters (e.g. blue sides) show beside the SERP.
+	$frame = fw_si_serp_frame_width_css_value();
+	if ( $frame !== '' ) {
+		$lines[] = 'max-width: ' . $frame . ';';
+		$lines[] = 'width: 100%;';
+		$lines[] = 'margin-left: auto;';
+		$lines[] = 'margin-right: auto;';
+	}
+
+	$css = '.fw-si-serp-main{' . implode( '', $lines ) . '}';
+	if ( $frame !== '' ) {
+		$css .= fw_si_serp_frame_width_responsive_css();
+	}
+	return $css;
 }
 
 /**

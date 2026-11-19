@@ -3,7 +3,7 @@ Contributors: funnelwon
 Tags: site search, wordpress search, woocommerce search, internal search, product search
 Requires at least: 5.9
 Tested up to: 7.1
-Stable tag: 3.1.7
+Stable tag: 3.1.8
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -21,7 +21,7 @@ SearchUs delivers a better search experience with Predictive Search as visitors 
 **Key Features**
 
 **Predictive Search (live AJAX search as you type)**
-Results and word suggestions load live in a dropdown as visitors type, without reloading the page—in your theme’s header search, search icons, Search Embeds, and on the results page. Results are grouped into All, Images, and Shopping tabs; products show their image, price, and an Add to Cart or Buy Now button so shoppers can buy without leaving the page. Word suggestions come from your own index and can include popular searches from other visitors, with your own blocked words and a built-in offensive-word filter. A whole typing session counts as one search, suggesting words never counts, and pressing Enter or “See all results” continues to the full results page without counting twice. On the results page itself, the results update in place when visitors pause after a finished word (no dropdown covering them; each update counts as one search, like pressing Enter), and every dropdown offers “Search for …” so visitors always see how to run what they typed. Works with the keyboard and screen readers, and is off until you turn it on under SERP → Predictive Search.
+Results and word suggestions load live in a dropdown as visitors type, without reloading the page—in your theme’s header search, search icons, Search Embeds, and on the results page. Results are grouped into All, Images, and Shopping tabs; products show their image, price, and an Add to Cart or Buy Now button so shoppers can buy without leaving the page. Word suggestions come from your own index and can include popular searches from other visitors, with your own blocked words and a built-in offensive-word filter. A whole typing session counts as one search, suggesting words never counts, and pressing Enter or “See all results” continues to the full results page without counting twice. On the results page itself, the results update in place when visitors pause after a finished word (no dropdown covering them; each update counts as one search, like pressing Enter), and every dropdown offers “Search for …” so visitors always see how to run what they typed. Works with the keyboard and screen readers, and is off until you turn it on under Results → Predictive Search.
 
 **Better WordPress Search**
 Replace WordPress’s built-in search with fast, relevance-ranked site search across pages, posts, WooCommerce products, images, videos, PDFs, documents, audio, and other indexed content. Show results on a dedicated search page with tabs such as All, Products, Images, Videos, Documents, and Audio; choose list or grid layouts while keeping your site’s header and footer.
@@ -149,7 +149,7 @@ The plugin bundles **Driver.js** (https://github.com/kamranahmedse/driver.js) un
 3. In the WordPress admin sidebar, open **SearchUs – Site Search for WordPress and WooCommerce** to lock settings, run a full reindex, and configure SERP, ranking, and Smart 404.
 4. Run "Full site reindex" at least once so the index is built. After that, optional auto-crawl can keep it updated.
 
-**Before the first successful reindex:** With license activation complete and SearchUs handling visitor search (the default), searches are counted toward the monthly allowance and ranked by SearchUs when the site does not already have a saved result. If nothing has been indexed yet, visitors often see **no results**—the plugin does **not** switch back to WordPress’s built-in search in that mode. Run a full reindex as soon as setup allows. If you need core WordPress search until indexing finishes, choose **Use default WordPress results page** under SERP → Layout in settings.
+**Before the first successful reindex:** With license activation complete and SearchUs handling visitor search (the default), searches are counted toward the monthly allowance and ranked by SearchUs when the site does not already have a saved result. If nothing has been indexed yet, visitors often see **no results**—the plugin does **not** switch back to WordPress’s built-in search in that mode. Run a full reindex as soon as setup allows. If you need core WordPress search until indexing finishes, choose **WordPress Default Search Results** under Results → Design & UX in settings.
 
 == Screenshots ==
 
@@ -172,11 +172,11 @@ The plugin bundles **Driver.js** (https://github.com/kamranahmedse/driver.js) un
 
 Yes. Run a full site reindex from the plugin admin (Plugin Settings → Reindex / crawl area) after activation and when you add or change a lot of content. Optional auto-crawl can then keep the index updated when you publish or update posts/pages.
 
-**After your license is activated**, visitor search uses the SearchUs API (unless you chose “default WordPress results” under SERP → Layout). **Until the first full reindex has completed**, many sites will show **empty search results**—that is expected, not a fallback to WordPress’s native search. Complete a full reindex to populate the service index; use the default WordPress results option temporarily if you need the theme’s normal search while indexing is still running.
+**After your license is activated**, visitor search uses the SearchUs API (unless you chose **WordPress Default Search Results** under Results → Design & UX). **Until the first full reindex has completed**, many sites will show **empty search results**—that is expected, not a fallback to WordPress’s native search. Complete a full reindex to populate the service index; choose **WordPress Default Search Results** temporarily if you need the theme’s normal search while indexing is still running.
 
 = Can I use my theme's search template? =
 
-Yes. Under SERP → Layout, choose "Use default WordPress results page." **After license activation**, we still supply the results and ranking via the API; your theme controls the layout. Attribution may appear on the free tier per your license and API response.
+Yes. Under Results → Design & UX, choose "WordPress Default Search Results." **After license activation**, we still supply the results and ranking via the API; your theme controls the layout. Attribution may appear on the free tier per your license and API response.
 
 = What is Smart 404? =
 
@@ -228,7 +228,7 @@ Product and setup information are published on **FunnelWon** (see the Author lin
 
 = Will it work with my theme? =
 
-In most cases, yes. **After license activation**, the plugin adds a dedicated search page template and can redirect normal WordPress search (`?s=`) to it, or you can use **default WordPress search results** so your theme’s search template wraps our results (see SERP → Layout). You may need minor CSS adjustments so the search page matches your theme. Themes that heavily override search or use unusual routing should be tested after installation.
+In most cases, yes. **After license activation**, the plugin adds a dedicated search page template and can redirect normal WordPress search (`?s=`) to it, or you can use **default WordPress search results** so your theme’s search template wraps our results (see Results → Design & UX). You may need minor CSS adjustments so the search page matches your theme. Themes that heavily override search or use unusual routing should be tested after installation.
 
 = Where can I report bugs, request features, or get help? =
 
@@ -238,6 +238,11 @@ In most cases, yes. **After license activation**, the plugin adds a dedicated se
 When reporting issues, include WordPress version, PHP version, active theme, and (if asked) a paste of **Tools → Site Health → Info**—see the Privacy section.
 
 == Changelog ==
+
+= 3.1.8 =
+* New: SERP Frame Width under Results → Design & UX. Set a centered max width (px or %) for the SearchUs results block so your theme’s page background can show as side gutters. Empty stays full width.
+* New: Highlight Search Terms settings now live under Results → Design & UX (below Text Direction) instead of a separate Highlight tab.
+* Improved: Admin labels — main tab Results (was SERP), section Search Results Experience, first sub-tab Design & UX (was Layout).
 
 = 3.1.7 =
 * Improved: Spelling help is clearer. “No results for …” appears in red above the results heading; unmatched words stay crossed out on spelling and partial fixes; words the spelling fix replaced are crossed out in the search box until you edit them. Predictive Search uses the same order and crosses out unmatched words on the query being shown.
@@ -283,8 +288,8 @@ When reporting issues, include WordPress version, PHP version, active theme, and
 * Fixed: searching from the results page (Enter, "Search for …", a suggested word, results per page, product filters) and from Search Embed boxes dropped any extra settings in your search page's address (for example ?lang=fr), which could open the wrong page.
 
 = 3.1.0 =
-* New: Update Results as You Type for the search box on your results page. When visitors pause after a finished word, the results refresh on the page without a reload and without a dropdown covering them. Each update counts as one search, the same as pressing Enter. This is now the default for the results page (SERP → Predictive Search → On the Results Page).
-* Sites set to Word Suggestions Only on the results page switch to Update Results as You Type once, and see a notice in the admin. To switch back, change SERP → Predictive Search → On the Results Page.
+* New: Update Results as You Type for the search box on your results page. When visitors pause after a finished word, the results refresh on the page without a reload and without a dropdown covering them. Each update counts as one search, the same as pressing Enter. This is now the default for the results page (Results → Predictive Search → On the Results Page).
+* Sites set to Word Suggestions Only on the results page switch to Update Results as You Type once, and see a notice in the admin. To switch back, change Results → Predictive Search → On the Results Page.
 * While results update as visitors type, the browser keeps one history entry per search session, so Back returns to the results they started from. Product filters reset when the search changes, as they do when pressing Enter. The Smart 404 recovery page keeps word suggestions only.
 * Every Predictive Search dropdown now starts with "Search for …", so visitors always see how to run what they typed. It also replaces the "No results" message in result previews.
 * Phones: after a pause, the keyboard closes so results are visible: 1 second after a finished word, 2 seconds after a partial word or a delete, and 3 seconds after a space so visitors can keep typing. Pressing keys such as Shift counts as still typing. Tapping the search box brings the keyboard back; tapping a tab or a suggested word doesn't. Tapping outside closes the dropdown.
@@ -297,7 +302,7 @@ When reporting issues, include WordPress version, PHP version, active theme, and
 * Fixed: with Multi-User Mode off, another administrator's earlier editing session could stop you from unlocking and editing settings.
 
 = 3.0.0 =
-* New: Predictive Search. Suggestions and result previews appear while visitors type in your header and navigation search (including search icons and mobile menus) by default. Other search boxes on the page and each Search Embed can be set to Off, Word suggestions only, or Full, and the results-page box has its own setting. Turn it on under SERP → Predictive Search.
+* New: Predictive Search. Suggestions and result previews appear while visitors type in your header and navigation search (including search icons and mobile menus) by default. Other search boxes on the page and each Search Embed can be set to Off, Word suggestions only, or Full, and the results-page box has its own setting. Turn it on under Results → Predictive Search.
 * Word suggestions come from your own index, finish partly typed words, and never count as searches. Optional popular searches suggest what other visitors searched for.
 * Result previews show All, Images, and Shopping tabs. Products show image, price, and an Add to Cart or Buy Now button with its own destination setting. Shopping previews put products that match the color and size you typed ahead of partial matches.
 * “See all results” stays visible while the preview list scrolls, with a fade when more results are below.
@@ -317,7 +322,7 @@ When reporting issues, include WordPress version, PHP version, active theme, and
 * New or republished pages show up in searches that were already cached.
 * Reordering and injection rules apply when the search contains every word of the rule (synonyms count). When several rules match, the one matching the most words wins.
 * A full reindex keeps running in the background after you leave the settings page, then refreshes cached searches.
-* New: All Tab Results under SERP → Layout. Choose which types appear in the All tab (pages, posts, products, images, PDFs, documents, videos, audio) and the most of each type it shows.
+* New: All Tab Results under Results → Design & UX. Choose which types appear in the All tab (pages, posts, products, images, PDFs, documents, videos, audio) and the most of each type it shows.
 * The All tab can mix results by relevance (Display by score) or show one block per type in an order you drag or set with the arrow buttons (Display by group).
 * Media files are no longer mixed into the All tab by default; they stay in their own Images, Videos, Documents and Audio tabs, which always show every match.
 * When nothing ticked matches but another tab has results, the All tab links to them (for example “No pages found. See 12 images”) instead of showing an empty page.
@@ -394,7 +399,7 @@ When reporting issues, include WordPress version, PHP version, active theme, and
 * Admin sidebar menu label shortened to “SearchUs” (full plugin name unchanged on the Plugins screen and WordPress.org).
 
 = 2.0.0 =
-* Search Embeds (SERP → Search Embeds): create named shortcodes that limit search to pages, posts, products (optional WooCommerce categories), and/or media types that match your crawl settings (Images, PDFs, Documents, videos, audio, embeds). Custom name, shortcode ID, placeholder, and button label; paste into pages, posts, or builders via [searchus_search scope="your-id"].
+* Search Embeds (Results → Search Embeds): create named shortcodes that limit search to pages, posts, products (optional WooCommerce categories), and/or media types that match your crawl settings (Images, PDFs, Documents, videos, audio, embeds). Custom name, shortcode ID, placeholder, and button label; paste into pages, posts, or builders via [searchus_search scope="your-id"].
 * Scoped results page: embeds send visitors to SearchUs results with clear “search is limited to…” context and matching tabs/filters for that scope (products-only, media-only, etc.).
 * Product filter drawer (WooCommerce): on Shopping tab or products-only embeds, open Filters for categories, min/max price ($0 allowed; high ceiling for expensive catalogs), brands (store brands + brand attributes when both exist), color, and size systems (clothing, footwear, hats) so shoe sizes aren’t mixed with apparel.
 * Shareable filter URLs: applied filters stay in the address bar and survive pagination; reopening the drawer keeps your current selections.
@@ -423,6 +428,9 @@ When reporting issues, include WordPress version, PHP version, active theme, and
 
 == Upgrade Notice ==
 
+= 3.1.8 =
+Optional SERP Frame Width for theme gutters. Results tab and Design & UX; Highlight under Design & UX. No reindex required.
+
 = 3.1.7 =
 Short words (TV, HP, sizes), clearer spelling help, better Shopping filters and variant matching, Changing short words or Internal Backlink Text needs a reindex.
 
@@ -445,7 +453,7 @@ Improved protection against bot and automated traffic adding to search usage, an
 The results-page search box now updates results as visitors type (each update counts as one search). No reindex required.
 
 = 3.0.0 =
-Adds Predictive Search: live AJAX search that shows suggestions and results in a dropdown as visitors type, without reloading the page. Off until you turn it on under SERP → Predictive Search. No reindex required.
+Adds Predictive Search: live AJAX search that shows suggestions and results in a dropdown as visitors type, without reloading the page. Off until you turn it on under Results → Predictive Search. No reindex required.
 
 = 2.0.12 =
 After creating an account in the plugin, enter the 6-digit email code on that screen to verify. No reindex required.

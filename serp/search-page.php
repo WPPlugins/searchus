@@ -405,7 +405,7 @@ add_filter( 'query_vars', function ( array $vars ): array {
 
 /** We no longer assign _wp_page_template to our page; template is applied at runtime only. Keep dropdown entry for backwards compat. */
 add_filter( 'theme_page_templates', function ( array $templates ): array {
-	$templates[ FW_SI_SEARCH_PAGE_TEMPLATE ] = _x( 'FunnelWon Search', 'Page template name in dropdown', 'searchus' );
+	$templates[ FW_SI_SEARCH_PAGE_TEMPLATE ] = _x( 'SearchUs Search', 'Page template name in dropdown', 'searchus' );
 	return $templates;
 }, 10 );
 

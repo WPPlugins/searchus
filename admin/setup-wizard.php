@@ -101,7 +101,7 @@ function fw_si_wizard_get_script_i18n(): array {
 				],
 				[
 					'title'       => __( 'Step 6 of 11 — Search Results (SERP)', 'searchus' ),
-					'description' => __( 'The SERP controls how search results display to your visitors. Fine-tune the layout, colors, and style to match your site’s design.', 'searchus' ),
+					'description' => __( 'Under Results → Design & UX, control how search results display to your visitors. Fine-tune the layout, colors, highlight, and style to match your site’s design.', 'searchus' ),
 				],
 				[
 					'title'       => __( 'Step 7 of 11 — Smart 404s', 'searchus' ),

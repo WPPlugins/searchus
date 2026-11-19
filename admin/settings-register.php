@@ -402,6 +402,9 @@ add_action( 'admin_init', function () {
 		if ( function_exists( 'fw_si_sanitize_serp_theme_config' ) ) {
 			$config = fw_si_sanitize_serp_theme_config( $config );
 		}
+		if ( function_exists( 'fw_si_sanitize_serp_frame_width_config' ) ) {
+			$config = fw_si_sanitize_serp_frame_width_config( $config );
+		}
 
 		return $config;
     },
@@ -845,6 +848,12 @@ add_action( 'admin_init', function () {
 	  'sanitize_callback' => 'fw_si_sanitize_live_search',
 	] );
 
+	register_setting( 'fw_si_settings', 'fw_si_term_highlight', [
+	  'type'              => 'array',
+	  'default'           => [],
+	  'sanitize_callback' => 'fw_si_sanitize_term_highlight_option',
+	] );
+
 	add_settings_field(
 	  'fw_si_serp_theme_colors',
 	  __( 'SERP Colors', 'searchus' ),
@@ -859,6 +868,17 @@ add_action( 'admin_init', function () {
 	/**
 	 * Display Mode
 	 */
+	add_settings_field(
+	  'fw_si_serp_frame_width',
+	  __( 'SERP Frame Width', 'searchus' ),
+	  'fw_si_render_serp_frame_width',
+	  'searchus',
+	  'fw_si_serp_layout',
+	  array(
+		  'class' => 'fw-si-serp-frame-width-field',
+	  )
+	);
+
 	add_settings_field(
 	  'fw_si_serp_display_mode',
 	  __( 'Result Display Mode', 'searchus' ),

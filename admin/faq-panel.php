@@ -47,9 +47,9 @@ function fw_si_render_faq_tab_panel(): void {
 			</div>
 
 			<div class="fw-si-faq-section" id="fw-si-faq-serp">
-				<h4><?php esc_html_e( 'Search on Your Site (Results & Layout)', 'searchus' ); ?></h4>
-				<p><?php esc_html_e( 'Under Search Experience (SERP), you choose whether visitors use WordPress’s default search or SearchUs. If you use SearchUs, you can choose how results are presented — for example your theme’s search template or SearchUs’s results experience.', 'searchus' ); ?></p>
-				<p><?php esc_html_e( 'After your license is activated, SearchUs visitor search uses the API. Until your first full reindex has finished successfully, search may show no matches—this is expected. Run a full reindex from the plugin settings. If you need WordPress’s normal search behavior until indexing completes, select “Use default WordPress results page” under SERP → Layout.', 'searchus' ); ?></p>
+				<h4><?php esc_html_e( 'Search on Your Site (Results → Design & UX)', 'searchus' ); ?></h4>
+				<p><?php esc_html_e( 'Under Search Results Experience (Results), you choose whether visitors use WordPress’s default search or SearchUs. If you use SearchUs, you can choose how results are presented — for example your theme’s search template or SearchUs’s results experience.', 'searchus' ); ?></p>
+				<p><?php esc_html_e( 'After your license is activated, SearchUs visitor search uses the API. Until your first full reindex has finished successfully, search may show no matches—this is expected. Run a full reindex from the plugin settings. If you need WordPress’s normal search behavior until indexing completes, select “WordPress Default Search Results” under Results → Design & UX.', 'searchus' ); ?></p>
 				<p><?php esc_html_e( 'When the SearchUs SERP template is active, you can configure layout options such as list vs. tile view, pagination, excerpts, vertical tabs (for example All vs. media-focused views where enabled), grouping, and how many results appear per type.', 'searchus' ); ?></p>
 				<p><?php esc_html_e( 'With WooCommerce active and products indexed, Ecommerce → WooCommerce controls Buy Now destination (checkout, cart, or off). Simple in-stock products show Buy Now. Variable products show option pickers (color, size, and other attributes) so shoppers can select an in-stock variation and buy from the results. Grouped products use the product title link; external products can show a vendor buy link. Buy Now requires published WooCommerce Cart and/or Checkout pages. Stock and price refresh when a results page includes those products.', 'searchus' ); ?></p>
 				<p><?php esc_html_e( 'Under Ecommerce → WooCommerce you can also define Variant Option Aliases (same format as Intent synonyms) so search phrases like “extra extra large” or “5 bedroom” preselect the matching variation option slug on product result cards. That map does not replace Intent synonyms used for ranking.', 'searchus' ); ?></p>
@@ -103,7 +103,7 @@ function fw_si_render_faq_tab_panel(): void {
 
 			<div class="fw-si-faq-section" id="fw-si-faq-pinning">
 				<h4><?php esc_html_e( 'Reordering & Injections', 'searchus' ); ?></h4>
-				<p><?php esc_html_e( 'Under SERP → Reordering and SERP → Injections you configure organic order rules and promoted (injection) results for the “All” tab when the SearchUs SERP template is active. Smart 404 recovery can use the same rules. Theme-only search templates do not apply these SERP-only features.', 'searchus' ); ?></p>
+				<p><?php esc_html_e( 'Under Results → Reordering and Results → Injections you configure organic order rules and promoted (injection) results for the “All” tab when the SearchUs SERP template is active. Smart 404 recovery can use the same rules. Theme-only search templates do not apply these SERP-only features.', 'searchus' ); ?></p>
 			</div>
 
 			<div class="fw-si-faq-section" id="fw-si-faq-ineligible-not-indexed">

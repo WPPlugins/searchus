@@ -2,7 +2,7 @@
 /**
  * Copyright © 2026 SearchUs by FunnelWon.com
  *
- * Template Name: FunnelWon Search
+ * Template Name: SearchUs Search
  *
  * Page template for the Search page.
  * Renders theme header, payload-driven SERP content (query + view from URL), theme footer.

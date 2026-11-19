@@ -1538,6 +1538,20 @@
 		liveVarInitAll(body);
 		this.syncScrollFade();
 		if (this.onRender) { this.onRender(); }
+		// Term highlight: use spelling suggestion when results are for a corrected query.
+		try {
+			var hlQ = (p && p.spell && p.spell.suggestion) ? String(p.spell.suggestion) : v;
+			if (p && p.spell && p.spell.suggestion) {
+				this.panel.setAttribute('data-fw-si-spell-suggestion', p.spell.suggestion);
+			} else if (this.panel.removeAttribute) {
+				this.panel.removeAttribute('data-fw-si-spell-suggestion');
+			}
+			if (window.fwSiTermHighlightApi && typeof window.fwSiTermHighlightApi.refreshFromQuery === 'function') {
+				window.fwSiTermHighlightApi.refreshFromQuery(hlQ);
+			} else {
+				document.dispatchEvent(new CustomEvent('fw-si-live-rendered', { detail: { q: hlQ } }));
+			}
+		} catch (hlErr) { /* ignore */ }
 	};
 
 	/** Soft fade at the bottom of the result list when more rows are scrolled out of view. */

@@ -276,11 +276,9 @@ function fw_si_get_api_base_url() {
  * Index / embed worker API base URL (no trailing slash).
  * ST013 dual-URL: search/config stay on Query; index/reindex/jobs use the worker.
  *
- * Empty option (pre-cutover): same host as Query so reindex keeps working while
- * `index.searchus.io` has no Machine. At ST013 cutover, set the option (or flip
- * this empty default) to https://index.searchus.io.
- *
- * Returns empty string if the stored URL uses a non-HTTPS scheme (Sec-7g).
+ * Empty option → https://index.searchus.io (post-cutover default). Merchants do not
+ * need to set this. If the stored URL is non-HTTPS, returns empty (Sec-7g); callers
+ * that resolve via fw_si_get_api_base_for_path() then fall back to the Query base.
  *
  * @return string
  */
@@ -288,8 +286,7 @@ function fw_si_get_worker_base_url() {
   $url = get_option( 'fw_si_worker_base_url', '' );
   $url = is_string( $url ) ? trim( $url ) : '';
   if ( $url === '' ) {
-    // Pre-cutover safe default. Cutover target: https://index.searchus.io
-    return function_exists( 'fw_si_get_api_base_url' ) ? fw_si_get_api_base_url() : 'https://query.searchus.io';
+    return 'https://index.searchus.io';
   }
   $url = rtrim( $url, '/' );
   if ( strncmp( $url, 'https://', 8 ) !== 0 ) {

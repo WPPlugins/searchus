@@ -136,6 +136,7 @@ function fw_si_remote_setup_allowlisted_option_names() {
 		'fw_si_result_control_pins',
 		'fw_si_result_control_inserts',
 		'fw_si_search_embeds',
+		'fw_si_term_highlight',
 	);
 	// Literal key: must always ship (do not depend on FW_SI_OPTION_ANALYTICS_ENABLED being defined at allowlist build time).
 	$keys[] = 'fw_si_analytics_enabled';

@@ -4,14 +4,13 @@
  *
  * Plugin Name: SearchUs – Site Search for WordPress and WooCommerce
  * Description: Intelligent indexing, intent scoring, and SERP control for WordPress.
- * Version: 3.1.7
+ * Version: 3.1.8
  * Author: FunnelWon
  * Author URI: https://searchus.io
  * License: GPL v2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
  * Requires at least: 5.9
  * Requires PHP: 7.4
- * Tested up to: 7.1
  * Text Domain: searchus
  * Domain Path: /languages
  */
@@ -199,7 +198,7 @@ add_action( 'init', function () {
    CONSTANTS
 ========================================================= */
 
-define( 'FW_SI_VERSION', '3.1.7' );
+define( 'FW_SI_VERSION', '3.1.8' );
 define( 'FW_SI_PATCH', 13 );
 define( 'FW_SI_PLUGIN_DIR', __DIR__ );
 /** Send cap + this many extra candidates to API; server keeps first cap with tokens (matches FunnelWon API FW_SI_INDEX_OVERSEND default 1000). */
@@ -557,7 +556,7 @@ add_action( 'admin_enqueue_scripts', function ( $hook ) {
       'i18nAnotherUser'              => __( 'Another user', 'searchus' ),
       'i18nEditingInProgress'        => __( 'Editing in progress.', 'searchus' ),
       /* translators: %s = editor display name */
-      'i18nEditSessionMsg'           => __( '%s is currently editing FunnelWon Search Engine settings. You can view configuration, but editing is temporarily disabled.', 'searchus' ),
+      'i18nEditSessionMsg'           => __( '%s is currently editing SearchUs settings. You can view configuration, but editing is temporarily disabled.', 'searchus' ),
       /* translators: %s: Remaining time until editing may be available (human-readable, e.g. countdown). */
       'i18nEditSessionCountdown'     => __( 'Editing access may become available in %s.', 'searchus' ),
       'i18nUnlockSettings'           => __( 'Unlock Settings', 'searchus' ),
@@ -567,7 +566,7 @@ add_action( 'admin_enqueue_scripts', function ( $hook ) {
       'i18nUnlocking'                => __( 'Unlocking...', 'searchus' ),
       'i18nLocking'                  => __( 'Locking...', 'searchus' ),
       'i18nDismissNotice'            => __( 'Dismiss this notice.', 'searchus' ),
-      'i18nConfirmDisableSearch'     => __( "Disable FunnelWon Search?\n\nThis will disable all plugin features (crawling, ranking, Smart 404, etc.) and use WordPress default search.\n\nContinue?", 'searchus' ),
+      'i18nConfirmDisableSearch'     => __( "Disable SearchUs Search?\n\nThis will disable all plugin features (crawling, ranking, Smart 404, etc.) and use WordPress default search.\n\nContinue?", 'searchus' ),
       /* translators: %s = user display name */
       'i18nTakeoverAlert'            => __( '%s has taken over. Refreshing…', 'searchus' ),
       'i18nSettingsCurrentlyLocked'  => __( 'Settings are currently locked.', 'searchus' ),
@@ -1008,6 +1007,8 @@ require_once FW_SI_PLUGIN_DIR . '/serp/smart-404.php';
 require_once FW_SI_PLUGIN_DIR . '/admin/result-control-admin.php';
 require_once FW_SI_PLUGIN_DIR . '/admin/search-embeds-admin.php';
 require_once FW_SI_PLUGIN_DIR . '/admin/live-search-admin.php';
+require_once FW_SI_PLUGIN_DIR . '/admin/term-highlight-admin.php';
+require_once FW_SI_PLUGIN_DIR . '/serp/term-highlight.php';
 
 /* =========================================================
    API INDEX PUSH (always load so reindex/crawl can push to the search service)

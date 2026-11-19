@@ -104,6 +104,9 @@ function fw_si_config_defaults() {
     'serp_per_page_tile'   => 6,
     // SERP bg: solid paint by default; true = transparent so theme background shows through.
     'serp_theme_bg_transparent' => false,
+    // SERP frame: constrain .fw-si-serp-main (0 = full width of parent). Unit: px | %.
+    'serp_frame_width'      => 0,
+    'serp_frame_width_unit' => 'px',
     // WooCommerce Buy Now on product result cards (Ecommerce → WooCommerce).
     'serp_wc_buy_now_destination' => 'checkout',
 
@@ -156,6 +159,13 @@ function fw_si_standalone_option_defaults() {
     'fw_si_result_control_pins'    => [ 'rules' => [] ],
     'fw_si_result_control_inserts' => [ 'rows' => [] ],
     'fw_si_search_embeds'          => [],
+    'fw_si_term_highlight'         => [
+      'results_enabled' => 0,
+      'page_enabled'    => 0,
+      'match_query'     => 1,
+      'match_synonyms'  => 0,
+      'color'           => '#FFE58A',
+    ],
     // Analytics option names (match analytics-schema.php constants)
     'fw_si_analytics_enabled'         => true,
     'fw_si_analytics_retention_days'  => 90,

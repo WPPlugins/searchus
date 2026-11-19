@@ -161,7 +161,7 @@ function fw_si_admin_notice_domain_mismatch() {
 	?>
 	<div class="notice notice-error" id="fw-si-domain-mismatch-notice" style="border-left-color:#dc3232;">
 		<p>
-			<strong><?php esc_html_e( 'FunnelWon Search — Domain Change Detected', 'searchus' ); ?></strong>
+			<strong><?php esc_html_e( 'SearchUs — Domain Change Detected', 'searchus' ); ?></strong>
 		</p>
 		<p>
 			<?php
@@ -181,7 +181,7 @@ function fw_si_admin_notice_domain_mismatch() {
 				<span id="fw-si-reactivate-domain-msg" style="margin-left:10px;"></span>
 			<?php else : ?>
 				<a href="<?php echo esc_url( admin_url( 'admin.php?page=searchus' ) ); ?>" class="button button-primary">
-					<?php esc_html_e( 'Go to FunnelWon Settings to Activate', 'searchus' ); ?>
+					<?php esc_html_e( 'Go to SearchUs Settings to Activate', 'searchus' ); ?>
 				</a>
 			<?php endif; ?>
 		</p>

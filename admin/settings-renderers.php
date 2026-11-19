@@ -674,7 +674,7 @@ function fw_si_render_intent_fallback_ui() {
  */
 
 /**
- * Level 1: Which search results (which index) — Default WordPress vs FunnelWon.
+ * Level 1: Which search results (which index) — WordPress Default vs SearchUs.
  */
 function fw_si_render_search_result_source() {
   $source = get_option( 'fw_si_search_result_source', 'funnelwon' );
@@ -683,14 +683,14 @@ function fw_si_render_search_result_source() {
   <div class="fw-si-checkbox-row">
     <label class="fw-si-checkbox">
       <input type="radio" name="<?php echo esc_attr( $opt ); ?>" value="funnelwon" <?php checked( $source, 'funnelwon' ); ?>>
-      <strong><?php esc_html_e( 'FunnelWon Search Results', 'searchus' ); ?></strong>
+      <strong><?php esc_html_e( 'SearchUs Search Results', 'searchus' ); ?></strong>
     </label>
   </div>
   <div class="fw-si-checkbox-row">
     <label class="fw-si-checkbox">
       <input type="radio" name="<?php echo esc_attr( $opt ); ?>" value="wp_default" <?php checked( $source, 'wp_default' ); ?>>
       <strong>
-        <?php esc_html_e( 'WordPress Search Results', 'searchus' ); ?>
+        <?php esc_html_e( 'WordPress Default Search Results', 'searchus' ); ?>
         <span style="color:#b32d2e;"><?php esc_html_e( '(Disables Plugin Completely)', 'searchus' ); ?></span>
       </strong>
     </label>
@@ -699,7 +699,7 @@ function fw_si_render_search_result_source() {
 }
 
 /**
- * Level 2: How FunnelWon results are presented (only applies when "FunnelWon Search Results" is selected).
+ * Level 2: How SearchUs results are presented (only applies when "SearchUs Search Results" is selected).
  */
 function fw_si_render_serp_template_selector() {
   $value   = get_option( 'fw_si_serp_template', 'funnelwon' );
@@ -720,7 +720,7 @@ function fw_si_render_serp_template_selector() {
       </label>
     </div>
     <?php if ( ! $is_fw ) : ?>
-      <p class="description"><?php esc_html_e( 'Select “FunnelWon Search Results” above to choose how results are presented.', 'searchus' ); ?></p>
+      <p class="description"><?php esc_html_e( 'Select “SearchUs Search Results” above to choose how results are presented.', 'searchus' ); ?></p>
     <?php endif; ?>
   </div>
   <?php
@@ -835,7 +835,7 @@ function fw_si_render_serp_wc_buy_now_destination() {
     echo ' ';
     esc_html_e( 'Stock and price on the button are checked when results load.', 'searchus' );
     echo ' ';
-    esc_html_e( 'Out-of-stock products never get a button; they show an “Out of stock” note and link to the product page. Predictive Search has its own Buy Now setting under SERP → Predictive Search.', 'searchus' );
+    esc_html_e( 'Out-of-stock products never get a button; they show an “Out of stock” note and link to the product page. Predictive Search has its own Buy Now setting under Results → Predictive Search.', 'searchus' );
     ?>
   </p>
 <?php }
@@ -958,6 +958,60 @@ function fw_si_render_serp_fallback_text() {
     <?php esc_html_e( 'Used only when result content/meta is too thin. Add 3-5 high-quality sentences.', 'searchus' ); ?>
   </p>
   <?php
+}
+
+/**
+ * SERP frame width: number + unit (px | %) next to each other. Empty/0 = full width of parent.
+ */
+function fw_si_render_serp_frame_width() {
+	$config = get_option( 'fw_si_config', [] );
+	if ( ! is_array( $config ) ) {
+		$config = [];
+	}
+	$width = isset( $config['serp_frame_width'] ) ? $config['serp_frame_width'] : 0;
+	$unit  = isset( $config['serp_frame_width_unit'] ) ? (string) $config['serp_frame_width_unit'] : 'px';
+	if ( $unit !== '%' ) {
+		$unit = 'px';
+	}
+	$width_attr = ( $width === '' || $width === null || (float) $width <= 0 ) ? '' : (string) $width;
+	$can_edit   = function_exists( 'fw_si_settings_page_can_edit' ) && fw_si_settings_page_can_edit();
+	$min_px    = function_exists( 'fw_si_serp_frame_width_min_px' ) ? (int) fw_si_serp_frame_width_min_px() : 800;
+	$min_pct   = function_exists( 'fw_si_serp_frame_width_min_pct' ) ? (float) fw_si_serp_frame_width_min_pct() : 50.0;
+	$min_attr  = ( $unit === '%' ) ? (string) $min_pct : (string) $min_px;
+	$max_attr  = ( $unit === '%' ) ? '100' : '5000';
+	$step_attr = ( $unit === '%' ) ? '0.1' : '1';
+	?>
+	<div class="fw-si-serp-frame-width" id="fw-si-serp-frame-width">
+		<input
+			type="number"
+			name="fw_si_config[serp_frame_width]"
+			id="fw_si_serp_frame_width"
+			class="fw-si-serp-frame-width__input"
+			value="<?php echo esc_attr( $width_attr ); ?>"
+			min="<?php echo esc_attr( $min_attr ); ?>"
+			max="<?php echo esc_attr( $max_attr ); ?>"
+			step="<?php echo esc_attr( $step_attr ); ?>"
+			placeholder="<?php esc_attr_e( 'Full', 'searchus' ); ?>"
+			inputmode="decimal"
+			data-fw-si-frame-min-px="<?php echo esc_attr( (string) $min_px ); ?>"
+			data-fw-si-frame-min-pct="<?php echo esc_attr( (string) $min_pct ); ?>"
+			<?php disabled( ! $can_edit ); ?>
+		/>
+		<select
+			name="fw_si_config[serp_frame_width_unit]"
+			id="fw_si_serp_frame_width_unit"
+			class="fw-si-serp-frame-width__unit"
+			aria-label="<?php esc_attr_e( 'SERP frame width unit', 'searchus' ); ?>"
+			<?php disabled( ! $can_edit ); ?>
+		>
+			<option value="px" <?php selected( $unit, 'px' ); ?>><?php esc_html_e( 'px', 'searchus' ); ?></option>
+			<option value="%" <?php selected( $unit, '%' ); ?>><?php esc_html_e( '%', 'searchus' ); ?></option>
+		</select>
+	</div>
+	<p class="description">
+		<?php esc_html_e( 'If your theme has gutters, enable and configure this so the SearchUs results page can match the themes content width. Leave empty for full width (default).', 'searchus' ); ?>
+	</p>
+	<?php
 }
 
 /**

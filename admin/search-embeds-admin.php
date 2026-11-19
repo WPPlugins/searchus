@@ -2,7 +2,7 @@
 /**
  * Copyright © 2026 SearchUs by FunnelWon.com
  *
- * Admin: SERP > Search Embeds panel.
+ * Admin: Results → Search Embeds panel.
  *
  * @package FunnelWon_Search_Engine
  */
@@ -72,7 +72,7 @@ function fw_si_search_embeds_product_cat_options(): array {
 }
 
 /**
- * Render SERP > Search Embeds panel.
+ * Render Results → Search Embeds panel.
  */
 function fw_si_render_serp_search_embeds_panel(): void {
 	$embeds       = function_exists( 'fw_si_get_search_embeds' ) ? fw_si_get_search_embeds() : [];
@@ -234,7 +234,7 @@ function fw_si_render_serp_search_embeds_panel(): void {
 						<option value="words"><?php esc_html_e( 'Word Suggestions Only', 'searchus' ); ?></option>
 						<option value="full"><?php esc_html_e( 'Full (Suggestions and Result Previews)', 'searchus' ); ?></option>
 					</select><br />
-					<span class="description"><?php esc_html_e( 'Only applies when Predictive Search is turned on under SERP → Predictive Search. Off keeps this box a plain search form that opens the results page. Word suggestions only never counts as a search. Full also previews top results, which counts as one search per typing session; avoid it on boxes that sit next to results that are already showing. The shortcode can override this with live="off", live="words" or live="full".', 'searchus' ); ?></span>
+					<span class="description"><?php esc_html_e( 'Only applies when Predictive Search is turned on under Results → Predictive Search. Off keeps this box a plain search form that opens the results page. Word suggestions only never counts as a search. Full also previews top results, which counts as one search per typing session; avoid it on boxes that sit next to results that are already showing. The shortcode can override this with live="off", live="words" or live="full".', 'searchus' ); ?></span>
 				</p>
 
 				<p class="fw-si-embed-shortcode-preview">

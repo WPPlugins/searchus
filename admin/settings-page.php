@@ -280,7 +280,7 @@ if ( $multi_user_mode && $edit_session && ! $is_active_editor ) {
             echo esc_html(
               sprintf(
                 /* translators: 1: URL count synced from API, 2: plan URL cap */
-                __( 'FunnelWon reports %1$s URLs counted toward this license; your plan allows %2$s. Run a full reindex to trim the index to the cap, or upgrade for a higher limit. (The blue Usage box uses the same API numbers.)', 'searchus' ),
+                __( 'SearchUs reports %1$s URLs counted toward this license; your plan allows %2$s. Run a full reindex to trim the index to the cap, or upgrade for a higher limit. (The blue Usage box uses the same API numbers.)', 'searchus' ),
                 number_format_i18n( (int) $used ),
                 number_format_i18n( (int) $url_cap )
               )
@@ -3086,6 +3086,8 @@ add_action( 'wp_ajax_fw_si_reset_all_settings', function () {
       'serp_all'               => fw_si_config_defaults()['serp_all'],
       'serp_result_caps'       => fw_si_config_defaults()['serp_result_caps'],
       'serp_theme_bg_transparent' => false,
+      'serp_frame_width'       => 0,
+      'serp_frame_width_unit'  => 'px',
       'serp_pagination_mode'   => 'regular',
       'serp_per_page_list'     => 10,
       'serp_per_page_tile'     => 6,
@@ -4006,7 +4008,7 @@ function fw_si_settings_page() {
     <?php } elseif ( $is_activated && $fw_si_usage === null ) { ?>
     <div class="notice notice-warning" style="margin-top:0.5em;">
       <p><strong><?php esc_html_e( 'Usage data could not be loaded.', 'searchus' ); ?></strong>
-      <?php esc_html_e( 'The server did not return usage for this site (empty response, timeout, or server error). Your license is still saved. Check your API base URL in Plugin Settings, your connection, and that the FunnelWon API is running; then reload this page.', 'searchus' ); ?></p>
+      <?php esc_html_e( 'The server did not return usage for this site (empty response, timeout, or server error). Your license is still saved. Check your API base URL in Plugin Settings, your connection, and that the SearchUs API is running; then reload this page.', 'searchus' ); ?></p>
       <p style="margin:0.75em 0 0;">
         <a href="<?php echo esc_url( $fw_si_manage_subscription_url ); ?>" target="_blank" rel="noopener noreferrer" class="button button-primary"><?php esc_html_e( 'Manage Subscription', 'searchus' ); ?></a>
       </p>
@@ -4016,8 +4018,8 @@ function fw_si_settings_page() {
     <?php if ( $fw_search_disabled ) : ?>
     <div id="fw-si-disabled-banner" class="notice notice-warning">
       <p>
-        <strong><?php esc_html_e( 'FunnelWon Search is Disabled.', 'searchus' ); ?></strong>
-        <?php esc_html_e( 'All plugin features are inactive. Select "FunnelWon (Advanced Search)" in the SERP > Layout tab to enable.', 'searchus' ); ?>
+        <strong><?php esc_html_e( 'SearchUs Search is Disabled.', 'searchus' ); ?></strong>
+        <?php esc_html_e( 'All plugin features are inactive. Select "SearchUs Search Results" under Results → Design & UX to enable.', 'searchus' ); ?>
       </p>
     </div>
     <?php endif; ?>
@@ -4122,7 +4124,7 @@ function fw_si_settings_page() {
 				  <a href="#" class="nav-tab nav-tab-active" data-subtab="crawl-settings"><?php esc_html_e( 'Crawl', 'searchus' ); ?></a>
 				  <a href="#" class="nav-tab" data-subtab="ranking-settings"><?php esc_html_e( 'Ranking', 'searchus' ); ?></a>
 				  <a href="#" class="nav-tab" data-subtab="intent-settings"><?php esc_html_e( 'Intent', 'searchus' ); ?></a>
-				  <a href="#" class="nav-tab" data-subtab="lock-serp"><?php esc_html_e( 'SERP', 'searchus' ); ?></a>
+				  <a href="#" class="nav-tab" data-subtab="lock-serp"><?php esc_html_e( 'Results', 'searchus' ); ?></a>
 				  <a href="#" class="nav-tab" data-subtab="smart-404s"><?php esc_html_e( 'Smart 404s', 'searchus' ); ?></a>
 				  <a href="#" class="nav-tab" data-subtab="analytics"><?php esc_html_e( 'Analytics', 'searchus' ); ?></a>
 				  <a href="#" class="nav-tab" data-subtab="ecommerce-settings"><?php esc_html_e( 'Ecommerce', 'searchus' ); ?></a>
@@ -4131,13 +4133,13 @@ function fw_si_settings_page() {
 
         <div class="fw-si-subtab-panel" data-subtab="lock-serp" style="display:none;">
         <div class="fw-drawer-content drawer-sub-tab">
-        <h2><?php esc_html_e( 'Search Experience', 'searchus' ); ?></h2>
+        <h2><?php esc_html_e( 'Search Results Experience', 'searchus' ); ?></h2>
         <p>
-		  <?php esc_html_e( 'Control which index is used and then how those search results page are presented.', 'searchus' ); ?>
+		  <?php esc_html_e( 'Customize how the results are configured and presented.', 'searchus' ); ?>
 		</p>
 
         <h3 id="serp-subtabs" class="nav-tab-wrapper fw-si-subtabs">
-		  <a href="#" class="nav-tab nav-tab-active" data-subtab="serp-layout"><?php esc_html_e( 'Layout', 'searchus' ); ?></a>
+		  <a href="#" class="nav-tab nav-tab-active" data-subtab="serp-layout"><?php esc_html_e( 'Design & UX', 'searchus' ); ?></a>
 		  <a href="#" class="nav-tab" data-subtab="serp-reordering"><?php esc_html_e( 'Reordering', 'searchus' ); ?></a>
 		  <a href="#" class="nav-tab" data-subtab="serp-injections"><?php esc_html_e( 'Injections', 'searchus' ); ?></a>
 		  <a href="#" class="nav-tab" data-subtab="serp-search-embeds"><?php esc_html_e( 'Search Embeds', 'searchus' ); ?></a>
@@ -4148,7 +4150,7 @@ function fw_si_settings_page() {
         <div class="fw-si-subtab-panel drawer-sub-sub-tab" data-subtab="serp-layout" style="display:block;">
 		  <h3><?php esc_html_e( 'Search Results & Presentation', 'searchus' ); ?></h3>
 		  <p>
-			<?php esc_html_e( 'First choose which search results to use (WordPress default or FunnelWon). If you choose FunnelWon, then choose how to present them (theme template or FunnelWon SERP page).', 'searchus' ); ?>
+			<?php esc_html_e( 'First choose which search engine to use (WordPress default or SearchUs). If you choose SearchUs, then choose how to present them (theme template or SearchUs Search Engine Results Page (SERP) Template).', 'searchus' ); ?>
 		  </p>
 		  <table class="form-table">
 		  <?php do_settings_fields( 'searchus', 'fw_si_serp_template' ); ?>
@@ -4158,7 +4160,7 @@ function fw_si_settings_page() {
 		  <div class="fw-si-serp-layout-heading-searchus">
 		  <h3><?php esc_html_e( 'SERP Layout & Configuration', 'searchus' ); ?></h3>
 		  <p class="description">
-			<?php esc_html_e( 'Layout, pagination and excerpts below apply only when you use the SearchUs SERP template. All Tab Results syncs to SearchUs and also decides which results your theme’s search template lists when you use it with FunnelWon search.', 'searchus' ); ?>
+			<?php esc_html_e( 'Layout, pagination and excerpts below apply only when you use the SearchUs SERP template.', 'searchus' ); ?>
 		  </p>
 		  </div>
 		  <div class="fw-si-serp-layout-theme-info notice notice-warning inline">
@@ -4178,6 +4180,11 @@ function fw_si_settings_page() {
 		  <table class="form-table fw-si-serp-layout-fields-table">
 		  <?php do_settings_fields( 'searchus', 'fw_si_serp_layout' ); ?>
 		  </table>
+		  <?php
+		  if ( function_exists( 'fw_si_render_serp_term_highlight_panel' ) ) {
+			  fw_si_render_serp_term_highlight_panel();
+		  }
+		  ?>
 		  </div>
 		</div>
 		  
@@ -4213,7 +4220,6 @@ function fw_si_settings_page() {
 		  }
 		  ?>
 		</div>
-		
 	  </div>
     </div>
 
@@ -4654,6 +4660,38 @@ function fw_si_settings_page() {
 								<span id="fw-si-env-type-msg" style="margin-left:8px;" aria-live="polite"></span>
 								<p class="description" style="margin:0.35em 0 0;"><?php esc_html_e( 'Changing to Production triggers demotion of the current production domain. Staging and Dev query limits are set on the SearchUs service for that environment.', 'searchus' ); ?></p>
 							</div>
+							<?php
+							// ST013 dual-URL: silent defaults; show resolved hosts for diagnostics only.
+							$_fw_query_base  = function_exists( 'fw_si_get_api_base_url' ) ? fw_si_get_api_base_url() : '';
+							$_fw_worker_base = function_exists( 'fw_si_get_worker_base_url' ) ? fw_si_get_worker_base_url() : '';
+							if ( $_fw_query_base !== '' || $_fw_worker_base !== '' ) :
+								?>
+							<p class="description" style="margin:0 0 1rem;">
+								<?php
+								if ( $_fw_query_base !== '' ) {
+									echo esc_html(
+										sprintf(
+											/* translators: %s: Query API base URL (e.g. https://query.searchus.io). */
+											__( 'Search / config API: %s', 'searchus' ),
+											$_fw_query_base
+										)
+									);
+								}
+								if ( $_fw_query_base !== '' && $_fw_worker_base !== '' ) {
+									echo '<br>';
+								}
+								if ( $_fw_worker_base !== '' ) {
+									echo esc_html(
+										sprintf(
+											/* translators: %s: Index/worker API base URL (e.g. https://index.searchus.io). */
+											__( 'Index / reindex API: %s', 'searchus' ),
+											$_fw_worker_base
+										)
+									);
+								}
+								?>
+							</p>
+							<?php endif; ?>
 							<?php wp_nonce_field( 'fw_si_change_env_type', 'fw_si_change_env_nonce' ); ?>
 							<?php ob_start(); ?>
 							(function(){
@@ -4665,7 +4703,7 @@ function fw_si_settings_page() {
 								var lockedLabels = { 'primary': <?php echo wp_json_encode( __( 'Production', 'searchus' ) ); ?>, 'stage': <?php echo wp_json_encode( __( 'Staging', 'searchus' ) ); ?> };
 								<?php
 								/* translators: 1: Environment label (e.g. Production), 2: Same label for the phrase about switching. */
-								$fw_si_locked_env_alert = __( 'The %1$s environment is locked to another domain on this license. Unlock it in the FunnelWon dashboard before switching to %2$s.', 'searchus' );
+								$fw_si_locked_env_alert = __( 'The %1$s environment is locked to another domain on this license. Unlock it in the SearchUs dashboard before switching to %2$s.', 'searchus' );
 								?>
 								var lockedAlertTpl = <?php echo wp_json_encode( $fw_si_locked_env_alert ); ?>;
 								btn.addEventListener('click', function(){
@@ -4942,7 +4980,7 @@ function fw_si_settings_page() {
 							  <li><?php esc_html_e( 'Any crawl queue items', 'searchus' ); ?></li>
 							  <li><?php esc_html_e( 'Synonyms (Intent tab)', 'searchus' ); ?></li>
 							  <li><?php esc_html_e( 'Inclusions and Exclusions (Crawl tab)', 'searchus' ); ?></li>
-							  <li><?php esc_html_e( 'Reordering & injections (SERP > Reordering / Injections)', 'searchus' ); ?></li>
+							  <li><?php esc_html_e( 'Reordering & injections (Results → Reordering / Injections)', 'searchus' ); ?></li>
 							</ul>
 							<p class="description">
 							  <em style="color:#d63638;"><?php esc_html_e( 'This action cannot be undone. You will be asked to confirm before proceeding.', 'searchus' ); ?></em>
