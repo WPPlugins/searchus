@@ -39,7 +39,17 @@
 
 	var LIVE_SELECTORS = '.fw-si-live__title, .fw-si-live__snippet, .fw-si-live__text .fw-si-live__title';
 
+	// Prefer main/body content. Blocksy (and similar) put header menus in article.entry-content
+	// before #main — querySelector('article .entry-content') would wrongly target the header.
 	var PAGE_ROOT_SELECTORS = [
+		'main .entry-content',
+		'#main .entry-content',
+		'[role="main"] .entry-content',
+		'main article .entry-content',
+		'#main article .entry-content',
+		'main article',
+		'#main article',
+		'[role="main"] article',
 		'article .entry-content',
 		'.entry-content',
 		'.post-content',
@@ -50,13 +60,14 @@
 		'#content',
 		'#primary',
 		'#main',
-		'main article',
-		'[role="main"]',
 		'main',
+		'[role="main"]',
 		'article'
 	];
 
 	var EXCLUDE = 'script, style, noscript, textarea, input, select, button, [role="button"], [contenteditable], [hidden], [aria-hidden="true"], mark.' + MARK_CLASS;
+	// Opened-page only: never paint chrome (header menus, footer, nav) even if root is wide.
+	var PAGE_EXCLUDE = EXCLUDE + ', header, footer, nav, #header, #footer, [role="banner"], [role="navigation"], [role="contentinfo"]';
 
 	/**
 	 * True when text sits on a button surface (native button, role=button, or link styled as a button).
@@ -238,10 +249,11 @@
 		}
 	}
 
-	function highlightRoot(root, tokens) {
+	function highlightRoot(root, tokens, excludeSel) {
 		if (!root || !tokens || !tokens.length) {
 			return;
 		}
+		var skip = excludeSel || EXCLUDE;
 		var pattern;
 		try {
 			pattern = new RegExp('\\b(?:' + tokens.map(escapeRegex).join('|') + ')\\b', 'gi');
@@ -255,7 +267,7 @@
 					return NodeFilter.FILTER_REJECT;
 				}
 				var parent = node.parentElement;
-				if (!parent || parent.closest(EXCLUDE) || isInsideButtonSurface(parent)) {
+				if (!parent || parent.closest(skip) || isInsideButtonSurface(parent)) {
 					return NodeFilter.FILTER_REJECT;
 				}
 				return NodeFilter.FILTER_ACCEPT;
@@ -306,12 +318,35 @@
 		}
 	}
 
+	function isPageChrome(el) {
+		if (!el || !el.closest) {
+			return true;
+		}
+		if (el.closest('header, footer, #header, #footer, [role="banner"], [role="contentinfo"], nav, [role="navigation"]')) {
+			return true;
+		}
+		// Blocksy custom header/footer/hook posts reuse article.entry-content outside main.
+		if (el.closest('[data-block^="header:"], [data-block^="footer:"]')) {
+			return true;
+		}
+		if (el.closest('[data-block^="hook:"]') && !el.closest('main, #main, [role="main"]')) {
+			return true;
+		}
+		return false;
+	}
+
 	function pageContentRoot() {
 		var i;
+		var j;
+		var nodes;
+		var el;
 		for (i = 0; i < PAGE_ROOT_SELECTORS.length; i++) {
-			var el = document.querySelector(PAGE_ROOT_SELECTORS[i]);
-			if (el) {
-				return el;
+			nodes = document.querySelectorAll(PAGE_ROOT_SELECTORS[i]);
+			for (j = 0; j < nodes.length; j++) {
+				el = nodes[j];
+				if (el && !isPageChrome(el)) {
+					return el;
+				}
 			}
 		}
 		return null;
@@ -381,7 +416,7 @@
 			return;
 		}
 		clearMarks(root);
-		highlightRoot(root, data.terms);
+		highlightRoot(root, data.terms, PAGE_EXCLUDE);
 	}
 
 	function isResultLink(el) {

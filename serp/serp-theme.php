@@ -66,13 +66,43 @@ function fw_si_serp_frame_width_mobile_bp(): int {
 }
 
 /**
+ * Allowed SERP frame width modes.
+ *
+ * @return list<string>
+ */
+function fw_si_serp_frame_width_modes(): array {
+	return [ 'full', 'auto', 'custom' ];
+}
+
+/**
+ * Effective SERP frame mode (full | auto | custom).
+ * Legacy: if mode was never saved and width > 0 → custom (do not use defaults merge).
+ */
+function fw_si_serp_frame_width_mode(): string {
+	$opts = get_option( 'fw_si_config', [] );
+	if ( ! is_array( $opts ) ) {
+		$opts = [];
+	}
+	// Only trust an explicitly stored mode — defaults would hide legacy width>0 sites.
+	if ( array_key_exists( 'serp_frame_width_mode', $opts ) ) {
+		$raw = strtolower( trim( (string) $opts['serp_frame_width_mode'] ) );
+		if ( in_array( $raw, fw_si_serp_frame_width_modes(), true ) ) {
+			return $raw;
+		}
+	}
+	$width = isset( $opts['serp_frame_width'] ) ? (float) $opts['serp_frame_width'] : 0.0;
+	return ( $width > 0 ) ? 'custom' : 'full';
+}
+
+/**
  * Normalized SERP frame width for .fw-si-serp-main (centered max-width).
- * Width 0 = unconstrained (full width of parent — default).
+ * Only applies when mode is custom. Width 0 with custom is treated as unset (no CSS).
  * Non-zero values are floored to unit mins (800px / 50%).
  *
- * @return array{width: float, unit: string} unit is 'px' or '%'.
+ * @return array{mode: string, width: float, unit: string} unit is 'px' or '%'.
  */
 function fw_si_serp_frame_width_settings(): array {
+	$mode  = fw_si_serp_frame_width_mode();
 	$width = function_exists( 'fw_si_config' ) ? (float) fw_si_config( 'serp_frame_width', 0 ) : 0.0;
 	$unit  = function_exists( 'fw_si_config' ) ? (string) fw_si_config( 'serp_frame_width_unit', 'px' ) : 'px';
 	if ( $unit !== '%' ) {
@@ -81,7 +111,9 @@ function fw_si_serp_frame_width_settings(): array {
 	if ( $width < 0 ) {
 		$width = 0.0;
 	}
-	if ( $width > 0 ) {
+	if ( $mode !== 'custom' ) {
+		$width = 0.0;
+	} elseif ( $width > 0 ) {
 		if ( $unit === '%' ) {
 			if ( $width < fw_si_serp_frame_width_min_pct() ) {
 				$width = fw_si_serp_frame_width_min_pct();
@@ -99,19 +131,20 @@ function fw_si_serp_frame_width_settings(): array {
 		}
 	}
 	return [
+		'mode'  => $mode,
 		'width' => $width,
 		'unit'  => $unit,
 	];
 }
 
 /**
- * CSS max-width for the SERP frame, or '' when unconstrained.
+ * CSS max-width for the SERP frame, or '' when unconstrained / auto (JS).
  * % uses max(N%, 800px) so the frame never paints narrower than the content column
  * until responsive rules clear it to full width of the parent.
  */
 function fw_si_serp_frame_width_css_value(): string {
 	$s = fw_si_serp_frame_width_settings();
-	if ( $s['width'] <= 0 ) {
+	if ( $s['mode'] !== 'custom' || $s['width'] <= 0 ) {
 		return '';
 	}
 	$min_px = (int) fw_si_serp_frame_width_min_px();
@@ -128,7 +161,7 @@ function fw_si_serp_frame_width_css_value(): string {
  */
 function fw_si_serp_frame_width_responsive_css(): string {
 	$s = fw_si_serp_frame_width_settings();
-	if ( $s['width'] <= 0 ) {
+	if ( $s['mode'] !== 'custom' || $s['width'] <= 0 ) {
 		return '';
 	}
 	$clear  = '.fw-si-serp-main{max-width:none;margin-left:0;margin-right:0;}';
@@ -152,16 +185,28 @@ function fw_si_serp_frame_width_responsive_css(): string {
 
 /**
  * Sanitize SERP frame width keys on fw_si_config.
- * Empty/0 = full width. Non-zero clamped to unit mins (800px / 50%) and maxes.
+ * Mode: full (default) | auto | custom. Custom clamps px/% floors; empty custom width → 0 (no CSS).
  *
  * @param array<string, mixed> $config Config being sanitized.
  * @return array<string, mixed>
  */
 function fw_si_sanitize_serp_frame_width_config( array $config ): array {
+	$mode = isset( $config['serp_frame_width_mode'] ) ? strtolower( trim( (string) $config['serp_frame_width_mode'] ) ) : '';
+	if ( ! in_array( $mode, fw_si_serp_frame_width_modes(), true ) ) {
+		// Legacy posts without mode: infer from width.
+		$probe = isset( $config['serp_frame_width'] ) ? $config['serp_frame_width'] : 0;
+		if ( is_string( $probe ) ) {
+			$probe = trim( $probe );
+		}
+		$mode = ( $probe !== '' && $probe !== null && (float) $probe > 0 ) ? 'custom' : 'full';
+	}
+	$config['serp_frame_width_mode'] = $mode;
+
 	// Do not use sanitize_key() — it strips "%".
 	$unit = isset( $config['serp_frame_width_unit'] ) ? trim( (string) $config['serp_frame_width_unit'] ) : 'px';
 	$config['serp_frame_width_unit'] = ( $unit === '%' ) ? '%' : 'px';
 
+	// Keep Custom px/% in the DB even when mode is full/auto so toggling back restores them.
 	$raw = isset( $config['serp_frame_width'] ) ? $config['serp_frame_width'] : 0;
 	if ( is_string( $raw ) ) {
 		$raw = trim( $raw );
@@ -196,6 +241,39 @@ function fw_si_sanitize_serp_frame_width_config( array $config ): array {
 	}
 	return $config;
 }
+
+/**
+ * Enqueue Auto Width script on the SearchUs SERP when mode is auto.
+ */
+function fw_si_enqueue_serp_frame_auto_script(): void {
+	if ( fw_si_serp_frame_width_mode() !== 'auto' ) {
+		return;
+	}
+	if ( ! function_exists( 'fw_si_should_enqueue_serp_frontend_assets' ) || ! fw_si_should_enqueue_serp_frontend_assets() ) {
+		return;
+	}
+	$path = FW_SI_PLUGIN_DIR . '/serp/js/fw-si-serp-frame.js';
+	if ( ! file_exists( $path ) ) {
+		return;
+	}
+	wp_enqueue_script(
+		'fw-si-serp-frame',
+		plugin_dir_url( FW_SI_PLUGIN_DIR . '/serp/serp-theme.php' ) . 'js/fw-si-serp-frame.js',
+		[],
+		(string) filemtime( $path ),
+		true
+	);
+	wp_localize_script(
+		'fw-si-serp-frame',
+		'fwSiSerpFrame',
+		[
+			'mode'     => 'auto',
+			'minPx'    => (int) fw_si_serp_frame_width_min_px(),
+			'mobileBp' => (int) fw_si_serp_frame_width_mobile_bp(),
+		]
+	);
+}
+add_action( 'wp_enqueue_scripts', 'fw_si_enqueue_serp_frame_auto_script', 100 );
 
 /**
  * Human labels for admin (same order as fw_si_serp_theme_color_keys()).

@@ -1494,12 +1494,25 @@ input[type="submit"][aria-busy="true"]::before {
   margin-bottom: 0;
 }
 
-/* SERP Frame Width: number + unit select tight together */
+/* SERP Frame Width: mode dropdown + optional Custom px|% to the right */
 .fw-si-serp-frame-width {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.fw-si-serp-frame-width__mode {
+  margin: 0 !important;
+  min-width: 11em;
+}
+.fw-si-serp-frame-width__custom {
   display: inline-flex;
   align-items: center;
   gap: 0;
   flex-wrap: nowrap;
+}
+.fw-si-serp-frame-width__custom[hidden] {
+  display: none !important;
 }
 .fw-si-serp-frame-width__input {
   width: 6.5em;

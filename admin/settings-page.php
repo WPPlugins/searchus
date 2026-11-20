@@ -3086,6 +3086,7 @@ add_action( 'wp_ajax_fw_si_reset_all_settings', function () {
       'serp_all'               => fw_si_config_defaults()['serp_all'],
       'serp_result_caps'       => fw_si_config_defaults()['serp_result_caps'],
       'serp_theme_bg_transparent' => false,
+      'serp_frame_width_mode'  => 'full',
       'serp_frame_width'       => 0,
       'serp_frame_width_unit'  => 'px',
       'serp_pagination_mode'   => 'regular',

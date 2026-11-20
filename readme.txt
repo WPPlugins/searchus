@@ -3,7 +3,7 @@ Contributors: funnelwon
 Tags: site search, wordpress search, woocommerce search, internal search, product search
 Requires at least: 5.9
 Tested up to: 7.1
-Stable tag: 3.1.8
+Stable tag: 3.1.9
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -239,6 +239,10 @@ When reporting issues, include WordPress version, PHP version, active theme, and
 
 == Changelog ==
 
+= 3.1.9 =
+* Fixed: Opened-page search-term highlighting marks matching words in the main page content and no longer highlights theme header menus. No reindex required.
+* New: SERP Frame Width modes — Full Width (default), Auto Width (match theme header/footer content width), and Custom Width (px or %).
+
 = 3.1.8 =
 * New: SERP Frame Width under Results → Design & UX. Set a centered max width (px or %) for the SearchUs results block so your theme’s page background can show as side gutters. Empty stays full width.
 * New: Highlight Search Terms settings now live under Results → Design & UX (below Text Direction) instead of a separate Highlight tab.
@@ -427,6 +431,9 @@ When reporting issues, include WordPress version, PHP version, active theme, and
 * WordPress.org compliance: all plugin settings available on every plan; plan limits (indexed URLs, monthly queries, reindex allowance, attribution) enforced by the SearchUs API only. Readme and External services documentation updated accordingly.
 
 == Upgrade Notice ==
+
+= 3.1.9 =
+Opened-page highlights use main content, not header menus. SERP Frame Width adds Full / Auto / Custom. Existing custom px/% keep working. No reindex required.
 
 = 3.1.8 =
 Optional SERP Frame Width for theme gutters. Results tab and Design & UX; Highlight under Design & UX. No reindex required.

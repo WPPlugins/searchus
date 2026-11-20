@@ -961,12 +961,16 @@ function fw_si_render_serp_fallback_text() {
 }
 
 /**
- * SERP frame width: number + unit (px | %) next to each other. Empty/0 = full width of parent.
+ * SERP frame width: mode dropdown (Full / Auto / Custom) + Custom px|% to the right.
  */
 function fw_si_render_serp_frame_width() {
 	$config = get_option( 'fw_si_config', [] );
 	if ( ! is_array( $config ) ) {
 		$config = [];
+	}
+	$mode = function_exists( 'fw_si_serp_frame_width_mode' ) ? fw_si_serp_frame_width_mode() : 'full';
+	if ( ! in_array( $mode, [ 'full', 'auto', 'custom' ], true ) ) {
+		$mode = 'full';
 	}
 	$width = isset( $config['serp_frame_width'] ) ? $config['serp_frame_width'] : 0;
 	$unit  = isset( $config['serp_frame_width_unit'] ) ? (string) $config['serp_frame_width_unit'] : 'px';
@@ -975,41 +979,54 @@ function fw_si_render_serp_frame_width() {
 	}
 	$width_attr = ( $width === '' || $width === null || (float) $width <= 0 ) ? '' : (string) $width;
 	$can_edit   = function_exists( 'fw_si_settings_page_can_edit' ) && fw_si_settings_page_can_edit();
-	$min_px    = function_exists( 'fw_si_serp_frame_width_min_px' ) ? (int) fw_si_serp_frame_width_min_px() : 800;
-	$min_pct   = function_exists( 'fw_si_serp_frame_width_min_pct' ) ? (float) fw_si_serp_frame_width_min_pct() : 50.0;
-	$min_attr  = ( $unit === '%' ) ? (string) $min_pct : (string) $min_px;
-	$max_attr  = ( $unit === '%' ) ? '100' : '5000';
-	$step_attr = ( $unit === '%' ) ? '0.1' : '1';
+	$min_px     = function_exists( 'fw_si_serp_frame_width_min_px' ) ? (int) fw_si_serp_frame_width_min_px() : 800;
+	$min_pct    = function_exists( 'fw_si_serp_frame_width_min_pct' ) ? (float) fw_si_serp_frame_width_min_pct() : 50.0;
+	$min_attr   = ( $unit === '%' ) ? (string) $min_pct : (string) $min_px;
+	$max_attr   = ( $unit === '%' ) ? '100' : '5000';
+	$step_attr  = ( $unit === '%' ) ? '0.1' : '1';
 	?>
-	<div class="fw-si-serp-frame-width" id="fw-si-serp-frame-width">
-		<input
-			type="number"
-			name="fw_si_config[serp_frame_width]"
-			id="fw_si_serp_frame_width"
-			class="fw-si-serp-frame-width__input"
-			value="<?php echo esc_attr( $width_attr ); ?>"
-			min="<?php echo esc_attr( $min_attr ); ?>"
-			max="<?php echo esc_attr( $max_attr ); ?>"
-			step="<?php echo esc_attr( $step_attr ); ?>"
-			placeholder="<?php esc_attr_e( 'Full', 'searchus' ); ?>"
-			inputmode="decimal"
-			data-fw-si-frame-min-px="<?php echo esc_attr( (string) $min_px ); ?>"
-			data-fw-si-frame-min-pct="<?php echo esc_attr( (string) $min_pct ); ?>"
-			<?php disabled( ! $can_edit ); ?>
-		/>
+	<div class="fw-si-serp-frame-width" id="fw-si-serp-frame-width" data-fw-si-frame-mode="<?php echo esc_attr( $mode ); ?>">
 		<select
-			name="fw_si_config[serp_frame_width_unit]"
-			id="fw_si_serp_frame_width_unit"
-			class="fw-si-serp-frame-width__unit"
-			aria-label="<?php esc_attr_e( 'SERP frame width unit', 'searchus' ); ?>"
+			name="fw_si_config[serp_frame_width_mode]"
+			id="fw_si_serp_frame_width_mode"
+			class="fw-si-serp-frame-width__mode"
+			aria-label="<?php esc_attr_e( 'SERP frame width mode', 'searchus' ); ?>"
 			<?php disabled( ! $can_edit ); ?>
 		>
-			<option value="px" <?php selected( $unit, 'px' ); ?>><?php esc_html_e( 'px', 'searchus' ); ?></option>
-			<option value="%" <?php selected( $unit, '%' ); ?>><?php esc_html_e( '%', 'searchus' ); ?></option>
+			<option value="full" <?php selected( $mode, 'full' ); ?>><?php esc_html_e( 'Full Width', 'searchus' ); ?></option>
+			<option value="auto" <?php selected( $mode, 'auto' ); ?>><?php esc_html_e( 'Auto Width', 'searchus' ); ?></option>
+			<option value="custom" <?php selected( $mode, 'custom' ); ?>><?php esc_html_e( 'Custom Width', 'searchus' ); ?></option>
 		</select>
+		<span class="fw-si-serp-frame-width__custom" id="fw-si-serp-frame-width-custom" <?php echo $mode === 'custom' ? '' : 'hidden'; ?>>
+			<input
+				type="number"
+				name="fw_si_config[serp_frame_width]"
+				id="fw_si_serp_frame_width"
+				class="fw-si-serp-frame-width__input"
+				value="<?php echo esc_attr( $width_attr ); ?>"
+				min="<?php echo esc_attr( $min_attr ); ?>"
+				max="<?php echo esc_attr( $max_attr ); ?>"
+				step="<?php echo esc_attr( $step_attr ); ?>"
+				placeholder="<?php echo esc_attr( (string) $min_px ); ?>"
+				inputmode="decimal"
+				data-fw-si-frame-min-px="<?php echo esc_attr( (string) $min_px ); ?>"
+				data-fw-si-frame-min-pct="<?php echo esc_attr( (string) $min_pct ); ?>"
+				<?php disabled( ! $can_edit ); ?>
+			/>
+			<select
+				name="fw_si_config[serp_frame_width_unit]"
+				id="fw_si_serp_frame_width_unit"
+				class="fw-si-serp-frame-width__unit"
+				aria-label="<?php esc_attr_e( 'SERP frame width unit', 'searchus' ); ?>"
+				<?php disabled( ! $can_edit ); ?>
+			>
+				<option value="px" <?php selected( $unit, 'px' ); ?>><?php esc_html_e( 'px', 'searchus' ); ?></option>
+				<option value="%" <?php selected( $unit, '%' ); ?>><?php esc_html_e( '%', 'searchus' ); ?></option>
+			</select>
+		</span>
 	</div>
 	<p class="description">
-		<?php esc_html_e( 'If your theme has gutters, enable and configure this so the SearchUs results page can match the themes content width. Leave empty for full width (default).', 'searchus' ); ?>
+		<?php esc_html_e( 'Full Width fills the results area. Auto Width matches your theme’s header/footer content width (recommended when gutters look misaligned). Custom Width sets an exact px or %.', 'searchus' ); ?>
 	</p>
 	<?php
 }

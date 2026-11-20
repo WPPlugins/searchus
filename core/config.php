@@ -104,7 +104,8 @@ function fw_si_config_defaults() {
     'serp_per_page_tile'   => 6,
     // SERP bg: solid paint by default; true = transparent so theme background shows through.
     'serp_theme_bg_transparent' => false,
-    // SERP frame: constrain .fw-si-serp-main (0 = full width of parent). Unit: px | %.
+    // SERP frame: full | auto (match site chrome) | custom (px|%).
+    'serp_frame_width_mode' => 'full',
     'serp_frame_width'      => 0,
     'serp_frame_width_unit' => 'px',
     // WooCommerce Buy Now on product result cards (Ecommerce → WooCommerce).

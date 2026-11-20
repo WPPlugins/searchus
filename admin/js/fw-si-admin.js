@@ -4229,11 +4229,14 @@ document.addEventListener('DOMContentLoaded', function () {
   }
   syncFwSiSerpBgTransparentUi();
 
-  // SERP Frame Width: keep number input min/max/step in sync with px | % (floors 800px / 50%).
+  // SERP Frame Width: mode dropdown; Custom reveals px|% and keeps min/max/step in sync.
   (function bindFwSiSerpFrameWidthUnit() {
+    var root = document.getElementById('fw-si-serp-frame-width');
+    var modeEl = document.getElementById('fw_si_serp_frame_width_mode');
+    var customWrap = document.getElementById('fw-si-serp-frame-width-custom');
     var input = document.getElementById('fw_si_serp_frame_width');
     var unitEl = document.getElementById('fw_si_serp_frame_width_unit');
-    if (!input || !unitEl) {
+    if (!modeEl || !customWrap || !input || !unitEl) {
       return;
     }
     var minPx = parseFloat(input.getAttribute('data-fw-si-frame-min-px') || '800');
@@ -4243,6 +4246,18 @@ document.addEventListener('DOMContentLoaded', function () {
     }
     if (isNaN(minPct)) {
       minPct = 50;
+    }
+    function syncFrameMode() {
+      var isCustom = modeEl.value === 'custom';
+      // Keep inputs enabled while hidden so Custom px/% survive mode toggles on save.
+      if (isCustom) {
+        customWrap.removeAttribute('hidden');
+      } else {
+        customWrap.setAttribute('hidden', '');
+      }
+      if (root) {
+        root.setAttribute('data-fw-si-frame-mode', modeEl.value || 'full');
+      }
     }
     function syncFrameUnit() {
       var isPct = unitEl.value === '%';
@@ -4261,8 +4276,13 @@ document.addEventListener('DOMContentLoaded', function () {
         input.value = '100';
       }
     }
+    modeEl.addEventListener('change', function () {
+      syncFrameMode();
+      syncFrameUnit();
+    });
     unitEl.addEventListener('change', syncFrameUnit);
     input.addEventListener('change', syncFrameUnit);
+    syncFrameMode();
     syncFrameUnit();
   })();
 
