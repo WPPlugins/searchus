@@ -2297,6 +2297,17 @@ a.fw-si-serp-result-favicon-link {
   max-width: 100%;
 }
 
+/* Grid tiles use display:flex !important, which beats the hidden attribute and a plain inline display.
+   Cards for another page, including the lighter stand-ins, stay out of the grid. */
+.fw-si-serp-results--grid .fw-si-serp-result[hidden],
+.fw-si-serp-results--shopping-grid .fw-si-serp-result[hidden],
+.fw-si-serp-results--images-grid .fw-si-serp-result[hidden],
+.fw-si-serp-results--grid .fw-si-serp-result.fw-si-serp-result--pool-held,
+.fw-si-serp-results--shopping-grid .fw-si-serp-result.fw-si-serp-result--pool-held,
+.fw-si-serp-results--images-grid .fw-si-serp-result.fw-si-serp-result--pool-held {
+  display: none !important;
+}
+
 /* Fluid square thumb — fills the grid track (not a fixed 225px box that overflows phones). */
 .fw-si-serp-results--images-grid .fw-si-serp-result-thumb {
   display: flex;

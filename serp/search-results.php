@@ -190,17 +190,14 @@ function fw_si_get_search_results( string $query, array $options = [] ): array {
     $query = fw_si_cap_search_query( $query );
   }
 
-  // NL price: strip "under $100" etc. from the API keyword query; hard-filter products after.
+  // The sentence goes to the API whole. The API parses the money phrase, applies the
+  // indexed public price, and returns price_chip. This plugin does not strip it
+  // and does not drop products with the live Woo price afterward.
   $price_constraints = function_exists( 'fw_si_parse_query_price_constraints' )
     ? fw_si_parse_query_price_constraints( $query )
     : null;
   $api_query = $query;
-  if ( is_array( $price_constraints ) && function_exists( 'fw_si_price_constraints_active' )
-    && fw_si_price_constraints_active( $price_constraints )
-    && function_exists( 'fw_si_price_constraints_api_query' ) ) {
-    $api_query = fw_si_price_constraints_api_query( $price_constraints );
-  }
-  // Residual keywords for synonym display / promotions when price was stripped.
+  // Residual keywords for synonym display / promotions. The API search uses $api_query.
   $keyword_query = ( is_array( $price_constraints ) && ! empty( $price_constraints['search_query'] ) )
     ? (string) $price_constraints['search_query']
     : $query;
@@ -265,6 +262,17 @@ function fw_si_get_search_results( string $query, array $options = [] ): array {
       }
       if ( ! empty( $options['facets'] ) && is_array( $options['facets'] ) ) {
         $api_options['facets'] = $options['facets'];
+      }
+      // Results page of this plugin asks for the category pool. Live previews and
+      // Smart 404 stay on the short response older plugins already use.
+      if ( empty( $options['live_preview'] ) && ! $fw_si_is_smart404 ) {
+        $api_options['pool'] = 'category';
+      }
+      // Harness / tools: same SERP layers, but allow bypassing transient + usage log.
+      foreach ( [ 'skip_cache', 'skip_log' ] as $pass_key ) {
+        if ( ! empty( $options[ $pass_key ] ) ) {
+          $api_options[ $pass_key ] = true;
+        }
       }
       foreach ( [ 'live_session', 'live_preview' ] as $live_key ) {
         if ( ! empty( $options[ $live_key ] ) ) {
@@ -348,13 +356,6 @@ function fw_si_get_search_results( string $query, array $options = [] ): array {
         // Search Embeds: filter payload when form used [searchus_search scope="…"] / ?fw_scope=
         if ( $scope_embed && function_exists( 'fw_si_apply_search_embed_scope' ) ) {
           $payload = fw_si_apply_search_embed_scope( $payload, $scope_embed );
-        }
-
-        // NL price filter last so scope-limited lists are also price-gated.
-        if ( is_array( $price_constraints ) && function_exists( 'fw_si_apply_price_constraints_to_payload' )
-          && function_exists( 'fw_si_price_constraints_active' )
-          && fw_si_price_constraints_active( $price_constraints ) ) {
-          $payload = fw_si_apply_price_constraints_to_payload( $payload, $price_constraints );
         }
 
         // Results All: float full color/size matches (parity with Predictive All). Live preview sorts its own slice.

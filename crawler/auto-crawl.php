@@ -172,6 +172,10 @@ function fw_si_build_post_content_fingerprint( $post_id, $post = null ): string 
     'menu_order'   => (int) $post->menu_order,
     'thumb_id'     => (int) get_post_thumbnail_id( $post_id ),
   ];
+  // Bump when product extraction rules change without post_content changing (ST-016 related strip).
+  if ( (string) $post->post_type === 'product' ) {
+    $payload['extract'] = 'relstrip-1';
+  }
   $json = wp_json_encode( $payload );
   return is_string( $json ) ? sha1( $json ) : '';
 }
@@ -886,6 +890,51 @@ add_action( 'woocommerce_product_set_stock_status', 'fw_si_queue_product_on_stoc
 add_action( 'woocommerce_variation_set_stock_status', 'fw_si_queue_product_on_stock_status', 20, 3 );
 // Variation edits in the product screen (price, attributes) save the variation, not the parent.
 add_action( 'woocommerce_save_product_variation', 'fw_si_queue_product_on_stock_status', 20, 1 );
+
+/**
+ * Queue products when a scheduled sale starts or ends (Woo cron / Action Scheduler).
+ *
+ * Primary path: Woo's sale apply already calls $product->save(), and save_post force-queues
+ * products. These hooks are a safety net when the batch list is known. Argument shape is
+ * defended (int or list of IDs) so a Woo rename of local variables does not matter.
+ *
+ * @param int|int[] $product_ids Product ID or list from Woo sale hooks.
+ */
+function fw_si_queue_products_on_scheduled_sale( $product_ids ) {
+  if ( ! is_array( $product_ids ) ) {
+    $product_ids = [ $product_ids ];
+  }
+  foreach ( $product_ids as $product_id ) {
+    fw_si_queue_product_on_stock_status( (int) $product_id );
+  }
+}
+// Batch cron safety net (woocommerce_scheduled_sales → wc_scheduled_sales).
+add_action( 'wc_after_products_starting_sales', 'fw_si_queue_products_on_scheduled_sale', 20 );
+add_action( 'wc_after_products_ending_sales', 'fw_si_queue_products_on_scheduled_sale', 20 );
+// Per-product Action Scheduler callbacks (WC 10.5+).
+add_action( 'wc_product_start_scheduled_sale', 'fw_si_queue_product_on_stock_status', 20, 1 );
+add_action( 'wc_product_end_scheduled_sale', 'fw_si_queue_product_on_stock_status', 20, 1 );
+
+/**
+ * Public shopper price changed in meta (sale apply also writes _price after save).
+ * Watches the indexed field, not Woo function names. Dedupes with save_post / sale hooks.
+ *
+ * @param int    $meta_id    Meta row ID.
+ * @param int    $object_id  Post ID.
+ * @param string $meta_key   Meta key.
+ * @param mixed  $meta_value Meta value.
+ */
+function fw_si_queue_product_on_price_meta( $meta_id, $object_id, $meta_key, $meta_value ) {
+  if ( ! in_array( (string) $meta_key, [ '_price', '_sale_price', '_regular_price' ], true ) ) {
+    return;
+  }
+  if ( get_post_type( (int) $object_id ) !== 'product' && get_post_type( (int) $object_id ) !== 'product_variation' ) {
+    return;
+  }
+  fw_si_queue_product_on_stock_status( (int) $object_id );
+}
+add_action( 'updated_post_meta', 'fw_si_queue_product_on_price_meta', 20, 4 );
+add_action( 'added_post_meta', 'fw_si_queue_product_on_price_meta', 20, 4 );
 
 /**
  * Products to send once even when their content fingerprint matches (price, stock, or variation changed).

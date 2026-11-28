@@ -2028,6 +2028,8 @@ function fw_si_report_cached_search_usage( string $query, string $live_session =
  *                        ['live_session' => string] = live search session id (one counted search per session).
  *                        ['live_preview' => int] = live search preview: completes a partial last word, top N results.
  *                        ['source' => 'smart404'] = Smart 404 recovery search (the service drops scanner path probes).
+ *                        ['skip_cache' => true] = do not read/write the query transient (harness / after deploy).
+ *                        ['skip_log' => true] = do not count usage or write precache logs.
  * @return array|null Payload (all, content, media, ...) or debug payload (debug_results); null on failure.
  */
 function fw_si_query_api( string $query, array $options = [] ) {
@@ -2061,6 +2063,13 @@ function fw_si_query_api( string $query, array $options = [] ) {
   if ( $facets !== null ) {
     $filters_cache .= "\0facets:" . wp_json_encode( $facets );
   }
+  $live_preview = isset( $options['live_preview'] ) ? max( 0, (int) $options['live_preview'] ) : 0;
+  // Category pool is a different response from the filtered list. Its own cache entry,
+  // so an upgrade does not serve a response stored before the pool was requested.
+  $pool = ( $live_preview === 0 && isset( $options['pool'] ) && $options['pool'] === 'category' ) ? 'category' : '';
+  if ( $pool !== '' ) {
+    $filters_cache .= "\0pool:" . $pool;
+  }
   $query_norm = preg_replace( '/\s+/', '', trim( $query ) );
   $is_wildcard = ( $query_norm === '*' );
   $cache_ttl = $is_debug ? 0 : apply_filters( 'fw_si_query_api_cache_ttl', function_exists( 'fw_si_query_cache_ttl_seconds_until_3am' ) ? fw_si_query_cache_ttl_seconds_until_3am() : ( 30 * DAY_IN_SECONDS ) );
@@ -2071,13 +2080,13 @@ function fw_si_query_api( string $query, array $options = [] ) {
   $live_session   = isset( $options['live_session'] ) && is_string( $options['live_session'] ) && preg_match( '/^[A-Za-z0-9_-]{8,64}$/', $options['live_session'] )
     ? $options['live_session']
     : '';
-  $live_preview   = isset( $options['live_preview'] ) ? max( 0, (int) $options['live_preview'] ) : 0;
   $search_source  = ( isset( $options['source'] ) && $options['source'] === 'smart404' ) ? 'smart404' : '';
   $crawler        = ( $live_preview === 0 && isset( $options['crawler'] ) && is_string( $options['crawler'] ) ) ? sanitize_key( $options['crawler'] ) : '';
   $crawler_ip     = ( $crawler !== '' && isset( $options['crawler_ip'] ) && is_string( $options['crawler_ip'] ) ) ? $options['crawler_ip'] : '';
   // Transient cache applies to all tiers so repeat queries avoid POST /v1/query. Return true from
   // fw_si_query_api_skip_transient_cache to bypass (e.g. if service-supplied attribution HTML must stay in lockstep with usage before TTL).
-  $fw_si_skip_query_cache = (bool) apply_filters( 'fw_si_query_api_skip_transient_cache', false, $tier_for_cache, $query );
+  $fw_si_skip_query_cache = ! empty( $options['skip_cache'] )
+    || (bool) apply_filters( 'fw_si_query_api_skip_transient_cache', false, $tier_for_cache, $query );
   // A cached results-page search has the results page's All tab; skip it when Predictive Search has its own.
   $fw_si_live_own_all = $live_preview > 0 && function_exists( 'fw_si_all_tab_live_override_active' ) && fw_si_all_tab_live_override_active();
   // Never use cache for wildcard so we don't return a stale capped payload (e.g. 21 results).
@@ -2146,6 +2155,9 @@ function fw_si_query_api( string $query, array $options = [] ) {
   }
   if ( $facets !== null && $live_preview === 0 ) {
     $body['facets'] = $facets;
+  }
+  if ( $pool !== '' ) {
+    $body['pool'] = 'category';
   }
   if ( $live_session !== '' ) {
     $body['live_session'] = $live_session;

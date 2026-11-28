@@ -3,7 +3,7 @@ Contributors: funnelwon
 Tags: site search, wordpress search, woocommerce search, internal search, product search
 Requires at least: 5.9
 Tested up to: 7.1
-Stable tag: 3.1.9
+Stable tag: 3.1.10
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -239,6 +239,11 @@ When reporting issues, include WordPress version, PHP version, active theme, and
 
 == Changelog ==
 
+= 3.1.10 =
+* Improved: On stores with products, buying-intent price searches such as "under $100" and "everything under $100" open the Shopping view by default.
+* Fixed: Related, upsell, and cross-sell product blocks on WooCommerce product pages are no longer indexed as that product’s own keywords, so neighbor titles (for example HP on a Chromebook page) stop polluting search. Affected products need a crawl or reindex to refresh.
+* Improved: When a scheduled sale starts or ends, or a product’s price / sale price / regular price changes, SearchUs force-queues that product so sale pricing updates correctly in the search results without waiting for unrelated text edits.
+
 = 3.1.9 =
 * Fixed: Opened-page search-term highlighting marks matching words in the main page content and no longer highlights theme header menus. No reindex required.
 * New: SERP Frame Width modes — Full Width (default), Auto Width (match theme header/footer content width), and Custom Width (px or %).
@@ -431,6 +436,9 @@ When reporting issues, include WordPress version, PHP version, active theme, and
 * WordPress.org compliance: all plugin settings available on every plan; plan limits (indexed URLs, monthly queries, reindex allowance, attribution) enforced by the SearchUs API only. Readme and External services documentation updated accordingly.
 
 == Upgrade Notice ==
+
+= 3.1.10 =
+Price searches like “under $100” open Shopping on stores; related products on a product page no longer muddy that product’s search keywords (reindex/crawl to refresh); scheduled sale and price changes update search promptly.
 
 = 3.1.9 =
 Opened-page highlights use main content, not header menus. SERP Frame Width adds Full / Auto / Custom. Existing custom px/% keep working. No reindex required.

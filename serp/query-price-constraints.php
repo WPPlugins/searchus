@@ -88,14 +88,65 @@ function fw_si_parse_money_amount( string $raw ): ?float {
 }
 
 /**
+ * Whether this store treats the word "pound(s)" as money (GBP).
+ *
+ * Woo currency GBP → yes. Otherwise no (US/outdoor "under 5 pounds" is mass).
+ * `lb` / `oz` are never money regardless of currency.
+ *
+ * @return bool
+ */
+function fw_si_price_constraints_pounds_means_money(): bool {
+	$currency = function_exists( 'get_woocommerce_currency' )
+		? strtoupper( (string) get_woocommerce_currency() )
+		: '';
+	/**
+	 * Override whether bare "pound(s)" in NL price phrases means GBP.
+	 *
+	 * @param bool   $means_money Default: Woo currency is GBP.
+	 * @param string $currency    Uppercase Woo currency code, or ''.
+	 */
+	return (bool) apply_filters( 'fw_si_price_constraints_pounds_means_money', $currency === 'GBP', $currency );
+}
+
+/**
  * Amount pattern fragment for regex (currency optional around number).
  *
+ * @param bool $pounds_as_money When true (GBP stores), allow bare "pound(s)" as a currency word.
  * @return string
  */
-function fw_si_price_amount_regex_fragment(): string {
+function fw_si_price_amount_regex_fragment( bool $pounds_as_money = false ): string {
 	$cur = '\$|€|£|¥|₽|₹';
+	$words = 'usd|eur|gbp|cad|aud|dollars?|bucks?|euros?';
+	if ( $pounds_as_money ) {
+		$words .= '|pounds?';
+	}
 	// Optional currency prefix/suffix and optional "usd"/etc.; number with , . spaces.
-	return '(?:(?:' . $cur . ')\s*)?(?:\d{1,3}(?:[,\s]\d{3})*(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)(?:\s*(?:' . $cur . '|usd|eur|gbp|cad|aud|dollars?|bucks?|euros?|pounds?))?';
+	return '(?:(?:' . $cur . ')\s*)?(?:\d{1,3}(?:[,\s]\d{3})*(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)(?:\s*(?:' . $cur . '|' . $words . '))?';
+}
+
+/**
+ * Mask typed mass constraints so NL price parsing does not treat them as money.
+ *
+ * Always masks lb/lbs/oz/ounce/ounces. Masks pound/pounds only when the store
+ * does not use GBP (on GBP sites "under 5 pounds" is money; "under 5 lb" is mass).
+ *
+ * @param string $query            Raw query.
+ * @param bool   $pounds_as_money  When true, leave "pound(s)" phrases for the price parser.
+ * @return string Query with mass phrases replaced by spaces.
+ */
+function fw_si_price_constraints_mask_weight_phrases( string $query, bool $pounds_as_money = false ): string {
+	$op = 'under|below|less\s+than|at\s+most|no\s+more\s+than|up\s+to|over|above|more\s+than|at\s+least';
+	// Mass abbreviations are never money — including on UK/GBP stores ("under 5 lb").
+	$unit = 'lb|lbs|oz|ounce|ounces';
+	if ( ! $pounds_as_money ) {
+		$unit .= '|pound|pounds';
+	}
+	$masked = preg_replace(
+		'/\b(?:' . $op . ')\s*\d+(?:\.\d+)?\s*(?:' . $unit . ')\b/iu',
+		' ',
+		$query
+	);
+	return is_string( $masked ) ? $masked : $query;
 }
 
 /**
@@ -176,11 +227,14 @@ function fw_si_parse_query_price_constraints( string $query ): array {
 		return fw_si_empty_price_constraints( $raw );
 	}
 
-	$amt   = fw_si_price_amount_regex_fragment();
-	$work  = $raw;
-	$min   = null;
-	$max   = null;
-	$hits  = 0;
+	$pounds_money = fw_si_price_constraints_pounds_means_money();
+	$amt          = fw_si_price_amount_regex_fragment( $pounds_money );
+	// Mass phrases ("over 40 oz", non-GBP "under 5 pounds") are not money. On GBP stores,
+	// "under 5 pounds" stays for price; "under 5 lb" is still masked as mass.
+	$work = fw_si_price_constraints_mask_weight_phrases( $raw, $pounds_money );
+	$min  = null;
+	$max  = null;
+	$hits = 0;
 
 	// Helper: record a match strip and optional min/max.
 	$apply = static function ( string $pattern, string $mode ) use ( &$work, &$min, &$max, &$hits ): void {
@@ -229,7 +283,10 @@ function fw_si_parse_query_price_constraints( string $query ): array {
 		'between'
 	);
 	// A-B / A–B only with currency cue on at least one side (avoids "Galaxy 12-13").
-	$cur = '\$|€|£|¥|₽|₹|usd|eur|gbp|cad|aud|dollars?|bucks?|euros?|pounds?';
+	$cur = '\$|€|£|¥|₽|₹|usd|eur|gbp|cad|aud|dollars?|bucks?|euros?';
+	if ( $pounds_money ) {
+		$cur .= '|pounds?';
+	}
 	$num = '(?:\d{1,3}(?:[,\s]\d{3})*(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)';
 	$money_left  = '(?:(?:' . $cur . ')\s*)' . $num . '(?:\s*(?:' . $cur . '))?';
 	$money_right = '(?:(?:' . $cur . ')\s*)?' . $num . '(?:\s*(?:' . $cur . '))';
@@ -442,10 +499,59 @@ function fw_si_payload_result_is_product( $id, array $payload ): bool {
 }
 
 /**
+ * Leftover words that mean "browse by price only" (parity with SearchSaaS _PRICE_BROWSE_FILLERS).
+ *
+ * @return array<int,string>
+ */
+function fw_si_price_browse_filler_words(): array {
+	return [
+		'everything',
+		'anything',
+		'all',
+		'stuff',
+		'things',
+		'items',
+		'products',
+		'product',
+		'gear',
+		'whatever',
+		'something',
+	];
+}
+
+/**
+ * True when residual keywords are empty or only browse fillers ("everything under $100").
+ *
+ * @param string $leftover Residual after stripping the money phrase.
+ * @return bool
+ */
+function fw_si_is_price_browse_leftover( string $leftover ): bool {
+	$leftover = strtolower( trim( $leftover ) );
+	if ( $leftover === '' || $leftover === '*' ) {
+		return true;
+	}
+	$words = preg_split( '/\s+/', $leftover, -1, PREG_SPLIT_NO_EMPTY );
+	if ( ! is_array( $words ) || $words === [] ) {
+		return true;
+	}
+	$fillers = array_fill_keys( fw_si_price_browse_filler_words(), true );
+	foreach ( $words as $w ) {
+		if ( ! isset( $fillers[ $w ] ) ) {
+			return false;
+		}
+	}
+	return true;
+}
+
+/**
  * Hard-filter payload product hits by NL price constraints (live WC prices).
  *
- * Non-product results are kept. Products without a readable price are dropped
- * when constraints are active.
+ * Buying-intent browse (empty leftover / fillers) is products-by-price on the API;
+ * non-product filler is not kept for that path (POOL-21). Keyword+price misses still wipe.
+ * ("everything under $100", bare "under $100"). When the leftover names a
+ * product type/keyword ("shoes under $100", "poop under $100") and no products
+ * pass the price filter, the whole payload is emptied — content must not fill
+ * in (and spell rewrites like poop→pool must not leave a lone page).
  *
  * @param array               $payload     Search payload.
  * @param array<string,mixed> $constraints Constraints bag.
@@ -524,14 +630,37 @@ function fw_si_apply_price_constraints_to_payload( array $payload, array $constr
 		}
 	}
 
-	$all = isset( $payload['all'] ) && is_array( $payload['all'] ) ? $payload['all'] : [];
-	$payload['result_count'] = count( $all );
+	$prod_n = isset( $payload['products'] ) && is_array( $payload['products'] ) ? count( $payload['products'] ) : 0;
+	$leftover = isset( $constraints['search_query'] ) ? trim( (string) $constraints['search_query'] ) : '';
+	// Keyword + price with no matching products → empty SERP (not a guide/page filler).
+	if ( $prod_n === 0 && ! fw_si_is_price_browse_leftover( $leftover ) ) {
+		foreach ( [ 'all', 'content', 'media', 'images', 'videos', 'documents', 'audio', 'products' ] as $key ) {
+			if ( isset( $payload[ $key ] ) && is_array( $payload[ $key ] ) ) {
+				$payload[ $key ] = [];
+			}
+		}
+		$payload['result_count'] = 0;
+		if ( isset( $payload['tab_visibility'] ) && is_array( $payload['tab_visibility'] ) ) {
+			foreach ( array_keys( $payload['tab_visibility'] ) as $tab ) {
+				$payload['tab_visibility'][ $tab ] = false;
+			}
+		}
+		// Drop spell banners that invented a different word (poop → pool).
+		$payload['spell_suggestion']   = '';
+		$payload['spell_applied']      = false;
+		$payload['spell_original']     = '';
+		$payload['spell_kind']         = '';
+		$payload['spell_alternatives'] = [];
+		$payload['spell_dropped']      = [];
+	} else {
+		$all = isset( $payload['all'] ) && is_array( $payload['all'] ) ? $payload['all'] : [];
+		$payload['result_count'] = count( $all );
 
-	// Tab visibility: drop products tab when empty after filter.
-	if ( isset( $payload['tab_visibility'] ) && is_array( $payload['tab_visibility'] ) ) {
-		$prod_n = isset( $payload['products'] ) && is_array( $payload['products'] ) ? count( $payload['products'] ) : 0;
-		if ( $prod_n === 0 ) {
-			$payload['tab_visibility']['products'] = false;
+		// Tab visibility: drop products tab when empty after filter.
+		if ( isset( $payload['tab_visibility'] ) && is_array( $payload['tab_visibility'] ) ) {
+			if ( $prod_n === 0 ) {
+				$payload['tab_visibility']['products'] = false;
+			}
 		}
 	}
 

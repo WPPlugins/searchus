@@ -1121,10 +1121,68 @@ function fw_si_product_facet_api_request( string $search_query ): array {
 			'max'           => $sel['max'] ?? null,
 		];
 	}
+	// The typed sentence still contains the money phrase. The API seeds the slider.
 	if ( preg_replace( '/\s+/', '', $search_query ) === '*' && current_user_can( 'manage_options' ) ) {
 		$req['admin_all'] = true;
 	}
 	return $req;
+}
+
+/**
+ * Inclusive min/max from a typed money phrase ("tents under 500 dollars"), or both null.
+ *
+ * @param string $search_query Full typed search (before price strip).
+ * @return array{min:?float,max:?float}
+ */
+function fw_si_product_facet_price_selection_from_query( string $search_query ): array {
+	$out = [ 'min' => null, 'max' => null ];
+	if ( $search_query === '' || ! function_exists( 'fw_si_parse_query_price_constraints' ) ) {
+		return $out;
+	}
+	$pc = fw_si_parse_query_price_constraints( $search_query );
+	if ( ! function_exists( 'fw_si_price_constraints_active' ) || ! fw_si_price_constraints_active( $pc ) ) {
+		return $out;
+	}
+	if ( isset( $pc['min'] ) && $pc['min'] !== null ) {
+		$out['min'] = fw_si_product_facet_clamp_price_input( (float) $pc['min'] );
+	}
+	if ( isset( $pc['max'] ) && $pc['max'] !== null ) {
+		$out['max'] = fw_si_product_facet_clamp_price_input( (float) $pc['max'] );
+	}
+	return $out;
+}
+
+/**
+ * Seed drawer price from typed NL when the shopper has not applied their own boxes yet.
+ *
+ * @param array<string,mixed>      $sel          Selection from the API.
+ * @param string                   $search_query Full typed search.
+ * @param array<string,mixed>|null $facets       Service facets section (optional).
+ * @return array<string,mixed>
+ */
+function fw_si_product_facet_seed_price_from_query( array $sel, string $search_query, $facets = null ): array {
+	// The API parsed the sentence. A miss leaves min/max empty on purpose.
+	unset( $search_query, $facets );
+	return $sel;
+}
+
+/**
+ * Keyword residue after stripping a typed money phrase, or null when none.
+ *
+ * Used so Apply / clear-price drop "under 500 dollars" from `s` once price lives on the slider.
+ *
+ * @param string $search_query Full typed search.
+ * @return string|null
+ */
+function fw_si_product_facet_query_without_price( string $search_query ): ?string {
+	if ( $search_query === '' || ! function_exists( 'fw_si_parse_query_price_constraints' ) ) {
+		return null;
+	}
+	$pc = fw_si_parse_query_price_constraints( $search_query );
+	if ( ! function_exists( 'fw_si_price_constraints_active' ) || ! fw_si_price_constraints_active( $pc ) ) {
+		return null;
+	}
+	return isset( $pc['search_query'] ) ? trim( (string) $pc['search_query'] ) : '';
 }
 
 /**
@@ -1573,6 +1631,8 @@ function fw_si_product_facet_catalog_from_api( array $facets ): array {
 		'start_cats'  => isset( $facets['start_cats'] ) && is_array( $facets['start_cats'] ) ? array_map( 'intval', $facets['start_cats'] ) : null,
 		'cat_parent'  => $cat_parent,
 		'products'    => empty( $facets['partial'] ) && isset( $facets['facts'] ) && is_array( $facets['facts'] ) ? $facets['facts'] : [],
+		// Same order as products, so a color or size change can show a card that was not on the first paint.
+		'ids'         => empty( $facets['partial'] ) && isset( $facets['set'] ) && is_array( $facets['set'] ) ? array_map( 'strval', $facets['set'] ) : [],
 		'recognized'  => isset( $facets['recognized'] ) && is_array( $facets['recognized'] ) ? $facets['recognized'] : [],
 		'leftover'    => (string) ( $facets['leftover'] ?? '' ),
 		'scope'       => (string) ( $facets['scope'] ?? '' ),
@@ -1615,6 +1675,15 @@ function fw_si_product_facet_catalog_from_api( array $facets ): array {
 			'chip_scoped'   => __( '%1$s %2$s', 'searchus' ),
 			/* translators: %s: chip text, e.g. Red */
 			'chip_remove'   => __( 'Remove %s', 'searchus' ),
+			/* translators: 1: current page, 2: total pages */
+			'page_status'   => __( 'Page %1$d of %2$d', 'searchus' ),
+			'page_prev'     => __( 'Previous', 'searchus' ),
+			'page_next'     => __( 'Next', 'searchus' ),
+			/* translators: %s: search query */
+			'doc_title'     => __( 'Search results for %s', 'searchus' ),
+			'site_name'     => get_bloginfo( 'name', 'display' ),
+			/* translators: %d: number of results */
+			'results_n'     => __( '%d Results', 'searchus' ),
 		],
 	];
 
@@ -2542,7 +2611,19 @@ function fw_si_render_product_facets_ui(
 		</button>
 	</span>
 
-	<div class="fw-si-serp-facets" data-fw-si-facets hidden>
+	<?php
+	$query_no_price = function_exists( 'fw_si_product_facet_query_without_price' )
+		? fw_si_product_facet_query_without_price( $search_query )
+		: null;
+	?>
+	<div
+		class="fw-si-serp-facets"
+		data-fw-si-facets
+		<?php if ( $query_no_price !== null ) : ?>
+		data-fw-si-query-no-price="<?php echo esc_attr( $query_no_price ); ?>"
+		<?php endif; ?>
+		hidden
+	>
 		<div class="fw-si-serp-facets__backdrop" data-fw-si-facets-close tabindex="-1"></div>
 		<div
 			class="fw-si-serp-facets__drawer"

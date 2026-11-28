@@ -336,18 +336,19 @@ function fw_si_index_single_post( $post_id, array &$index, $post = null, $synony
         if ( function_exists( 'fw_si_wc_build_product_cta_meta' ) ) {
           $meta = array_merge( $meta, fw_si_wc_build_product_cta_meta( $product, (int) $post_id ) );
         }
-        // Variant + category tokens for product-only multi-token intent (scoring ignores content/media).
-        if ( function_exists( 'fw_si_build_product_commerce_meta' ) ) {
-          $commerce = fw_si_build_product_commerce_meta( (int) $post_id );
-          if ( ! empty( $commerce ) ) {
-            $meta['commerce'] = $commerce;
-          }
-        }
         // Filterable catalog fields (price/brand/attrs/rating). Ranking does not use these.
+        // When filters.woo is present the API writes facet + commerce (step 6/7); skip the
+        // local PHP tokenizer for commerce so tokens match the site tokenizer on the API.
         if ( function_exists( 'fw_si_build_product_filter_meta' ) ) {
           $filters = fw_si_build_product_filter_meta( (int) $post_id, $product );
           if ( $filters !== [] ) {
             $meta['filters'] = $filters;
+          }
+        }
+        if ( empty( $meta['filters']['woo'] ) && function_exists( 'fw_si_build_product_commerce_meta' ) ) {
+          $commerce = fw_si_build_product_commerce_meta( (int) $post_id );
+          if ( ! empty( $commerce ) ) {
+            $meta['commerce'] = $commerce;
           }
         }
       }

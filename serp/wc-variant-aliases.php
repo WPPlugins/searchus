@@ -800,10 +800,210 @@ function fw_si_wc_get_variant_alias_map(): array {
 }
 
 /**
+ * Product-type words for this store: option phrases that collide with them must not
+ * drive color/size ranking (espresso-colored mugs for "espresso machine").
+ *
+ * Built from synonym keys, common product-type pairs, single-word categories, the last
+ * token of multi-word categories, and any leading category-slug segment shared by 2+
+ * categories (espresso from espresso-machines / espresso-cups).
+ *
+ * @return array<string,true> Normalized phrase => true.
+ */
+function fw_si_wc_product_type_words_for_option_guard(): array {
+	static $cache = null;
+	if ( is_array( $cache ) ) {
+		return $cache;
+	}
+	$out = [];
+	$add = static function ( string $phrase ) use ( &$out ): void {
+		$n = fw_si_wc_normalize_alias_phrase( $phrase );
+		if ( $n !== '' ) {
+			$out[ $n ] = true;
+		}
+	};
+
+	if ( function_exists( 'fw_si_get_synonym_map' ) ) {
+		foreach ( array_keys( (array) fw_si_get_synonym_map() ) as $key ) {
+			$add( (string) $key );
+		}
+	}
+	if ( function_exists( 'fw_si_ai_product_type_pairs' ) ) {
+		foreach ( fw_si_ai_product_type_pairs() as $singular => $plural ) {
+			$add( (string) $singular );
+			$add( (string) $plural );
+		}
+	}
+
+	// Leading slug token → distinct term IDs (need 2+ cats: espresso-machines + espresso-cups).
+	// Do not count name+slug twice, and do not treat a single green-tea / black-tea as a color block.
+	$leading_term_ids = [];
+	if ( taxonomy_exists( 'product_cat' ) ) {
+		$terms = get_terms(
+			[
+				'taxonomy'   => 'product_cat',
+				'hide_empty' => false,
+			]
+		);
+		if ( ! is_wp_error( $terms ) && is_array( $terms ) ) {
+			foreach ( $terms as $term ) {
+				if ( ! $term instanceof WP_Term ) {
+					continue;
+				}
+				$term_id = (int) $term->term_id;
+				$name_n  = fw_si_wc_normalize_alias_phrase( (string) $term->name );
+				$slug_n  = fw_si_wc_normalize_alias_phrase( str_replace( '-', ' ', (string) $term->slug ) );
+				foreach ( [ $name_n, $slug_n ] as $phrase ) {
+					if ( $phrase === '' ) {
+						continue;
+					}
+					$parts = preg_split( '/\s+/', $phrase ) ?: [];
+					$parts = array_values( array_filter( array_map( 'strval', $parts ) ) );
+					if ( $parts === [] ) {
+						continue;
+					}
+					if ( count( $parts ) === 1 ) {
+						$add( $parts[0] );
+					} else {
+						// Multi-word: last token is the product type (tea, machines, cups).
+						$add( $parts[ count( $parts ) - 1 ] );
+					}
+				}
+				// Shared leading prefix only from slug (stable), one vote per category term.
+				if ( $slug_n !== '' ) {
+					$slug_parts = preg_split( '/\s+/', $slug_n ) ?: [];
+					$slug_parts = array_values( array_filter( array_map( 'strval', $slug_parts ) ) );
+					if ( count( $slug_parts ) >= 2 ) {
+						$lead = $slug_parts[0];
+						if ( $lead !== '' ) {
+							if ( ! isset( $leading_term_ids[ $lead ] ) ) {
+								$leading_term_ids[ $lead ] = [];
+							}
+							$leading_term_ids[ $lead ][ $term_id ] = true;
+						}
+					}
+				}
+			}
+		}
+	}
+	foreach ( $leading_term_ids as $word => $ids ) {
+		if ( count( $ids ) >= 2 ) {
+			$add( (string) $word );
+		}
+	}
+
+	/**
+	 * Product-type words that must not promote color/size ranking when they appear in the query.
+	 *
+	 * @param array<string,true> $out Normalized phrase map.
+	 */
+	$out = apply_filters( 'fw_si_wc_product_type_words_for_option_guard', $out );
+	$cache = is_array( $out ) ? $out : [];
+	return $cache;
+}
+
+/**
+ * True when this option phrase is also a product-type word on the store.
+ */
+function fw_si_wc_option_phrase_is_product_type_word( string $phrase ): bool {
+	$n = fw_si_wc_normalize_alias_phrase( $phrase );
+	if ( $n === '' ) {
+		return false;
+	}
+	$types = fw_si_wc_product_type_words_for_option_guard();
+	return isset( $types[ $n ] );
+}
+
+/**
+ * Category modifiers that look like colors/options but name a product type with the trailing word.
+ * Example: green-tea → green is blocked as a color when the query also contains tea.
+ *
+ * @return array<string, array<string,true>> modifier => ( type_word => true )
+ */
+function fw_si_wc_category_modifier_type_pairs(): array {
+	static $cache = null;
+	if ( is_array( $cache ) ) {
+		return $cache;
+	}
+	$out = [];
+	if ( ! taxonomy_exists( 'product_cat' ) ) {
+		$cache = [];
+		return $cache;
+	}
+	$terms = get_terms(
+		[
+			'taxonomy'   => 'product_cat',
+			'hide_empty' => false,
+		]
+	);
+	if ( is_wp_error( $terms ) || ! is_array( $terms ) ) {
+		$cache = [];
+		return $cache;
+	}
+	foreach ( $terms as $term ) {
+		if ( ! $term instanceof WP_Term ) {
+			continue;
+		}
+		$slug_n = fw_si_wc_normalize_alias_phrase( str_replace( '-', ' ', (string) $term->slug ) );
+		if ( $slug_n === '' ) {
+			continue;
+		}
+		$parts = preg_split( '/\s+/', $slug_n ) ?: [];
+		$parts = array_values( array_filter( array_map( 'strval', $parts ) ) );
+		if ( count( $parts ) < 2 ) {
+			continue;
+		}
+		$modifier = $parts[0];
+		$type     = $parts[ count( $parts ) - 1 ];
+		if ( $modifier === '' || $type === '' || $modifier === $type ) {
+			continue;
+		}
+		if ( ! isset( $out[ $modifier ] ) ) {
+			$out[ $modifier ] = [];
+		}
+		$out[ $modifier ][ $type ] = true;
+	}
+	/**
+	 * Modifier → product-type pairs for option-guard (e.g. green → tea).
+	 *
+	 * @param array<string, array<string,true>> $out Map.
+	 */
+	$out   = apply_filters( 'fw_si_wc_category_modifier_type_pairs', $out );
+	$cache = is_array( $out ) ? $out : [];
+	return $cache;
+}
+
+/**
+ * True when phrase looks like a color/option but is naming a product type present in the query
+ * (green in "green tea" via green-tea category; not green in "green hoodie").
+ */
+function fw_si_wc_option_phrase_blocked_as_category_modifier( string $phrase, string $q_norm ): bool {
+	$n = fw_si_wc_normalize_alias_phrase( $phrase );
+	if ( $n === '' || $q_norm === '' ) {
+		return false;
+	}
+	$pairs = fw_si_wc_category_modifier_type_pairs();
+	if ( empty( $pairs[ $n ] ) ) {
+		return false;
+	}
+	foreach ( $pairs[ $n ] as $type_word => $_true ) {
+		$type_word = (string) $type_word;
+		if ( $type_word === '' ) {
+			continue;
+		}
+		if ( preg_match( '/(?:^|\s)' . preg_quote( $type_word, '/' ) . '(?:\s|$)/', $q_norm ) ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/**
  * Search query → candidate WooCommerce attribute option slugs from the alias map.
  *
  * Longest phrase first (extra extra large before extra large / large).
  * Single-token synonyms that look like slugs expand so both 2xl and xxl can match stock.
+ * Phrases that are also product-type words on this store are skipped so "espresso machine"
+ * does not promote espresso-colored products.
  *
  * @param string $query Search query.
  * @return array<string,true> Map of slug => true.
@@ -880,6 +1080,14 @@ function fw_si_wc_query_variant_option_slugs( string $query ): array {
 				continue;
 			}
 		}
+		// Product-type word in the query (espresso, boot): not a color/size filter.
+		if ( fw_si_wc_option_phrase_is_product_type_word( (string) $phrase ) ) {
+			continue;
+		}
+		// Category modifier + type in query (green + tea via green-tea): not a color filter.
+		if ( fw_si_wc_option_phrase_blocked_as_category_modifier( (string) $phrase, $q_norm ) ) {
+			continue;
+		}
 		foreach ( $phrase_to_slugs[ $phrase ] as $slug ) {
 			$add_slug( $wanted, (string) $slug );
 		}
@@ -936,7 +1144,14 @@ function fw_si_wc_query_variant_option_slugs( string $query ): array {
 
 	// Option labels themselves: "16 oz" → Grande 16 oz (grande-16-oz) without a dedicated alias line.
 	foreach ( fw_si_wc_query_slugs_from_attribute_terms( $q_norm ) as $term_slug => $_true ) {
-		$add_slug( $wanted, (string) $term_slug );
+		$term_slug = (string) $term_slug;
+		if ( fw_si_wc_option_phrase_is_product_type_word( $term_slug ) ) {
+			continue;
+		}
+		if ( fw_si_wc_option_phrase_blocked_as_category_modifier( $term_slug, $q_norm ) ) {
+			continue;
+		}
+		$add_slug( $wanted, $term_slug );
 	}
 
 	/**

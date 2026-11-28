@@ -915,6 +915,7 @@
     var payloadEl = qs(shell, '[data-fw-si-facets-payload]');
     var lastFocus = null;
     var facts = [];
+    var poolIds = [];
     var i18n = {};
     var recognized = [];
     var leftover = '';
@@ -924,12 +925,28 @@
     var startCats = null;
     // Applied options that limit only some of the checked categories (box key → category ids), for the chips.
     var appliesAtLoad = {};
+    // Pins from the download, kept after the drawer rebuilds groupPins from the boxes.
+    var loadPins = {};
+    var matchCards = [];
+    var localPage = 1;
+    // The server's first page, so Next adds the rest without reshuffling those cards.
+    var serverFirst = [];
+    var originKey = '';
+    try {
+      var initialPage = parseInt(new URL(window.location.href).searchParams.get('fw_page') || '1', 10);
+      if (initialPage > 0) {
+        localPage = initialPage;
+      }
+    } catch (errPage) {
+      localPage = 1;
+    }
 
     if (payloadEl) {
       try {
         var payload = JSON.parse(payloadEl.textContent || '{}');
         if (payload && payload.index) {
           facts = payload.index.compact ? decodeFacts(payload.index.products) : payload.index.products || [];
+          poolIds = payload.index.ids || [];
           i18n = payload.index.i18n || {};
           setMoneyFormat(i18n.money_1, i18n.money_1000);
           recognized = payload.index.recognized || [];
@@ -939,7 +956,8 @@
           catParent = payload.index.cat_parent || {};
           startCats = payload.index.start_cats || null;
           appliesAtLoad = payload.index.applies || {};
-          groupPins = payload.index.pins || {};
+          loadPins = payload.index.pins || {};
+          groupPins = loadPins;
           groupCats = payload.index.groups || [];
         }
       } catch (err) {
@@ -1057,8 +1075,24 @@
     var searchInput = qs(root, '#fw-si-serp-search-input') || document.getElementById('fw-si-serp-search-input');
     var queryHidden = form ? qs(form, 'input[name="s"]') : null;
     var typedQuery = queryHidden ? queryHidden.value : searchInput ? searchInput.value : '';
+    // Typed money ("under 500 dollars") lives on the price slider; drop it from Apply/`s` so NL does not re-cap.
+    var queryNoPrice = shell.getAttribute('data-fw-si-query-no-price');
+    if (queryNoPrice !== null) {
+      typedQuery = queryNoPrice;
+      if (queryHidden) {
+        queryHidden.value = queryNoPrice;
+      }
+    }
     var emptyActive = false;
     var focusBoxOnClose = false;
+
+    function applyQueryWithoutPrice() {
+      if (queryNoPrice === null) {
+        return;
+      }
+      typedQuery = queryNoPrice;
+      setQuery(queryNoPrice);
+    }
 
     function isOpen() {
       return !shell.hasAttribute('hidden');
@@ -1377,6 +1411,8 @@
       });
       if (catPhrases.length >= 2) {
         var kept = tidy(removeUncheckedWords(text));
+        // "red shoes and blue hats" with shoes removed leaves a dangling "and".
+        kept = kept.replace(/^(?:and|or)\b\s+/i, '').replace(/\s+\b(?:and|or)$/i, '').replace(/\s+/g, ' ').trim();
         return { text: kept, own: kept };
       }
       // Words that matched nothing are not kept: "nike shoes" with Shoes unchecked leaves nothing to search.
@@ -1501,7 +1537,7 @@
     }
 
     /** No boxes checked and no words left: nothing to show, so ask for a new search (no request is made). */
-    function enterEmpty() {
+    function enterEmpty(record) {
       emptyActive = true;
       setQuery('');
       appliedAtLoad = { cats: [], filters: [] };
@@ -1522,6 +1558,10 @@
         focusBoxOnClose = true;
       } else if (searchInput) {
         searchInput.focus({ preventScroll: true });
+      }
+      paintTitle('', 0);
+      if (record && window.history && window.history.pushState) {
+        window.history.pushState(takeSnap(), '', emptyUrl());
       }
     }
 
@@ -2230,6 +2270,7 @@
             e.preventDefault();
             if (item.price) {
               resetPrice();
+              applyQueryWithoutPrice();
             } else {
               item.inputs.forEach(function (el) {
                 el.checked = false;
@@ -2322,6 +2363,304 @@
       }
     }
 
+    function canLocal() {
+      return !!(poolIds.length && poolIds.length === facts.length && scope && qs(root, '.fw-si-serp-results'));
+    }
+
+    function perPageValue() {
+      var sel = document.getElementById('fw-si-serp-per-page');
+      var n = sel ? parseInt(sel.value, 10) : 0;
+      if (!n && form) {
+        var hidden = qs(form, '[name="per_page"]');
+        n = hidden ? parseInt(hidden.value, 10) : 0;
+      }
+      return n > 0 ? n : 6;
+    }
+
+    function syncPerPage() {
+      var sel = document.getElementById('fw-si-serp-per-page');
+      var hidden = form ? qs(form, '[name="per_page"]') : null;
+      if (sel && hidden) {
+        hidden.value = sel.value;
+      }
+    }
+
+    /** Categories a checked filter was paired with. An empty list means it is not tied to one category. */
+    function filterCats(el) {
+      var pin = parseInt(el.getAttribute('data-fw-si-pin-cat') || '0', 10);
+      if (pin > 0) {
+        return [pin];
+      }
+      var key = boxKey(el);
+      var fromApply = appliesAtLoad[key];
+      var fromPin = loadPins[key];
+      var src = fromApply && fromApply.length ? fromApply : fromPin;
+      if (!src || !src.length) {
+        return [];
+      }
+      var out = [];
+      for (var i = 0; i < src.length; i++) {
+        out.push(parseInt(src[i], 10));
+      }
+      return out;
+    }
+
+    /**
+     * Unchecking a category drops the filters that belonged to it.
+     * Unchecking the last category also drops the price and every remaining filter.
+     */
+    function releaseFiltersForUncheckedCats() {
+      if (!form || !appliedAtLoad || !appliedAtLoad.cats || !appliedAtLoad.cats.length) {
+        return;
+      }
+      var checkedCats = {};
+      qsa(form, 'input[data-fw-si-facet="cat"]:checked').forEach(function (el) {
+        checkedCats[String(parseInt(el.value, 10))] = true;
+      });
+      var anyCat = keysOf(checkedCats).length > 0;
+      qsa(form, 'input[data-fw-si-facet="attr"], input[data-fw-si-facet="size"]').forEach(function (el) {
+        if (!el.checked) {
+          return;
+        }
+        var cats = filterCats(el);
+        if (!cats.length) {
+          if (!anyCat) {
+            el.checked = false;
+          }
+          return;
+        }
+        var still = false;
+        for (var i = 0; i < cats.length; i++) {
+          if (checkedCats[String(cats[i])]) {
+            still = true;
+          }
+        }
+        if (!still) {
+          el.checked = false;
+        }
+      });
+      if (!anyCat) {
+        resetPrice();
+      }
+      qsa(shell, '[data-fw-si-ms]').forEach(refreshMs);
+    }
+
+    function collectMatches() {
+      var results = qs(root, '.fw-si-serp-results');
+      if (!results || !canLocal()) {
+        return null;
+      }
+      syncBoxPins();
+      var sel = currentSelection();
+      var usedScope = resultScope(facts, sel);
+      var cards = {};
+      qsa(results, '[data-fw-result-id]').forEach(function (el) {
+        cards[el.getAttribute('data-fw-result-id')] = el;
+      });
+      var ordered = [];
+      for (var i = 0; i < facts.length; i++) {
+        if (!checkFact(facts[i], sel, '', usedScope)) {
+          continue;
+        }
+        var id = String(poolIds[i]);
+        if (!cards[id]) {
+          return null;
+        }
+        ordered.push(cards[id]);
+      }
+      if (originKey && selectionKey() === originKey && serverFirst.length) {
+        var byId = {};
+        ordered.forEach(function (el) {
+          byId[el.getAttribute('data-fw-result-id')] = el;
+        });
+        var merged = [];
+        var seen = {};
+        serverFirst.forEach(function (sid) {
+          if (byId[sid]) {
+            merged.push(byId[sid]);
+            seen[sid] = true;
+          }
+        });
+        ordered.forEach(function (el) {
+          var eid = el.getAttribute('data-fw-result-id');
+          if (!seen[eid]) {
+            merged.push(el);
+          }
+        });
+        return merged;
+      }
+      return ordered;
+    }
+
+    function selectionKey() {
+      var checks = [];
+      if (form) {
+        qsa(form, 'input[data-fw-si-facet]').forEach(function (el) {
+          checks.push(el.checked ? '1' : '0');
+        });
+      }
+      var minEl = form ? qs(form, '[data-fw-si-price-min]') : null;
+      var maxEl = form ? qs(form, '[data-fw-si-price-max]') : null;
+      return checks.join('') + '|' + (minEl ? minEl.value : '') + '|' + (maxEl ? maxEl.value : '');
+    }
+
+    function paintTitle(text, total) {
+      var site = i18n.site_name || '';
+      if (!text) {
+        if (site) {
+          document.title = site;
+        }
+      } else {
+        var part = (i18n.doc_title || 'Search results for %s').replace('%s', text);
+        document.title = site ? part + ' | ' + site : part;
+      }
+      var qEl = qs(root, '.fw-si-serp-heading-query');
+      if (qEl) {
+        qEl.textContent = text;
+      }
+      var heading = qs(root, '.fw-si-serp-heading');
+      if (heading && total != null && heading.firstChild && heading.firstChild.nodeType === 3) {
+        heading.firstChild.nodeValue = heading.firstChild.nodeValue.replace(/^\s*\d[\d,.]*\s*/, String(total) + ' ');
+      }
+      var bottom = qs(root, '.fw-si-serp-pagination-bottom .fw-si-serp-result-count');
+      if (bottom && total != null) {
+        bottom.textContent = (i18n.results_n || '%d Results').replace('%d', String(total));
+      }
+    }
+
+    function emptyUrl() {
+      var action = form ? form.getAttribute('action') || window.location.href : window.location.href;
+      var url;
+      try {
+        url = new URL(action, window.location.href);
+      } catch (err) {
+        return window.location.href;
+      }
+      if (url.protocol !== window.location.protocol) {
+        url.protocol = window.location.protocol;
+      }
+      url.search = '';
+      var view = form ? qs(form, '[name="view"]') : null;
+      if (view && view.value) {
+        url.searchParams.set('view', view.value);
+      }
+      return url.toString();
+    }
+
+    function takeSnap() {
+      var checks = [];
+      if (form) {
+        qsa(form, 'input[data-fw-si-facet]').forEach(function (el) {
+          checks.push(el.checked ? 1 : 0);
+        });
+      }
+      var minEl = form ? qs(form, '[data-fw-si-price-min]') : null;
+      var maxEl = form ? qs(form, '[data-fw-si-price-max]') : null;
+      return {
+        fwSi: 1,
+        q: searchInput ? searchInput.value : '',
+        page: localPage,
+        per: perPageValue(),
+        checks: checks,
+        min: minEl ? minEl.value : '',
+        max: maxEl ? maxEl.value : '',
+        empty: !!emptyActive
+      };
+    }
+
+    function leaveEmpty() {
+      if (!emptyActive) {
+        return;
+      }
+      emptyActive = false;
+      qsa(root, '[data-fw-si-empty-hidden]').forEach(function (el) {
+        el.style.removeProperty('display');
+        el.removeAttribute('data-fw-si-empty-hidden');
+      });
+      hidePrompt();
+    }
+
+    function ensurePagers() {
+      qsa(root, '.fw-si-serp-pagination').forEach(function (nav) {
+        var status = qs(nav, '.fw-si-serp-pagination__status');
+        if (!qs(nav, '.fw-si-serp-pagination__link--prev')) {
+          var prev = document.createElement('a');
+          prev.className = 'fw-si-serp-pagination__link fw-si-serp-pagination__link--prev';
+          prev.href = '#';
+          prev.textContent = i18n.page_prev || 'Previous';
+          nav.insertBefore(prev, status || nav.firstChild);
+        }
+        if (!status) {
+          status = document.createElement('span');
+          status.className = 'fw-si-serp-pagination__status';
+          nav.appendChild(status);
+        }
+        if (!qs(nav, '.fw-si-serp-pagination__link--next')) {
+          var next = document.createElement('a');
+          next.className = 'fw-si-serp-pagination__link fw-si-serp-pagination__link--next';
+          next.href = '#';
+          next.textContent = i18n.page_next || 'Next';
+          nav.appendChild(next);
+        }
+      });
+    }
+
+    /** Show one page of the downloaded matches. record pushes a history entry for this page. */
+    function paintLocalPage(record) {
+      var results = qs(root, '.fw-si-serp-results');
+      if (!results) {
+        return;
+      }
+      ensurePagers();
+      var per = perPageValue();
+      var pages = Math.max(1, Math.ceil((matchCards.length || 0) / per));
+      if (localPage > pages) {
+        localPage = pages;
+      }
+      if (localPage < 1) {
+        localPage = 1;
+      }
+      var start = (localPage - 1) * per;
+      var show = {};
+      var i;
+      for (i = start; i < start + per && i < matchCards.length; i++) {
+        show[matchCards[i].getAttribute('data-fw-result-id')] = true;
+      }
+      qsa(results, '[data-fw-result-id]').forEach(function (el) {
+        if (show[el.getAttribute('data-fw-result-id')]) {
+          el.hidden = false;
+          el.style.removeProperty('display');
+          el.classList.remove('fw-si-serp-result--lazy');
+          el.classList.remove('fw-si-serp-result--pool-held');
+        } else {
+          el.hidden = true;
+          el.classList.add('fw-si-serp-result--pool-held');
+          el.style.setProperty('display', 'none', 'important');
+        }
+      });
+      for (i = start; i < start + per && i < matchCards.length; i++) {
+        results.appendChild(matchCards[i]);
+      }
+      var label = (i18n.page_status || 'Page %1$d of %2$d').replace('%1$d', String(localPage)).replace('%2$d', String(pages));
+      qsa(root, '.fw-si-serp-pagination__status').forEach(function (status) {
+        status.textContent = label;
+      });
+      qsa(root, '.fw-si-serp-pagination__link--prev').forEach(function (link) {
+        link.hidden = localPage <= 1;
+      });
+      qsa(root, '.fw-si-serp-pagination__link--next').forEach(function (link) {
+        link.hidden = localPage >= pages;
+      });
+      paintTitle(searchInput ? searchInput.value : '', matchCards.length);
+      if (record && window.history && window.history.pushState) {
+        syncPerPage();
+        var dest = buildApplyUrl();
+        if (dest) {
+          window.history.pushState(takeSnap(), '', dest);
+        }
+      }
+    }
+
     /**
      * Build a shareable results URL from the current drawer state.
      * Uses CSV params (not fw_fcat[]) for reliable WordPress round-trips.
@@ -2336,6 +2675,10 @@
         url = new URL(action, window.location.href);
       } catch (err) {
         return '';
+      }
+      // The form action can be https while this page is http. replaceState rejects a different protocol.
+      if (url.protocol !== window.location.protocol) {
+        url.protocol = window.location.protocol;
       }
 
       var drop = [];
@@ -2421,6 +2764,9 @@
         if (byFamily.hat.length) {
           url.searchParams.set('fw_fsz_hat', byFamily.hat.join(','));
         }
+        if (localPage > 1) {
+          url.searchParams.set('fw_page', String(localPage));
+        }
 
         var pinInputs = qsa(form, 'input[data-fw-si-pin-cat]');
         if (pinInputs.length) {
@@ -2475,28 +2821,302 @@
       return url.toString();
     }
 
+    /** A stand-in card has only the stripped price. The shopper should get the real dropdowns and button. */
+    function actionsReady(el) {
+      if (!el) {
+        return false;
+      }
+      var priceOnly = el.querySelector('.fw-si-serp-product-price') &&
+        !el.querySelector('.fw-si-serp-product-btn') &&
+        !el.querySelector('[data-fw-si-variable-product]') &&
+        !el.querySelector('.fw-si-serp-product-oos');
+      return !priceOnly;
+    }
+
+    function sliceReady(list, page) {
+      var per = perPageValue();
+      var start = (page - 1) * per;
+      var i;
+      for (i = start; i < start + per && i < list.length; i++) {
+        if (!actionsReady(list[i])) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    /** No color, size, or price left: the address is the same one typing the sentence would open. */
+    function onlyCategoryLeft() {
+      if (!form || qs(form, 'input[data-fw-si-facet="attr"]:checked, input[data-fw-si-facet="size"]:checked')) {
+        return false;
+      }
+      var price = readSelection(form);
+      return price.min == null && price.max == null;
+    }
+
+    function plainSearchUrl(text) {
+      var searchForm = searchInput && searchInput.form;
+      var action = (searchForm && searchForm.getAttribute('action')) || window.location.pathname;
+      var url;
+      try {
+        url = new URL(action, window.location.href);
+      } catch (err) {
+        return '';
+      }
+      if (url.protocol !== window.location.protocol) {
+        url.protocol = window.location.protocol;
+      }
+      url.search = '';
+      ['view', 'per_page', 'fw_scope'].forEach(function (name) {
+        var el = searchForm ? qs(searchForm, '[name="' + name + '"]') : null;
+        if (el && String(el.value || '').trim() !== '') {
+          url.searchParams.set(name, el.value);
+        }
+      });
+      text = String(text || '').replace(/\s+/g, ' ').trim();
+      if (text !== '') {
+        url.searchParams.set('s', text);
+      }
+      return url.toString();
+    }
+
+    /**
+     * Card Color/Size dropdowns were baked from the first search ("jackets m" → Size M).
+     * After a local filter change, match them to the boxes still checked. Clearing M must
+     * put Size back to Select Size; checking only Blue should select Blue when the card has it.
+     */
+    function syncCardSelectsToFilters() {
+      if (!form || !root) {
+        return;
+      }
+      var sel = currentSelection();
+      var sizeSlugs = [];
+      ['size_apparel', 'size_footwear', 'size_hat'].forEach(function (k) {
+        (sel[k] || []).forEach(function (s) {
+          var v = String(s || '').toLowerCase();
+          if (v && sizeSlugs.indexOf(v) === -1) {
+            sizeSlugs.push(v);
+          }
+        });
+      });
+      var attrWanted = {};
+      keysOf(sel.attrs || {}).forEach(function (tax) {
+        attrWanted[String(tax).toLowerCase()] = (sel.attrs[tax] || []).map(function (s) {
+          return String(s || '').toLowerCase();
+        }).filter(Boolean);
+      });
+      function optionValue(selectEl, want) {
+        if (!want) {
+          return '';
+        }
+        var opts = selectEl.options || [];
+        var i;
+        for (i = 0; i < opts.length; i++) {
+          if (String(opts[i].value || '').toLowerCase() === want) {
+            return opts[i].value;
+          }
+        }
+        return '';
+      }
+      function wantedForKey(key) {
+        var raw = String(key || '');
+        var low = raw.toLowerCase();
+        if (/size/.test(low)) {
+          return sizeSlugs.slice();
+        }
+        var tax = low.replace(/^attribute_/, '');
+        if (attrWanted[tax]) {
+          return attrWanted[tax];
+        }
+        if (attrWanted[low]) {
+          return attrWanted[low];
+        }
+        // pa_color vs color
+        var hit = null;
+        keysOf(attrWanted).forEach(function (t) {
+          if (hit) {
+            return;
+          }
+          if (t === tax || tax === 'pa_' + t || t === 'pa_' + tax || tax.indexOf(t) !== -1) {
+            hit = attrWanted[t];
+          }
+        });
+        return hit || [];
+      }
+      qsa(root, '[data-fw-si-variable-product] .fw-si-serp-var-select').forEach(function (selectEl) {
+        var key = selectEl.getAttribute('data-attr-key') || '';
+        var wanted = wantedForKey(key);
+        var cur = String(selectEl.value || '').toLowerCase();
+        var next = '';
+        if (wanted.length === 1) {
+          next = optionValue(selectEl, wanted[0]);
+        } else if (wanted.length > 1 && cur && wanted.indexOf(cur) !== -1) {
+          next = selectEl.value;
+        } else {
+          next = '';
+        }
+        if (String(selectEl.value || '') === String(next || '')) {
+          return;
+        }
+        selectEl.value = next;
+        if (typeof Event === 'function') {
+          selectEl.dispatchEvent(new Event('change', { bubbles: true }));
+        } else if (document.createEvent) {
+          var ev = document.createEvent('HTMLEvents');
+          ev.initEvent('change', true, false);
+          selectEl.dispatchEvent(ev);
+        }
+      });
+    }
+
+    /**
+     * Show one page of the products in this download that match the boxes. Returns false when a
+     * matching product has no card yet, or the page would show a price stand-in, so Apply loads
+     * a real page. opts.record pushes history. opts.keepPage keeps the page from a Back or Forward entry.
+     */
+    function applyDownloaded(text, opts) {
+      opts = opts || {};
+      if (!canLocal()) {
+        return false;
+      }
+      leaveEmpty();
+      var ordered = collectMatches();
+      if (!ordered) {
+        return false;
+      }
+      matchCards = ordered;
+      localPage = opts.keepPage ? opts.page || localPage : 1;
+      if (!sliceReady(matchCards, localPage)) {
+        return false;
+      }
+      if (searchInput) {
+        searchInput.value = text;
+        searchInput.defaultValue = text;
+      }
+      if (queryHidden) {
+        queryHidden.value = text;
+        queryHidden.defaultValue = text;
+      }
+      typedQuery = text;
+      serverQuery = text;
+      qsa(form, 'input').forEach(function (el) {
+        if (el.type === 'checkbox' || el.type === 'radio') {
+          el.defaultChecked = el.checked;
+        } else if (el.type === 'number' || el.type === 'range' || el.type === 'text' || el.type === 'hidden') {
+          el.defaultValue = el.value;
+        }
+      });
+      appliedAtLoad = {
+        cats: catInputs().filter(function (el) {
+          return el.checked;
+        }),
+        filters: appliedFilters()
+      };
+      renderResultChips();
+      close();
+      if (applyBtn) {
+        applyBtn.disabled = false;
+        applyBtn.removeAttribute('aria-busy');
+        applyBtn.textContent = (i18n && i18n.apply) || 'Apply filters';
+      }
+      paintLocalPage(!!opts.record);
+      syncCardSelectsToFilters();
+      return true;
+    }
+
+    function restoreSnap(snap) {
+      if (!snap || !form) {
+        return;
+      }
+      var inputs = qsa(form, 'input[data-fw-si-facet]');
+      if (snap.checks && snap.checks.length === inputs.length) {
+        inputs.forEach(function (el, i) {
+          el.checked = !!snap.checks[i];
+        });
+      }
+      var minEl = qs(form, '[data-fw-si-price-min]');
+      var maxEl = qs(form, '[data-fw-si-price-max]');
+      if (minEl && snap.min != null) {
+        minEl.value = snap.min;
+      }
+      if (maxEl && snap.max != null) {
+        maxEl.value = snap.max;
+      }
+      var sel = document.getElementById('fw-si-serp-per-page');
+      if (sel && snap.per) {
+        sel.value = String(snap.per);
+      }
+      syncPerPage();
+      qsa(shell, '[data-fw-si-ms]').forEach(refreshMs);
+      localPage = snap.page || 1;
+      if (snap.empty || (!snap.q && snap.checks && snap.checks.indexOf(1) === -1)) {
+        if (searchInput) {
+          searchInput.value = '';
+          searchInput.defaultValue = '';
+        }
+        if (queryHidden) {
+          queryHidden.value = '';
+          queryHidden.defaultValue = '';
+        }
+        typedQuery = '';
+        serverQuery = '';
+        if (!emptyActive) {
+          enterEmpty(false);
+        }
+        return;
+      }
+      applyDownloaded(snap.q || '', { record: false, keepPage: true, page: snap.page || 1 });
+    }
+
     if (form) {
       form.addEventListener('submit', function (e) {
         hidePending();
+        // Price phrase already moved onto the slider — do not keep it in `s` on Apply.
+        if (queryNoPrice !== null) {
+          typedQuery = queryNoPrice;
+        }
+        // Unchecking a category drops the filters that belonged to it before the box is rewritten.
+        releaseFiltersForUncheckedCats();
         // The search box changes only when filters are applied: drop words whose boxes are unchecked.
         var text = queryFromBoxes();
         var anyChecked = !!qs(form, 'input[data-fw-si-facet]:checked');
+        var priceOn = false;
+        var priceSel = readSelection(form);
+        if (priceSel.min != null || priceSel.max != null) {
+          priceOn = true;
+        }
         // Nothing checked and no words left: the empty state, with no request.
-        if (!anyChecked && text === '') {
+        if (!anyChecked && !priceOn && text === '') {
           e.preventDefault();
           if (!emptyActive) {
-            enterEmpty();
+            enterEmpty(true);
           }
           openState = drawerState();
           close();
           return;
         }
+        e.preventDefault();
+        // The named categories are already on the page. A color, size, or price change filters
+        // those cards when the page already has their dropdowns. Dropping the color, so the
+        // sentence is just "shoes", loads that search. A price stand-in never stays on screen.
+        var boxNow = searchInput ? String(searchInput.value || '').replace(/\s+/g, ' ').trim().toLowerCase() : '';
+        var boxWas = serverQuery !== null ? String(serverQuery).replace(/\s+/g, ' ').trim().toLowerCase() : boxNow;
+        if (boxNow === boxWas) {
+          var orderedTry = canLocal() ? collectMatches() : null;
+          if (orderedTry && sliceReady(orderedTry, 1)) {
+            if (queryHidden) {
+              queryHidden.value = text;
+            }
+            if (applyDownloaded(text, { record: true })) {
+              return;
+            }
+          }
+        }
         setQuery(text);
-        var dest = buildApplyUrl();
+        var dest = boxNow === boxWas && onlyCategoryLeft() ? plainSearchUrl(text) : buildApplyUrl();
         if (!dest) {
           return;
         }
-        e.preventDefault();
         // Show the page is loading and ignore repeat clicks. (Chips on the results page apply with the drawer closed.)
         if (applyBtn) {
           if (applyBtn.disabled) {
@@ -2509,6 +3129,82 @@
         window.location.assign(dest);
       });
     }
+
+    // Next and Previous turn the downloaded list. A per-page change reslices it.
+    root.addEventListener('click', function (e) {
+      var link = e.target && e.target.closest ? e.target.closest('a.fw-si-serp-pagination__link') : null;
+      if (!link || !canLocal()) {
+        return;
+      }
+      var ordered = matchCards.length ? matchCards : collectMatches();
+      if (!ordered) {
+        return;
+      }
+      matchCards = ordered;
+      var pages = Math.max(1, Math.ceil(matchCards.length / perPageValue()));
+      var prev = link.classList.contains('fw-si-serp-pagination__link--prev');
+      var nextPage = localPage + (prev ? -1 : 1);
+      if (nextPage < 1 || nextPage > pages) {
+        e.preventDefault();
+        return;
+      }
+      // The next slice is a price stand-in. Follow the link so the server paints dropdowns and a button.
+      if (!sliceReady(matchCards, nextPage)) {
+        var href = link.getAttribute('href') || '';
+        if (!href || href === '#') {
+          e.preventDefault();
+          localPage = nextPage;
+          syncPerPage();
+          var pageDest = buildApplyUrl();
+          if (pageDest) {
+            window.location.assign(pageDest);
+          }
+        }
+        return;
+      }
+      e.preventDefault();
+      localPage = nextPage;
+      paintLocalPage(true);
+    });
+    // The select calls form.submit(), which does not fire a submit listener, so the change is handled here.
+    qsa(root, '.fw-si-serp-per-page-form select[name="per_page"]').forEach(function (sel) {
+      sel.onchange = function () {
+        var ordered = canLocal() ? collectMatches() : null;
+        syncPerPage();
+        if (!ordered || !sliceReady(ordered, 1)) {
+          if (sel.form) {
+            sel.form.submit();
+          }
+          return;
+        }
+        matchCards = ordered;
+        localPage = 1;
+        paintLocalPage(true);
+      };
+    });
+    if (!serverFirst.length) {
+      var firstResults = qs(root, '.fw-si-serp-results');
+      if (firstResults) {
+        qsa(firstResults, '[data-fw-result-id]').forEach(function (el) {
+          if (!el.hidden && el.style.display !== 'none') {
+            serverFirst.push(el.getAttribute('data-fw-result-id'));
+          }
+        });
+      }
+      originKey = selectionKey();
+    }
+    if (window.history && window.history.replaceState) {
+      window.history.replaceState(takeSnap(), '', window.location.href);
+    }
+    window.addEventListener('popstate', function (ev) {
+      if (!document.body.contains(shell) || !canLocal()) {
+        return;
+      }
+      if (!ev.state || !ev.state.fwSi) {
+        return;
+      }
+      restoreSnap(ev.state);
+    });
   }
 
   function boot(ev) {

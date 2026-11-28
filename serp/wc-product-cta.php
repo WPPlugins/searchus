@@ -437,69 +437,92 @@ function fw_si_wc_build_serp_variation_matrix( $product, int $parent_id, string 
   }
 
   $preselect = [];
-  $grouped   = fw_si_wc_grouped_preselect( $parent_id );
-  if ( is_array( $grouped ) ) {
-    $wanted_color   = $grouped['color'];
-    $wanted_options = $grouped['size'];
+  $wanted_color   = [];
+  $wanted_options = [];
+  // Pool response: service already named the option slugs per product. Do not re-parse the query (N2).
+  $api_map = $GLOBALS['fw_si_api_preselect'] ?? null;
+  if ( is_array( $api_map ) ) {
+    $api_row = [];
+    if ( isset( $api_map[ (string) $parent_id ] ) && is_array( $api_map[ (string) $parent_id ] ) ) {
+      $api_row = $api_map[ (string) $parent_id ];
+    }
+    foreach ( $api_row as $api_key => $api_slug ) {
+      $api_key  = (string) $api_key;
+      $api_slug = (string) $api_slug;
+      if ( $api_key === '' || $api_slug === '' ) {
+        continue;
+      }
+      if ( $api_key === 'size' || fw_si_wc_attr_key_is_size( $api_key ) ) {
+        $wanted_options[ $api_slug ] = true;
+      } elseif ( fw_si_wc_attr_key_is_color( $api_key ) ) {
+        $wanted_color[ $api_slug ] = true;
+      } else {
+        $wanted_options[ $api_slug ] = true;
+      }
+    }
   } else {
-    // Shopping drawer selection from the service wins over local alias re-parse (N2/N5).
-    // Otherwise "navy" can preselect Blue via aliases while the drawer correctly checked Navy.
-    $wanted_color   = [];
-    $wanted_options = [];
-    $facet_sel      = function_exists( 'fw_si_parse_product_facet_selection' ) ? fw_si_parse_product_facet_selection() : [];
-    $from_facets    = false;
-    if ( ! empty( $facet_sel['attrs'] ) && is_array( $facet_sel['attrs'] ) ) {
-      foreach ( $facet_sel['attrs'] as $facet_tax => $facet_slugs ) {
-        if ( ! is_array( $facet_slugs ) ) {
-          continue;
-        }
-        $is_color = fw_si_wc_attr_key_is_color( (string) $facet_tax );
-        foreach ( $facet_slugs as $facet_slug ) {
-          $facet_slug = (string) $facet_slug;
-          if ( $facet_slug === '' ) {
+    $grouped = fw_si_wc_grouped_preselect( $parent_id );
+    if ( is_array( $grouped ) ) {
+      $wanted_color   = $grouped['color'];
+      $wanted_options = $grouped['size'];
+    } else {
+      // Shopping drawer selection from the service wins over local alias re-parse (N2/N5).
+      // Otherwise "navy" can preselect Blue via aliases while the drawer correctly checked Navy.
+      $facet_sel   = function_exists( 'fw_si_parse_product_facet_selection' ) ? fw_si_parse_product_facet_selection() : [];
+      $from_facets = false;
+      if ( ! empty( $facet_sel['attrs'] ) && is_array( $facet_sel['attrs'] ) ) {
+        foreach ( $facet_sel['attrs'] as $facet_tax => $facet_slugs ) {
+          if ( ! is_array( $facet_slugs ) ) {
             continue;
           }
-          $from_facets = true;
-          if ( $is_color ) {
-            $wanted_color[ $facet_slug ] = true;
-          } else {
+          $is_color = fw_si_wc_attr_key_is_color( (string) $facet_tax );
+          foreach ( $facet_slugs as $facet_slug ) {
+            $facet_slug = (string) $facet_slug;
+            if ( $facet_slug === '' ) {
+              continue;
+            }
+            $from_facets = true;
+            if ( $is_color ) {
+              $wanted_color[ $facet_slug ] = true;
+            } else {
+              $wanted_options[ $facet_slug ] = true;
+            }
+          }
+        }
+      }
+      foreach ( [ 'size_apparel', 'size_footwear', 'size_hat' ] as $size_key ) {
+        if ( empty( $facet_sel[ $size_key ] ) || ! is_array( $facet_sel[ $size_key ] ) ) {
+          continue;
+        }
+        foreach ( $facet_sel[ $size_key ] as $facet_slug ) {
+          $facet_slug = (string) $facet_slug;
+          if ( $facet_slug !== '' ) {
+            $from_facets = true;
             $wanted_options[ $facet_slug ] = true;
           }
         }
       }
-    }
-    foreach ( [ 'size_apparel', 'size_footwear', 'size_hat' ] as $size_key ) {
-      if ( empty( $facet_sel[ $size_key ] ) || ! is_array( $facet_sel[ $size_key ] ) ) {
-        continue;
-      }
-      foreach ( $facet_sel[ $size_key ] as $facet_slug ) {
-        $facet_slug = (string) $facet_slug;
-        if ( $facet_slug !== '' ) {
-          $from_facets = true;
-          $wanted_options[ $facet_slug ] = true;
+      if ( ! $from_facets ) {
+        $wanted_color   = fw_si_wc_query_color_slugs( $query );
+        // Same alias map as colors: any buyable variation option the query named (size, storage, material, …).
+        $wanted_options = fw_si_wc_query_size_slugs( $query );
+      } else {
+        // Facets win on the drawer (N5), but typed variation words must still preselect.
+        // A Roast chip ("blonde") is not a Size/Grind dim — without this merge,
+        // "willow blonde espresso" leaves Grind on "Select Grind" and "1 pound" never picks 1 lb.
+        // Same shape as the non-facet path: both helpers return the full option-slug map;
+        // the color loop only applies entries to color attrs, the options loop to the rest.
+        foreach ( fw_si_wc_query_color_slugs( $query ) as $slug => $_true ) {
+          $slug = (string) $slug;
+          if ( $slug !== '' ) {
+            $wanted_color[ $slug ] = true;
+          }
         }
-      }
-    }
-    if ( ! $from_facets ) {
-      $wanted_color   = fw_si_wc_query_color_slugs( $query );
-      // Same alias map as colors: any buyable variation option the query named (size, storage, material, …).
-      $wanted_options = fw_si_wc_query_size_slugs( $query );
-    } else {
-      // Facets win on the drawer (N5), but typed variation words must still preselect.
-      // A Roast chip ("blonde") is not a Size/Grind dim — without this merge,
-      // "willow blonde espresso" leaves Grind on "Select Grind" and "1 pound" never picks 1 lb.
-      // Same shape as the non-facet path: both helpers return the full option-slug map;
-      // the color loop only applies entries to color attrs, the options loop to the rest.
-      foreach ( fw_si_wc_query_color_slugs( $query ) as $slug => $_true ) {
-        $slug = (string) $slug;
-        if ( $slug !== '' ) {
-          $wanted_color[ $slug ] = true;
-        }
-      }
-      foreach ( fw_si_wc_query_size_slugs( $query ) as $slug => $_true ) {
-        $slug = (string) $slug;
-        if ( $slug !== '' ) {
-          $wanted_options[ $slug ] = true;
+        foreach ( fw_si_wc_query_size_slugs( $query ) as $slug => $_true ) {
+          $slug = (string) $slug;
+          if ( $slug !== '' ) {
+            $wanted_options[ $slug ] = true;
+          }
         }
       }
     }

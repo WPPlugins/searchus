@@ -615,6 +615,226 @@ function fw_si_product_filter_key_is_brand( string $key ): bool {
 }
 
 /**
+ * Snapshot related / upsell / cross-sell product IDs for the index (ST-016).
+ * IDs only — neighbor titles must not enter keyword zones. Uses Woo getters so
+ * auto-related (categories/tags) is captured even when _related_ids meta is empty.
+ *
+ * @param int         $post_id Product post ID.
+ * @param object|null $product Optional WC_Product.
+ * @return array{related?: int[], upsells?: int[], crosssells?: int[]}
+ */
+function fw_si_collect_product_related_ids( int $post_id, $product = null ): array {
+  if ( $post_id <= 0 || ! function_exists( 'wc_get_product' ) ) {
+    return [];
+  }
+  if ( $product === null ) {
+    $product = wc_get_product( $post_id );
+  }
+  if ( ! $product || ! is_object( $product ) ) {
+    return [];
+  }
+  $out = [];
+  $related = [];
+  if ( function_exists( 'wc_get_related_products' ) ) {
+    foreach ( (array) wc_get_related_products( $post_id, 12 ) as $rid ) {
+      $rid = (int) $rid;
+      if ( $rid > 0 && $rid !== $post_id ) {
+        $related[] = $rid;
+      }
+    }
+  }
+  if ( $related !== [] ) {
+    $out['related'] = array_values( array_unique( $related ) );
+  }
+  if ( method_exists( $product, 'get_upsell_ids' ) ) {
+    $ups = array_values( array_unique( array_filter( array_map( 'intval', (array) $product->get_upsell_ids() ) ) ) );
+    if ( $ups !== [] ) {
+      $out['upsells'] = $ups;
+    }
+  }
+  if ( method_exists( $product, 'get_cross_sell_ids' ) ) {
+    $cross = array_values( array_unique( array_filter( array_map( 'intval', (array) $product->get_cross_sell_ids() ) ) ) );
+    if ( $cross !== [] ) {
+      $out['crosssells'] = $cross;
+    }
+  }
+  return $out;
+}
+
+/**
+ * Raw WooCommerce product record for API classification (facet family, sizes, commerce).
+ * No line-family or size-bucket decisions here — those move to the API when this is present.
+ *
+ * @param int         $post_id Product post ID.
+ * @param object|null $product Optional WC_Product.
+ * @return array<string,mixed>
+ */
+function fw_si_build_product_woo_raw( int $post_id, $product = null ): array {
+  if ( $post_id <= 0 || ! function_exists( 'wc_get_product' ) ) {
+    return [];
+  }
+  if ( $product === null ) {
+    $product = wc_get_product( $post_id );
+  }
+  if ( ! $product || ! is_object( $product ) ) {
+    return [];
+  }
+
+  $title = '';
+  $post  = get_post( $post_id );
+  if ( $post instanceof WP_Post ) {
+    $title = (string) $post->post_title;
+  }
+
+  $cats = [];
+  $seen = [];
+  $terms = get_the_terms( $post_id, 'product_cat' );
+  if ( is_array( $terms ) ) {
+    foreach ( $terms as $term ) {
+      if ( ! $term || is_wp_error( $term ) || $term->slug === 'uncategorized' ) {
+        continue;
+      }
+      $chain = [ $term ];
+      foreach ( (array) get_ancestors( (int) $term->term_id, 'product_cat' ) as $aid ) {
+        $anc = get_term( (int) $aid, 'product_cat' );
+        if ( $anc && ! is_wp_error( $anc ) ) {
+          $chain[] = $anc;
+        }
+      }
+      foreach ( $chain as $t ) {
+        $tid = (int) $t->term_id;
+        if ( isset( $seen[ $tid ] ) ) {
+          continue;
+        }
+        $seen[ $tid ] = true;
+        $cats[]       = [
+          'id'     => $tid,
+          'name'   => (string) $t->name,
+          'slug'   => (string) $t->slug,
+          'parent' => (int) $t->parent,
+        ];
+      }
+    }
+  }
+
+  $attrs = [];
+  $map   = function_exists( 'fw_si_product_facet_product_attribute_map' )
+    ? fw_si_product_facet_product_attribute_map( $product )
+    : [];
+  if ( ! is_array( $map ) ) {
+    $map = [];
+  }
+  $product_attrs = method_exists( $product, 'get_attributes' ) ? $product->get_attributes() : [];
+  $variation_taxes = [];
+  // Taxonomy attrs (pa_*) plus custom variation attrs the map skips (tax=0).
+  if ( is_array( $product_attrs ) ) {
+    foreach ( $product_attrs as $attr_key => $attr ) {
+      if ( ! is_a( $attr, 'WC_Product_Attribute' ) ) {
+        continue;
+      }
+      $tax = sanitize_key( (string) $attr->get_name() );
+      if ( $tax === '' ) {
+        $tax = sanitize_key( (string) $attr_key );
+      }
+      if ( $tax === '' ) {
+        continue;
+      }
+      if ( method_exists( $attr, 'get_variation' ) && $attr->get_variation() ) {
+        $variation_taxes[ $tax ] = true;
+      }
+      if ( isset( $map[ $tax ] ) ) {
+        continue;
+      }
+      // Custom (non-taxonomy) attribute: options are plain strings.
+      if ( method_exists( $attr, 'is_taxonomy' ) && $attr->is_taxonomy() ) {
+        continue;
+      }
+      $options = [];
+      foreach ( (array) $attr->get_options() as $opt ) {
+        $raw  = trim( (string) $opt );
+        $slug = sanitize_title( $raw );
+        $low  = strtolower( $raw );
+        if ( preg_match( '/^[0-9]+(?:\.[05])?$/', $low ) ) {
+          $slug = $low;
+        }
+        if ( $slug !== '' ) {
+          $options[ $slug ] = $raw !== '' ? $raw : $slug;
+        }
+      }
+      if ( $options !== [] ) {
+        $map[ $tax ] = $options;
+      }
+    }
+  }
+  foreach ( $map as $tax => $slug_labels ) {
+    $tax = sanitize_key( (string) $tax );
+    if ( $tax === '' || ! is_array( $slug_labels ) || $slug_labels === [] ) {
+      continue;
+    }
+    $label = function_exists( 'fw_si_product_facet_attribute_label' )
+      ? fw_si_product_facet_attribute_label( $tax )
+      : $tax;
+    $options = [];
+    foreach ( $slug_labels as $slug => $opt_label ) {
+      $slug = strtolower( (string) $slug );
+      if ( $slug === '' ) {
+        continue;
+      }
+      $options[ $slug ] = (string) ( $opt_label !== '' ? $opt_label : $slug );
+    }
+    if ( $options === [] ) {
+      continue;
+    }
+    $attrs[ $tax ] = [
+      'label'     => (string) $label,
+      'options'   => $options,
+      'variation' => ! empty( $variation_taxes[ $tax ] ) || ( function_exists( 'fw_si_product_facet_tax_is_size' ) && fw_si_product_facet_tax_is_size( $tax ) ),
+    ];
+  }
+
+  $vars = null;
+  if ( method_exists( $product, 'is_type' ) && $product->is_type( 'variable' ) && function_exists( 'fw_si_product_facet_variation_rows' ) ) {
+    $vars = [];
+    $rows = fw_si_product_facet_variation_rows( [ $post_id ] );
+    foreach ( $rows[ $post_id ] ?? [] as $row ) {
+      if ( ! is_array( $row ) || $row === [] ) {
+        continue;
+      }
+      $flat = [];
+      foreach ( $row as $tax => $slug ) {
+        $tax  = sanitize_key( (string) $tax );
+        $slug = strtolower( trim( (string) $slug ) );
+        if ( $tax !== '' && $slug !== '' ) {
+          $flat[ $tax ] = $slug;
+        }
+      }
+      if ( $flat !== [] ) {
+        $vars[] = $flat;
+      }
+    }
+  }
+
+  $price_cents = null;
+  if ( isset( $product ) && method_exists( $product, 'get_price' ) ) {
+    $raw = function_exists( 'wc_get_price_to_display' ) ? wc_get_price_to_display( $product ) : $product->get_price();
+    if ( function_exists( 'fw_si_wc_price_to_cents' ) ) {
+      $price_cents = fw_si_wc_price_to_cents( $raw );
+    }
+  }
+
+  $out = [
+    'title' => $title,
+    'cats'  => $cats,
+    'attrs' => $attrs,
+    'vars'  => $vars,
+  ];
+  if ( $price_cents !== null ) {
+    $out['price_cents'] = $price_cents;
+  }
+  return $out;
+}
+
+/**
  * Structured product fields for later intent filters (price / brand / attrs / sort).
  * Ranking does not read this object. Stored on index meta.filters and pushed with the item.
  *
@@ -840,6 +1060,23 @@ function fw_si_build_product_filter_meta( int $post_id, $product = null ): array
         'vars'        => $fact['vars'],
         'vtax'        => $fact['vtax'],
       ];
+    }
+  }
+
+  // Raw Woo record for the API classifier (step 6). Keep sending the facet blob too until
+  // this site reindexes; the API overwrites facet/commerce when woo is present.
+  if ( function_exists( 'fw_si_build_product_woo_raw' ) ) {
+    $woo = fw_si_build_product_woo_raw( $post_id, $product );
+    if ( is_array( $woo ) && $woo !== [] ) {
+      $out['woo'] = $woo;
+    }
+  }
+
+  // Related / upsell / cross-sell IDs for the API (ST-016). Not keyword text — map only.
+  if ( function_exists( 'fw_si_collect_product_related_ids' ) ) {
+    $related = fw_si_collect_product_related_ids( $post_id, $product );
+    if ( is_array( $related ) && $related !== [] ) {
+      $out['related_products'] = $related;
     }
   }
 

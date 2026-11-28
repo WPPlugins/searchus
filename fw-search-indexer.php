@@ -4,7 +4,7 @@
  *
  * Plugin Name: SearchUs – Site Search for WordPress and WooCommerce
  * Description: Intelligent indexing, intent scoring, and SERP control for WordPress.
- * Version: 3.1.9
+ * Version: 3.1.10
  * Author: FunnelWon
  * Author URI: https://searchus.io
  * License: GPL v2 or later
@@ -198,7 +198,7 @@ add_action( 'init', function () {
    CONSTANTS
 ========================================================= */
 
-define( 'FW_SI_VERSION', '3.1.9' );
+define( 'FW_SI_VERSION', '3.1.10' );
 define( 'FW_SI_PATCH', 13 );
 define( 'FW_SI_PLUGIN_DIR', __DIR__ );
 /** Send cap + this many extra candidates to API; server keeps first cap with tokens (matches FunnelWon API FW_SI_INDEX_OVERSEND default 1000). */
@@ -239,9 +239,9 @@ define( 'FW_SI_OPTION_STOP_WORDS',             'fw_si_stop_words_raw' );
 define( 'FW_SI_OPTION_SHORT_WORDS_KEEP',       'fw_si_short_words_keep_raw' );
 define( 'FW_SI_OPTION_SHORT_WORDS_IGNORE',     'fw_si_short_words_ignore_raw' );
 define( 'FW_SI_DEFAULT_EXCLUDE_URLS',          '/' );
-define( 'FW_SI_DEFAULT_EXCLUDE_CLASSES',       "footer\nheader\nnav\nsite-header\nsite-footer\nnavigation\nrelated\nupsells\nup-sells" );
+define( 'FW_SI_DEFAULT_EXCLUDE_CLASSES',       "footer\nheader\nnav\nsite-header\nsite-footer\nnavigation\nrelated\nupsells\nup-sells\ncross-sells\ncrosssells" );
 define( 'FW_SI_DEFAULT_EXCLUDE_IDS',           "footer\nheader\nnav\nsite-header\nsite-footer\nnavigation" );
-define( 'FW_SI_DEFAULT_STOP_WORDS',            "the\nand\nwith\nfor\nthat\nthis\nfrom\ninto\nyour\nare\nwas\nwere\nhas\nhave\nhad\nnot\nbut\nyou\nthey\ntheir\nits\nour\nall\ncan\nwill\nimg\nthese\nthose\nthem\nthen\nthan\nthere\nhere\nwhat\nwhich\nwho\nwhom\nwhen\nwhere\nwhy\nhow\nbeen\nbeing\nwould\ncould\nshould\nalso\njust\nvery\na\nan\nof\nto\nin\non\nat\nis\nit\nbe\nby\nor\nas\nif\nso\ndo\nam\nmy\nme\nwe\nhe\ni" );
+define( 'FW_SI_DEFAULT_STOP_WORDS',            "the\nand\nwith\nfor\nthat\nthis\nfrom\ninto\nyour\nare\nwas\nwere\nhas\nhave\nhad\nnot\nbut\nyou\nthey\ntheir\nits\nour\nall\ncan\nwill\nimg\nthese\nthose\nthem\nthen\nthan\nthere\nhere\nwhat\nwhich\nwho\nwhom\nwhen\nwhere\nwhy\nhow\nbeen\nbeing\nwould\ncould\nshould\nalso\njust\nvery\na\nan\nof\nto\nin\non\nat\nis\nit\nbe\nby\nor\nas\nif\nso\ndo\nam\nmy\nme\nwe\nhe\ni\nmuch\nmany\nsomething\nanything\neverything" );
 define( 'FW_SI_OPTION_FIRST_ACTIVATED_AT',     'fw_si_first_activated_at' );
 define( 'FW_SI_OPTION_LAST_FULL_REINDEX_AT',   'fw_si_last_full_reindex_at' );
 /** Per-WP-install random token; prefixed to X-Site-ID on ambiguous dev hosts (.local, private IP, etc.). */
@@ -991,8 +991,6 @@ require_once FW_SI_PLUGIN_DIR . '/crawler/crawl-confirm.php';
 require_once FW_SI_PLUGIN_DIR . '/serp/view-context.php';
 require_once FW_SI_PLUGIN_DIR . '/serp/media-types.php';
 require_once FW_SI_PLUGIN_DIR . '/serp/serp-verticals.php';
-require_once FW_SI_PLUGIN_DIR . '/serp/query-engine.php';
-require_once FW_SI_PLUGIN_DIR . '/serp/spell-suggestion.php';
 require_once FW_SI_PLUGIN_DIR . '/serp/search-results.php';
 require_once FW_SI_PLUGIN_DIR . '/serp/search-embeds.php';
 require_once FW_SI_PLUGIN_DIR . '/serp/result-control-merge.php';

@@ -1540,12 +1540,49 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
       <?php endif; ?>
 
       <?php
-      // NL price constraint chip (e.g. "under $100") — same visual language as scope chips.
+      // NL price constraint chip (e.g. "under $100") — All / non-Shopping only.
+      // Shopping uses the same price as the drawer slider + filter chips (seeded from the typed phrase).
       $fw_price_constraints = null;
-      if ( ! $is_404_recovery && $search_query !== '' && function_exists( 'fw_si_parse_query_price_constraints' ) ) {
-        $fw_price_constraints = fw_si_parse_query_price_constraints( $search_query );
-        if ( ! function_exists( 'fw_si_price_constraints_active' ) || ! fw_si_price_constraints_active( $fw_price_constraints ) ) {
-          $fw_price_constraints = null;
+      $fw_hide_nl_price_chip = function_exists( 'fw_si_serp_is_product_facet_mode' )
+        && fw_si_serp_is_product_facet_mode( $current_view, is_array( $fw_scope_embed ) ? $fw_scope_embed : null );
+      $fw_price_chip = null;
+      if ( isset( $preloaded_payload ) && is_array( $preloaded_payload ) && isset( $preloaded_payload['price_chip'] ) && is_array( $preloaded_payload['price_chip'] ) ) {
+        $fw_price_chip = $preloaded_payload['price_chip'];
+      } elseif (
+        isset( $GLOBALS['fw_si_search_payload'] ) && is_array( $GLOBALS['fw_si_search_payload'] )
+        && (string) ( $GLOBALS['fw_si_search_payload_query_key'] ?? '' ) === (string) $search_query
+        && isset( $GLOBALS['fw_si_search_payload']['price_chip'] ) && is_array( $GLOBALS['fw_si_search_payload']['price_chip'] )
+      ) {
+        $fw_price_chip = $GLOBALS['fw_si_search_payload']['price_chip'];
+      }
+      if ( ! $is_404_recovery && ! $fw_hide_nl_price_chip && is_array( $fw_price_chip ) ) {
+        $fw_chip_min = isset( $fw_price_chip['min'] ) && is_numeric( $fw_price_chip['min'] ) ? (float) $fw_price_chip['min'] : null;
+        $fw_chip_max = isset( $fw_price_chip['max'] ) && is_numeric( $fw_price_chip['max'] ) ? (float) $fw_price_chip['max'] : null;
+        $fw_chip_label = function_exists( 'fw_si_price_constraint_label' )
+          ? fw_si_price_constraint_label( $fw_chip_min, $fw_chip_max )
+          : (string) ( $fw_price_chip['label'] ?? '' );
+        $fw_chip_matched = isset( $fw_price_chip['matched'] ) ? (string) $fw_price_chip['matched'] : '';
+        $fw_chip_residue = $search_query;
+        if ( $fw_chip_matched !== '' ) {
+          $fw_chip_residue = trim( (string) preg_replace( '/' . preg_quote( $fw_chip_matched, '/' ) . '/u', ' ', $search_query, 1 ) );
+          $fw_chip_residue = trim( (string) preg_replace( '/\s+/u', ' ', $fw_chip_residue ) );
+        }
+        if ( $fw_chip_label !== '' ) {
+          $fw_price_constraints = [
+            'min'          => $fw_chip_min,
+            'max'          => $fw_chip_max,
+            'active'       => true,
+            'label'        => $fw_chip_label,
+            'search_query' => $fw_chip_residue,
+            'raw_query'    => $search_query,
+          ];
+        }
+      } elseif ( ! $is_404_recovery && ! $fw_hide_nl_price_chip && $search_query !== '' && function_exists( 'fw_si_parse_query_price_constraints' ) ) {
+        // This header prints before the block's own search. Draw the phrase so the chip is not blank.
+        // The product list is still the API's indexed price.
+        $fw_parsed_price = fw_si_parse_query_price_constraints( $search_query );
+        if ( function_exists( 'fw_si_price_constraints_active' ) && fw_si_price_constraints_active( $fw_parsed_price ) ) {
+          $fw_price_constraints = $fw_parsed_price;
         }
       }
       if ( is_array( $fw_price_constraints ) ) :
@@ -1635,12 +1672,16 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
         && fw_si_serp_is_product_facet_mode( $current_view, is_array( $fw_scope_embed ) ? $fw_scope_embed : null ) );
 	if ( ( $search_query !== '' || $fw_si_filters_only ) && ( $payload !== null || function_exists( 'fw_si_get_search_results' ) ) ) {
         $fw_si_payload_reused_from_loop = false;
-        // Shopping view: the search service returns the filter drawer with the results.
+        // All and Shopping ask for the same facets + pool so one response covers both.
+        // The drawer still only paints in Shopping / products-only (fw_facet_mode below).
         $fw_facet_request = ( ! $is_404_recovery && $payload === null
           && function_exists( 'fw_si_product_facets_enabled' ) && fw_si_product_facets_enabled()
-          && function_exists( 'fw_si_serp_is_product_facet_mode' )
-          && fw_si_serp_is_product_facet_mode( $current_view, is_array( $fw_scope_embed ) ? $fw_scope_embed : null )
-          && function_exists( 'fw_si_product_facet_api_request' ) )
+          && function_exists( 'fw_si_product_facet_api_request' )
+          && (
+            ( function_exists( 'fw_si_serp_is_product_facet_mode' )
+              && fw_si_serp_is_product_facet_mode( $current_view, is_array( $fw_scope_embed ) ? $fw_scope_embed : null ) )
+            || $current_view === 'all'
+          ) )
           ? fw_si_product_facet_api_request( $search_query )
           : null;
         if ( $payload === null && ! $is_404_recovery
@@ -1703,6 +1744,9 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
         // The service already filtered products by the checked boxes; WordPress only draws the drawer.
         if ( $fw_facet_mode && is_array( $payload['facets'] ?? null ) && function_exists( 'fw_si_product_facet_catalog_from_api' ) ) {
           $fw_facet_sel     = fw_si_product_facet_selection_from_api( $payload['facets'] );
+          if ( function_exists( 'fw_si_product_facet_seed_price_from_query' ) ) {
+            $fw_facet_sel = fw_si_product_facet_seed_price_from_query( $fw_facet_sel, $search_query, $payload['facets'] );
+          }
           $fw_facet_catalog = fw_si_product_facet_catalog_from_api( $payload['facets'] );
           $GLOBALS['fw_si_facet_selection'] = $fw_facet_sel;
           // Card dropdowns read these: a paired color applies only to its category.
@@ -1714,6 +1758,11 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
             $fw_facet_query_args = fw_si_product_facet_query_args( $fw_facet_sel );
           }
         }
+        // API card preselect (pool response only). When present, cards follow this map
+        // instead of re-parsing the query (N2). Older plugins / live preview leave it unset.
+        if ( isset( $payload['filter_var'] ) && is_array( $payload['filter_var'] ) && array_key_exists( 'preselect', $payload['filter_var'] ) ) {
+          $GLOBALS['fw_si_api_preselect'] = is_array( $payload['filter_var']['preselect'] ) ? $payload['filter_var']['preselect'] : [];
+        }
 
         $slice = $view_ids;
         if ( ! $is_404_recovery && $pagination_mode === 'regular' ) {
@@ -1722,6 +1771,24 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
           $current_page = min( $current_page, $total_pages );
           $offset = ( $current_page - 1 ) * $per_page;
           $slice = array_slice( $view_ids, $offset, $per_page );
+        }
+        // The rest of the named categories stay on the page, hidden, so a later color or size
+        // uses this download. The first paint is still the filtered page.
+        $fw_pool_hidden = [];
+        if ( $fw_facet_mode && is_array( $payload['facets'] ?? null ) && empty( $payload['facets']['partial'] ) ) {
+          $pool_ids = isset( $payload['facets']['set'] ) && is_array( $payload['facets']['set'] ) ? $payload['facets']['set'] : [];
+          $shown    = [];
+          foreach ( $slice as $shown_id ) {
+            $shown[ (string) $shown_id ] = true;
+          }
+          foreach ( $pool_ids as $pool_id ) {
+            $pool_key = (string) $pool_id;
+            if ( $pool_key === '' || isset( $shown[ $pool_key ] ) ) {
+              continue;
+            }
+            $slice[]                    = $pool_id;
+            $fw_pool_hidden[ $pool_key ] = true;
+          }
         }
         $qt_build_start = $qt_serp_debug ? microtime( true ) : 0;
         if ( function_exists( 'fw_si_prime_result_post_caches' ) ) {
@@ -2020,11 +2087,9 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
           <div class="fw-si-serp-results-meta fw-si-serp-results-meta--pager">
             <?php if ( $fw_si_show_pager ) : ?>
               <nav class="fw-si-serp-pagination fw-si-serp-pagination--inline" aria-label="<?php esc_attr_e( 'Pagination', 'searchus' ); ?>">
-                <?php if ( $current_page > 1 ) : ?>
-                  <a class="fw-si-serp-pagination__link" href="<?php echo esc_url( add_query_arg( array_merge( $fw_si_page_link_args, [ 'fw_page' => $current_page - 1 ] ), $form_action ) ); ?>">
-                    <?php esc_html_e( 'Previous', 'searchus' ); ?>
-                  </a>
-                <?php endif; ?>
+                <a class="fw-si-serp-pagination__link fw-si-serp-pagination__link--prev" href="<?php echo esc_url( add_query_arg( array_merge( $fw_si_page_link_args, [ 'fw_page' => max( 1, $current_page - 1 ) ] ), $form_action ) ); ?>"<?php echo $current_page > 1 ? '' : ' hidden'; ?>>
+                  <?php esc_html_e( 'Previous', 'searchus' ); ?>
+                </a>
                 <span class="fw-si-serp-pagination__status">
                   <?php
                   printf(
@@ -2035,11 +2100,9 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
                   );
                   ?>
                 </span>
-                <?php if ( $current_page < $total_pages ) : ?>
-                  <a class="fw-si-serp-pagination__link" href="<?php echo esc_url( add_query_arg( array_merge( $fw_si_page_link_args, [ 'fw_page' => $current_page + 1 ] ), $form_action ) ); ?>">
-                    <?php esc_html_e( 'Next', 'searchus' ); ?>
-                  </a>
-                <?php endif; ?>
+                <a class="fw-si-serp-pagination__link fw-si-serp-pagination__link--next" href="<?php echo esc_url( add_query_arg( array_merge( $fw_si_page_link_args, [ 'fw_page' => $current_page + 1 ] ), $form_action ) ); ?>"<?php echo $current_page < $total_pages ? '' : ' hidden'; ?>>
+                  <?php esc_html_e( 'Next', 'searchus' ); ?>
+                </a>
               </nav>
             <?php endif; ?>
             <?php if ( $fw_si_show_pager && $show_per_page_control ) : ?>
@@ -2456,8 +2519,9 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
                 continue;
               }
               $lookup_rid = isset( $row['lookup_rid'] ) ? $row['lookup_rid'] : $post->ID;
-              $is_lazy_hidden = $continuous_scroll_enabled && $render_index >= $per_page;
-              $result_item_class = 'fw-si-serp-result' . ( $is_lazy_hidden ? ' fw-si-serp-result--lazy' : '' );
+              $fw_pool_held = isset( $fw_pool_hidden[ (string) $lookup_rid ] );
+              $is_lazy_hidden = ! $fw_pool_held && $continuous_scroll_enabled && $render_index >= $per_page;
+              $result_item_class = 'fw-si-serp-result' . ( $is_lazy_hidden ? ' fw-si-serp-result--lazy' : '' ) . ( $fw_pool_held ? ' fw-si-serp-result--pool-held' : '' );
               setup_postdata( $post );
               $post_id       = $post->ID;
               $post_type     = get_post_type( $post_id );
@@ -2575,7 +2639,7 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
                 }
               }
               ?>
-              <article class="<?php echo esc_attr( $result_item_class ); ?> fw-si-serp-result--<?php echo $is_image ? 'image' : 'default'; ?> fw-si-serp-result--type-<?php echo esc_attr( $result_type ?: 'default' ); ?>" id="post-<?php echo (int) $post_id; ?>"<?php echo $is_lazy_hidden ? ' style="display:none !important;"' : ''; ?>>
+              <article class="<?php echo esc_attr( $result_item_class ); ?> fw-si-serp-result--<?php echo $is_image ? 'image' : 'default'; ?> fw-si-serp-result--type-<?php echo esc_attr( $result_type ?: 'default' ); ?>" id="post-<?php echo (int) $post_id; ?>"<?php echo $fw_facet_mode ? ' data-fw-result-id="' . esc_attr( (string) $lookup_rid ) . '"' : ''; ?><?php echo ( $is_lazy_hidden || $fw_pool_held ) ? ' hidden style="display:none !important;"' : ''; ?>>
                 <?php if ( $show_thumb_area ) : ?>
                   <a href="<?php echo esc_url( $link ); ?>" class="fw-si-serp-result-thumb<?php echo $has_media_modal ? ' fw-si-media-open' : ''; ?>"
                   <?php if ( $has_media_modal ) : ?>
@@ -2845,18 +2909,22 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
                     <div class="fw-si-serp-meta-line"><?php echo esc_html( $media_meta_line ); ?></div>
                   <?php elseif ( $is_product_card ) : ?>
                     <?php
-                    $product_desc = trim( (string) ( $row_meta['product_description'] ?? $excerpt_base ) );
-                    if ( $product_desc === '' ) {
-                      $product_desc = $excerpt_base;
-                    }
-                    if ( $product_desc !== '' && substr( $product_desc, -3 ) !== '...' ) {
-                      $product_desc = rtrim( rtrim( $product_desc, '.' ) ) . '...';
-                    }
-                    ?>
-                    <?php if ( $product_desc !== '' ) : ?>
-                      <div class="fw-si-excerpt fw-si-excerpt--<?php echo esc_attr( $excerpt_length_mode ); ?>">
-                        <span class="fw-si-text"><?php echo esc_html( $product_desc ); ?></span>
-                      </div>
+                    // Held pool cards stay hidden until a color/size change reveals them. They need
+                    // the same dropdowns and button as the first paint so that change stays local.
+                    if ( ! $fw_pool_held ) :
+                      $product_desc = trim( (string) ( $row_meta['product_description'] ?? $excerpt_base ) );
+                      if ( $product_desc === '' ) {
+                        $product_desc = $excerpt_base;
+                      }
+                      if ( $product_desc !== '' && substr( $product_desc, -3 ) !== '...' ) {
+                        $product_desc = rtrim( rtrim( $product_desc, '.' ) ) . '...';
+                      }
+                      ?>
+                      <?php if ( $product_desc !== '' ) : ?>
+                        <div class="fw-si-excerpt fw-si-excerpt--<?php echo esc_attr( $excerpt_length_mode ); ?>">
+                          <span class="fw-si-text"><?php echo esc_html( $product_desc ); ?></span>
+                        </div>
+                      <?php endif; ?>
                     <?php endif; ?>
                     <?php fw_si_serp_render_product_actions( $row_meta ); ?>
                   <?php elseif ( ! $is_image && ! $is_media_card ) : ?>
@@ -2902,11 +2970,9 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
               </p>
               <span class="fw-si-serp-results-meta-sep" aria-hidden="true">-</span>
               <nav class="fw-si-serp-pagination fw-si-serp-pagination--inline" aria-label="<?php esc_attr_e( 'Pagination', 'searchus' ); ?>">
-                <?php if ( $current_page > 1 ) : ?>
-                  <a class="fw-si-serp-pagination__link" href="<?php echo esc_url( add_query_arg( array_merge( is_array( $fw_si_page_link_args ) ? $fw_si_page_link_args : [], [ 'fw_page' => $current_page - 1 ] ), $form_action ) ); ?>">
-                    <?php esc_html_e( 'Previous', 'searchus' ); ?>
-                  </a>
-                <?php endif; ?>
+                <a class="fw-si-serp-pagination__link fw-si-serp-pagination__link--prev" href="<?php echo esc_url( add_query_arg( array_merge( is_array( $fw_si_page_link_args ) ? $fw_si_page_link_args : [], [ 'fw_page' => max( 1, $current_page - 1 ) ] ), $form_action ) ); ?>"<?php echo $current_page > 1 ? '' : ' hidden'; ?>>
+                  <?php esc_html_e( 'Previous', 'searchus' ); ?>
+                </a>
                 <span class="fw-si-serp-pagination__status">
                   <?php
                   printf(
@@ -2917,11 +2983,9 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
                   );
                   ?>
                 </span>
-                <?php if ( $current_page < $total_pages ) : ?>
-                  <a class="fw-si-serp-pagination__link" href="<?php echo esc_url( add_query_arg( array_merge( is_array( $fw_si_page_link_args ) ? $fw_si_page_link_args : [], [ 'fw_page' => $current_page + 1 ] ), $form_action ) ); ?>">
-                    <?php esc_html_e( 'Next', 'searchus' ); ?>
-                  </a>
-                <?php endif; ?>
+                <a class="fw-si-serp-pagination__link fw-si-serp-pagination__link--next" href="<?php echo esc_url( add_query_arg( array_merge( is_array( $fw_si_page_link_args ) ? $fw_si_page_link_args : [], [ 'fw_page' => $current_page + 1 ] ), $form_action ) ); ?>"<?php echo $current_page < $total_pages ? '' : ' hidden'; ?>>
+                  <?php esc_html_e( 'Next', 'searchus' ); ?>
+                </a>
               </nav>
             </div>
           <?php endif; ?>

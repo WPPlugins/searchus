@@ -78,6 +78,34 @@ function fw_si_dom_class_excludes_matches_line( string $exclude_line, string $cl
   return false;
 }
 
+/**
+ * Remove WooCommerce related / upsell / cross-sell blocks from a content DOM.
+ * Prevents neighbor product titles (e.g. HP on a Chromebook page) from entering keyword zones.
+ *
+ * @param DOMDocument $dom Content DOM.
+ */
+function fw_si_dom_strip_woo_related_blocks( DOMDocument $dom ): void {
+  $xpath = new DOMXPath( $dom );
+  $queries = [
+    "//*[contains(concat(' ', normalize-space(@class), ' '), ' related ')]",
+    "//*[contains(concat(' ', normalize-space(@class), ' '), ' upsells ')]",
+    "//*[contains(concat(' ', normalize-space(@class), ' '), ' up-sells ')]",
+    "//*[contains(concat(' ', normalize-space(@class), ' '), ' cross-sells ')]",
+    "//*[contains(concat(' ', normalize-space(@class), ' '), ' crosssells ')]",
+  ];
+  $to_remove = [];
+  foreach ( $queries as $q ) {
+    foreach ( $xpath->query( $q ) as $el ) {
+      $to_remove[] = $el;
+    }
+  }
+  foreach ( $to_remove as $n ) {
+    if ( $n->parentNode ) {
+      $n->parentNode->removeChild( $n );
+    }
+  }
+}
+
 function fw_si_strip_excluded_nodes( DOMDocument $dom ) {
   $xpath = new DOMXPath($dom);
     
@@ -149,6 +177,12 @@ function fw_si_strip_excluded_nodes( DOMDocument $dom ) {
         $n->parentNode->removeChild( $n );
       }
     }
+  }
+
+  // Always drop Woo related / upsell / cross-sell blocks from searchable HTML (ST-016).
+  // Stored related IDs live on meta.filters.related_products — never as keyword text.
+  if ( function_exists( 'fw_si_dom_strip_woo_related_blocks' ) ) {
+    fw_si_dom_strip_woo_related_blocks( $dom );
   }
 
   // Exclude by class: whitespace-separated class names; exact match or hyphen-segment match (see fw_si_dom_class_excludes_matches_line).
