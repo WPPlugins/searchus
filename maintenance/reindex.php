@@ -364,13 +364,16 @@ function fw_si_index_single_post( $post_id, array &$index, $post = null, $synony
       'meta'       => $meta,
       '_hero_checked' => true,
     ];
-    if ( function_exists( 'fw_si_inbound_links_enabled' ) && fw_si_inbound_links_enabled() ) {
-      $content_links = $GLOBALS['fw_si_inbound_content_links'][ (int) $post_id ] ?? [];
-      $menu_links    = function_exists( 'fw_si_inbound_nav_menu_links' ) ? fw_si_inbound_nav_menu_links() : [];
-      $links         = array_merge( is_array( $content_links ) ? $content_links : [], $menu_links );
-      if ( $links !== [] ) {
-        $entry['links'] = $links;
-      }
+    // Always attach content outbound links when present (A1b linked_products).
+    // Menu/footer links still follow the inbound_links setting (scoring feature).
+    $content_links = $GLOBALS['fw_si_inbound_content_links'][ (int) $post_id ] ?? [];
+    $menu_links    = [];
+    if ( function_exists( 'fw_si_inbound_links_enabled' ) && fw_si_inbound_links_enabled() && function_exists( 'fw_si_inbound_nav_menu_links' ) ) {
+      $menu_links = fw_si_inbound_nav_menu_links();
+    }
+    $links = array_merge( is_array( $content_links ) ? $content_links : [], is_array( $menu_links ) ? $menu_links : [] );
+    if ( $links !== [] ) {
+      $entry['links'] = $links;
     }
     $index[ $vertical ][ (int) $post_id ] = $entry;
     return true;

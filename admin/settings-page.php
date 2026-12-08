@@ -17,7 +17,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 function fw_si_render_admin_title_brand() {
 	if ( ! defined( 'FW_SI_PLUGIN_DIR' ) ) {
 		echo '<span class="fw-si-plugin-title-brand">';
-		echo '<span class="fw-si-plugin-title-fallback">' . esc_html__( 'SearchUs', 'searchus' ) . '</span>';
+		echo '<span class="fw-si-plugin-title-fallback">' . esc_html__( 'SearchUs AI', 'searchus' ) . '</span>';
 		echo '<span class="fw-si-plugin-title-sep" aria-hidden="true">–</span>';
 		echo '<span class="fw-si-plugin-title-by">' . esc_html__( 'By FunnelWon', 'searchus' ) . '</span>';
 		echo '</span>';
@@ -33,10 +33,10 @@ function fw_si_render_admin_title_brand() {
 		printf(
 			'<img src="%1$s" alt="%2$s" class="fw-si-plugin-title-logo" />',
 			esc_url( $url ),
-			esc_attr__( 'SearchUs – Site Search for WordPress and WooCommerce', 'searchus' )
+			esc_attr__( 'SearchUs AI – Site Search for WordPress and WooCommerce', 'searchus' )
 		);
 	} else {
-		echo '<span class="fw-si-plugin-title-fallback">' . esc_html__( 'SearchUs', 'searchus' ) . '</span>';
+		echo '<span class="fw-si-plugin-title-fallback">' . esc_html__( 'SearchUs AI', 'searchus' ) . '</span>';
 	}
 	echo '<span class="fw-si-plugin-title-sep" aria-hidden="true">–</span>';
 	echo '<span class="fw-si-plugin-title-by">' . esc_html__( 'By FunnelWon', 'searchus' ) . '</span>';
@@ -243,7 +243,7 @@ if ( $multi_user_mode && $edit_session && ! $is_active_editor ) {
       <?php
       echo esc_html( sprintf(
         /* translators: %s: Display name of the user who holds the edit lock. */
-        __( '%s is currently editing SearchUs – Site Search for WordPress and WooCommerce settings. You can view configuration, but editing is temporarily disabled.', 'searchus' ),
+        __( '%s is currently editing SearchUs AI – Site Search for WordPress and WooCommerce settings. You can view configuration, but editing is temporarily disabled.', 'searchus' ),
         $name
       ) );
       ?>
@@ -4258,12 +4258,13 @@ function fw_si_settings_page() {
 				<!-- Tab Panel: Ranking (moved from Index Engine drawer) -->
 				<div class="fw-si-subtab-panel" data-subtab="ranking-settings" style="display:none;">
 				  <div class="fw-drawer-content drawer-sub-tab">
-					<h2><?php esc_html_e( 'Ranking Weights & Multipliers', 'searchus' ); ?></h2>
+					<h2><?php esc_html_e( 'Ranking Weights, Multipliers & AI', 'searchus' ); ?></h2>
 					<p><?php esc_html_e( 'Control how relevance is calculated when matching queries to indexed content.', 'searchus' ); ?></p>
 					<p class="description"><?php esc_html_e( 'Plan limits on indexed URLs, monthly queries, and reindexes are enforced by your SearchUs service—not by locking these controls.', 'searchus' ); ?></p>
 					<h3 id="ranking-nested-subtabs" class="nav-tab-wrapper fw-si-subtabs">
 					  <a href="#" class="nav-tab nav-tab-active" data-subtab="ranking-main"><?php esc_html_e( 'Weights', 'searchus' ); ?></a>
 					  <a href="#" class="nav-tab" data-subtab="ranking-multipliers"><?php esc_html_e( 'Multipliers', 'searchus' ); ?></a>
+					  <a href="#" class="nav-tab" data-subtab="ranking-ai"><?php esc_html_e( 'AI', 'searchus' ); ?></a>
 					</h3>
 					<div class="fw-si-subtab-panel drawer-sub-sub-tab" data-subtab="ranking-main" style="display:block;">
 					  <h3><?php esc_html_e( 'Core Ranking Signals', 'searchus' ); ?></h3>
@@ -4283,6 +4284,13 @@ function fw_si_settings_page() {
 					  <table class="form-table">
 					  <?php do_settings_fields( 'searchus', 'fw_si_ranking_multipliers' ); ?>
 					  <?php do_settings_fields( 'searchus', 'fw_si_serp_media_ranking' ); ?>
+					  </table>
+					</div>
+					<div class="fw-si-subtab-panel drawer-sub-sub-tab" data-subtab="ranking-ai" style="display:none;">
+					  <h3><?php esc_html_e( 'AI ranking', 'searchus' ); ?></h3>
+					  <p><?php esc_html_e( 'Optionally let SearchUs reshape results after your index scores are calculated.', 'searchus' ); ?></p>
+					  <table class="form-table">
+					  <?php do_settings_fields( 'searchus', 'fw_si_ranking_ai' ); ?>
 					  </table>
 					</div>
 				  </div>
@@ -4970,7 +4978,7 @@ function fw_si_settings_page() {
 							
 							<p class="description">
 							  <strong><?php esc_html_e( 'What this does:', 'searchus' ); ?></strong><br>
-							  <?php esc_html_e( 'Restores all SearchUs – Site Search for WordPress and WooCommerce settings to their factory defaults.', 'searchus' ); ?><br>
+							  <?php esc_html_e( 'Restores all SearchUs AI – Site Search for WordPress and WooCommerce settings to their factory defaults.', 'searchus' ); ?><br>
 							  <?php esc_html_e( 'This includes ranking weights, multipliers, crawl settings, SERP options, and all other configuration.', 'searchus' ); ?><br>
 							  <br>
 							  <strong><?php esc_html_e( 'What it does NOT affect:', 'searchus' ); ?></strong><br>

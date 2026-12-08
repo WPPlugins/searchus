@@ -207,6 +207,35 @@ function fw_si_wc_attr_key_is_size( string $key ): bool {
 }
 
 /**
+ * Whether a variation option slug is among the wanted preselect slugs (case / numeric tolerant).
+ *
+ * @param array<string,true> $wanted Slug => true.
+ * @param string             $slug   Variation option slug.
+ */
+function fw_si_wc_wanted_has_slug( array $wanted, string $slug ): bool {
+  if ( $slug === '' || $wanted === [] ) {
+    return false;
+  }
+  if ( ! empty( $wanted[ $slug ] ) ) {
+    return true;
+  }
+  $low = strtolower( $slug );
+  foreach ( $wanted as $key => $_true ) {
+    $key = (string) $key;
+    if ( $key === '' ) {
+      continue;
+    }
+    if ( strtolower( $key ) === $low ) {
+      return true;
+    }
+    if ( is_numeric( $key ) && is_numeric( $slug ) && (float) $key === (float) $slug ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * Add-to-cart URL for Buy Now (simple product or variation ID) when destination is configured.
  *
  * @param int                    $add_to_cart_id Product or variation post ID for add-to-cart.
@@ -440,89 +469,90 @@ function fw_si_wc_build_serp_variation_matrix( $product, int $parent_id, string 
   $wanted_color   = [];
   $wanted_options = [];
   // Pool response: service already named the option slugs per product. Do not re-parse the query (N2).
+  // Empty row for this product falls through so drawer chips still preselect (pa_shoe-size 13).
   $api_map = $GLOBALS['fw_si_api_preselect'] ?? null;
-  if ( is_array( $api_map ) ) {
-    $api_row = [];
-    if ( isset( $api_map[ (string) $parent_id ] ) && is_array( $api_map[ (string) $parent_id ] ) ) {
-      $api_row = $api_map[ (string) $parent_id ];
+  $api_row = [];
+  if ( is_array( $api_map ) && isset( $api_map[ (string) $parent_id ] ) && is_array( $api_map[ (string) $parent_id ] ) ) {
+    $api_row = $api_map[ (string) $parent_id ];
+  }
+  $from_api = false;
+  foreach ( $api_row as $api_key => $api_slug ) {
+    $api_key  = (string) $api_key;
+    $api_slug = (string) $api_slug;
+    if ( $api_key === '' || $api_slug === '' ) {
+      continue;
     }
-    foreach ( $api_row as $api_key => $api_slug ) {
-      $api_key  = (string) $api_key;
-      $api_slug = (string) $api_slug;
-      if ( $api_key === '' || $api_slug === '' ) {
-        continue;
-      }
-      if ( $api_key === 'size' || fw_si_wc_attr_key_is_size( $api_key ) ) {
-        $wanted_options[ $api_slug ] = true;
-      } elseif ( fw_si_wc_attr_key_is_color( $api_key ) ) {
-        $wanted_color[ $api_slug ] = true;
-      } else {
-        $wanted_options[ $api_slug ] = true;
-      }
+    $from_api = true;
+    if ( $api_key === 'size' || fw_si_wc_attr_key_is_size( $api_key ) ) {
+      $wanted_options[ $api_slug ] = true;
+    } elseif ( fw_si_wc_attr_key_is_color( $api_key ) ) {
+      $wanted_color[ $api_slug ] = true;
+    } else {
+      $wanted_options[ $api_slug ] = true;
     }
-  } else {
+  }
+  if ( ! $from_api ) {
     $grouped = fw_si_wc_grouped_preselect( $parent_id );
     if ( is_array( $grouped ) ) {
+      // Typed multi-cat pins (N5). Chip-only sizes still merge from facets below —
+      // otherwise "cheapest waterproof boots" + Shoe Size 13 leaves Select Shoe Size.
       $wanted_color   = $grouped['color'];
       $wanted_options = $grouped['size'];
-    } else {
-      // Shopping drawer selection from the service wins over local alias re-parse (N2/N5).
-      // Otherwise "navy" can preselect Blue via aliases while the drawer correctly checked Navy.
-      $facet_sel   = function_exists( 'fw_si_parse_product_facet_selection' ) ? fw_si_parse_product_facet_selection() : [];
-      $from_facets = false;
-      if ( ! empty( $facet_sel['attrs'] ) && is_array( $facet_sel['attrs'] ) ) {
-        foreach ( $facet_sel['attrs'] as $facet_tax => $facet_slugs ) {
-          if ( ! is_array( $facet_slugs ) ) {
-            continue;
-          }
-          $is_color = fw_si_wc_attr_key_is_color( (string) $facet_tax );
-          foreach ( $facet_slugs as $facet_slug ) {
-            $facet_slug = (string) $facet_slug;
-            if ( $facet_slug === '' ) {
-              continue;
-            }
-            $from_facets = true;
-            if ( $is_color ) {
-              $wanted_color[ $facet_slug ] = true;
-            } else {
-              $wanted_options[ $facet_slug ] = true;
-            }
-          }
-        }
-      }
-      foreach ( [ 'size_apparel', 'size_footwear', 'size_hat' ] as $size_key ) {
-        if ( empty( $facet_sel[ $size_key ] ) || ! is_array( $facet_sel[ $size_key ] ) ) {
+    }
+    // Shopping drawer / filter chips (attrs like pa_shoe-size, size_footwear, …).
+    // Merged on top of grouped pins so chip Apply matches typed "size 10" preselect.
+    $facet_sel   = function_exists( 'fw_si_parse_product_facet_selection' ) ? fw_si_parse_product_facet_selection() : [];
+    $from_facets = false;
+    if ( ! empty( $facet_sel['attrs'] ) && is_array( $facet_sel['attrs'] ) ) {
+      foreach ( $facet_sel['attrs'] as $facet_tax => $facet_slugs ) {
+        if ( ! is_array( $facet_slugs ) ) {
           continue;
         }
-        foreach ( $facet_sel[ $size_key ] as $facet_slug ) {
+        $is_color = fw_si_wc_attr_key_is_color( (string) $facet_tax );
+        foreach ( $facet_slugs as $facet_slug ) {
           $facet_slug = (string) $facet_slug;
-          if ( $facet_slug !== '' ) {
-            $from_facets = true;
+          if ( $facet_slug === '' ) {
+            continue;
+          }
+          $from_facets = true;
+          if ( $is_color ) {
+            $wanted_color[ $facet_slug ] = true;
+          } else {
             $wanted_options[ $facet_slug ] = true;
           }
         }
       }
-      if ( ! $from_facets ) {
-        $wanted_color   = fw_si_wc_query_color_slugs( $query );
-        // Same alias map as colors: any buyable variation option the query named (size, storage, material, …).
-        $wanted_options = fw_si_wc_query_size_slugs( $query );
-      } else {
-        // Facets win on the drawer (N5), but typed variation words must still preselect.
-        // A Roast chip ("blonde") is not a Size/Grind dim — without this merge,
-        // "willow blonde espresso" leaves Grind on "Select Grind" and "1 pound" never picks 1 lb.
-        // Same shape as the non-facet path: both helpers return the full option-slug map;
-        // the color loop only applies entries to color attrs, the options loop to the rest.
-        foreach ( fw_si_wc_query_color_slugs( $query ) as $slug => $_true ) {
-          $slug = (string) $slug;
-          if ( $slug !== '' ) {
-            $wanted_color[ $slug ] = true;
-          }
+    }
+    foreach ( [ 'size_apparel', 'size_footwear', 'size_hat' ] as $size_key ) {
+      if ( empty( $facet_sel[ $size_key ] ) || ! is_array( $facet_sel[ $size_key ] ) ) {
+        continue;
+      }
+      foreach ( $facet_sel[ $size_key ] as $facet_slug ) {
+        $facet_slug = (string) $facet_slug;
+        if ( $facet_slug !== '' ) {
+          $from_facets = true;
+          $wanted_options[ $facet_slug ] = true;
         }
-        foreach ( fw_si_wc_query_size_slugs( $query ) as $slug => $_true ) {
-          $slug = (string) $slug;
-          if ( $slug !== '' ) {
-            $wanted_options[ $slug ] = true;
-          }
+      }
+    }
+    if ( ! $from_facets && ! is_array( $grouped ) ) {
+      $wanted_color   = fw_si_wc_query_color_slugs( $query );
+      // Same alias map as colors: any buyable variation option the query named (size, storage, material, …).
+      $wanted_options = fw_si_wc_query_size_slugs( $query );
+    } else {
+      // Facets/pins win on the drawer (N5), but typed variation words must still preselect.
+      // A Roast chip ("blonde") is not a Size/Grind dim — without this merge,
+      // "willow blonde espresso" leaves Grind on "Select Grind" and "1 pound" never picks 1 lb.
+      foreach ( fw_si_wc_query_color_slugs( $query ) as $slug => $_true ) {
+        $slug = (string) $slug;
+        if ( $slug !== '' ) {
+          $wanted_color[ $slug ] = true;
+        }
+      }
+      foreach ( fw_si_wc_query_size_slugs( $query ) as $slug => $_true ) {
+        $slug = (string) $slug;
+        if ( $slug !== '' ) {
+          $wanted_options[ $slug ] = true;
         }
       }
     }
@@ -537,7 +567,7 @@ function fw_si_wc_build_serp_variation_matrix( $product, int $parent_id, string 
       }
       foreach ( $variations as $v ) {
         $slug = isset( $v['attrs'][ $key ] ) ? (string) $v['attrs'][ $key ] : '';
-        if ( $slug !== '' && ! empty( $wanted_color[ $slug ] ) ) {
+        if ( $slug !== '' && fw_si_wc_wanted_has_slug( $wanted_color, $slug ) ) {
           $preselect[ $key ] = $slug;
           break 2;
         }
@@ -569,7 +599,7 @@ function fw_si_wc_build_serp_variation_matrix( $product, int $parent_id, string 
           continue;
         }
         $slug = isset( $v['attrs'][ $key ] ) ? (string) $v['attrs'][ $key ] : '';
-        if ( $slug !== '' && ! empty( $wanted_options[ $slug ] ) ) {
+        if ( $slug !== '' && fw_si_wc_wanted_has_slug( $wanted_options, $slug ) ) {
           $found = $slug;
           break;
         }

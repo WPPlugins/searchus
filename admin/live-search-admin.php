@@ -389,7 +389,7 @@ function fw_si_live_privacy_policy_content(): void {
 		. '</p><p>'
 		. esc_html__( 'To show word suggestions without extra requests, predictive search may keep a list of words from this site in your browser’s local storage. The list contains no information about you.', 'searchus' )
 		. '</p>';
-	wp_add_privacy_policy_content( 'SearchUs', wp_kses_post( $content ) );
+	wp_add_privacy_policy_content( 'SearchUs AI', wp_kses_post( $content ) );
 }
 add_action( 'admin_init', 'fw_si_live_privacy_policy_content' );
 

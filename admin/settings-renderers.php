@@ -521,6 +521,18 @@ function fw_si_render_inbound_links() {
   <?php
 }
 
+function fw_si_render_ai_ranking() {
+  $on = function_exists( 'fw_si_ai_ranking_enabled' ) && fw_si_ai_ranking_enabled();
+  ?>
+  <input type="hidden" name="fw_si_ai_ranking" value="0" />
+  <label>
+    <input type="checkbox" name="fw_si_ai_ranking" id="fw_si_ai_ranking" value="1" <?php checked( $on ); ?> />
+    <?php esc_html_e( 'Use AI ranking on search results', 'searchus' ); ?>
+  </label>
+  <p class="description"><?php esc_html_e( 'When on, SearchUs can reshape results after Index scoring when the query has a clear intent — for example care/how-to pages first for care questions, buyer guides for research queries like “best …”, products first for buy or gift intent, Shopping/price hints for cheapest-style searches, and lifting a matching page over products for clear questions. It does not rewrite spelling, filters, or Ranking weights. When off, results stay in Index order from your Ranking weights and multipliers. Predictive Search and the results page use the same setting. Default is off.', 'searchus' ); ?></p>
+  <?php
+}
+
 function fw_si_render_rank_title() {
   fw_si_render_rank_slider( 'fw_si_rank_title' );
   echo '<p class="description">' . wp_kses_post( __( 'Controls how strongly the page <strong>HTML &lt;title&gt;</strong> influences keyword extraction.', 'searchus' ) ) . '</p>';

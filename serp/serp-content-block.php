@@ -133,6 +133,59 @@ function fw_si_serp_infer_attachment_media_modal_kind_from_url( string $url ): s
 }
 
 /**
+ * Prefer the direct attachment file URL for media modal / preview fetches.
+ *
+ * Attachment permalinks are often rewritten by SEO plugins (e.g. Rank Math) into HTML
+ * pages. Putting those into img/video/iframe src leaves a blank preview pane.
+ *
+ * @param int    $attachment_id Attachment post ID.
+ * @param string $fallback_url  URL to use when the file URL is unavailable.
+ * @return string
+ */
+function fw_si_serp_media_modal_file_url( int $attachment_id, string $fallback_url = '' ): string {
+  if ( $attachment_id > 0 ) {
+    $file_url = wp_get_attachment_url( $attachment_id );
+    if ( is_string( $file_url ) && $file_url !== '' ) {
+      return $file_url;
+    }
+  }
+  return $fallback_url;
+}
+
+/**
+ * Resolve a candidate result URL into a safe media-modal fetch URL.
+ *
+ * Keeps embed URLs and already-direct file URLs. When the candidate maps to a WP
+ * attachment, prefers wp_get_attachment_url().
+ *
+ * @param string $candidate_url Result / permalink / file URL from the payload.
+ * @param string $modal_kind    data-media-modal kind (video_embed is left unchanged).
+ * @return string
+ */
+function fw_si_serp_resolve_media_modal_url( string $candidate_url, string $modal_kind = '' ): string {
+  if ( $candidate_url === '' || $modal_kind === 'video_embed' ) {
+    return $candidate_url;
+  }
+  if ( fw_si_serp_infer_attachment_media_modal_kind_from_url( $candidate_url ) !== '' ) {
+    return $candidate_url;
+  }
+  if ( function_exists( 'fw_si_serp_is_image_like_url' ) && fw_si_serp_is_image_like_url( $candidate_url ) ) {
+    return $candidate_url;
+  }
+  $aid = 0;
+  if ( function_exists( 'url_to_postid' ) ) {
+    $aid = (int) url_to_postid( $candidate_url );
+  }
+  if ( $aid <= 0 && function_exists( 'attachment_url_to_postid' ) ) {
+    $aid = (int) attachment_url_to_postid( $candidate_url );
+  }
+  if ( $aid > 0 && get_post_type( $aid ) === 'attachment' ) {
+    return fw_si_serp_media_modal_file_url( $aid, $candidate_url );
+  }
+  return $candidate_url;
+}
+
+/**
  * Extract first image URL from HTML markup.
  *
  * @param string $html HTML content.
@@ -1435,6 +1488,11 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
   $per_page_default = $is_tile_layout ? $default_tile_per_page : $default_list_per_page;
   $per_page_override = (int) sanitize_text_field( fw_si_public_query_string( 'per_page', '0' ) );
   $per_page          = in_array( $per_page_override, $per_page_allowed, true ) ? $per_page_override : $per_page_default;
+  // Shopping-only sort (C slice 2). All tab never shows or applies this.
+  $fw_sort = function_exists( 'fw_si_get_serp_sort' ) ? fw_si_get_serp_sort() : 'relevance';
+  if ( ! function_exists( 'fw_si_serp_allowed_sorts' ) || ! in_array( $fw_sort, fw_si_serp_allowed_sorts(), true ) ) {
+    $fw_sort = 'relevance';
+  }
   $current_page      = max( 1, (int) sanitize_text_field( fw_si_public_query_string( 'fw_page', '1' ) ) );
   $total_pages = 1;
   if ( ! in_array( $excerpt_length_mode, [ 'short', 'medium', 'long' ], true ) ) {
@@ -1540,49 +1598,12 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
       <?php endif; ?>
 
       <?php
-      // NL price constraint chip (e.g. "under $100") — All / non-Shopping only.
-      // Shopping uses the same price as the drawer slider + filter chips (seeded from the typed phrase).
+      // NL price constraint chip (e.g. "under $100") — same visual language as scope chips.
       $fw_price_constraints = null;
-      $fw_hide_nl_price_chip = function_exists( 'fw_si_serp_is_product_facet_mode' )
-        && fw_si_serp_is_product_facet_mode( $current_view, is_array( $fw_scope_embed ) ? $fw_scope_embed : null );
-      $fw_price_chip = null;
-      if ( isset( $preloaded_payload ) && is_array( $preloaded_payload ) && isset( $preloaded_payload['price_chip'] ) && is_array( $preloaded_payload['price_chip'] ) ) {
-        $fw_price_chip = $preloaded_payload['price_chip'];
-      } elseif (
-        isset( $GLOBALS['fw_si_search_payload'] ) && is_array( $GLOBALS['fw_si_search_payload'] )
-        && (string) ( $GLOBALS['fw_si_search_payload_query_key'] ?? '' ) === (string) $search_query
-        && isset( $GLOBALS['fw_si_search_payload']['price_chip'] ) && is_array( $GLOBALS['fw_si_search_payload']['price_chip'] )
-      ) {
-        $fw_price_chip = $GLOBALS['fw_si_search_payload']['price_chip'];
-      }
-      if ( ! $is_404_recovery && ! $fw_hide_nl_price_chip && is_array( $fw_price_chip ) ) {
-        $fw_chip_min = isset( $fw_price_chip['min'] ) && is_numeric( $fw_price_chip['min'] ) ? (float) $fw_price_chip['min'] : null;
-        $fw_chip_max = isset( $fw_price_chip['max'] ) && is_numeric( $fw_price_chip['max'] ) ? (float) $fw_price_chip['max'] : null;
-        $fw_chip_label = function_exists( 'fw_si_price_constraint_label' )
-          ? fw_si_price_constraint_label( $fw_chip_min, $fw_chip_max )
-          : (string) ( $fw_price_chip['label'] ?? '' );
-        $fw_chip_matched = isset( $fw_price_chip['matched'] ) ? (string) $fw_price_chip['matched'] : '';
-        $fw_chip_residue = $search_query;
-        if ( $fw_chip_matched !== '' ) {
-          $fw_chip_residue = trim( (string) preg_replace( '/' . preg_quote( $fw_chip_matched, '/' ) . '/u', ' ', $search_query, 1 ) );
-          $fw_chip_residue = trim( (string) preg_replace( '/\s+/u', ' ', $fw_chip_residue ) );
-        }
-        if ( $fw_chip_label !== '' ) {
-          $fw_price_constraints = [
-            'min'          => $fw_chip_min,
-            'max'          => $fw_chip_max,
-            'active'       => true,
-            'label'        => $fw_chip_label,
-            'search_query' => $fw_chip_residue,
-            'raw_query'    => $search_query,
-          ];
-        }
-      } elseif ( ! $is_404_recovery && ! $fw_hide_nl_price_chip && $search_query !== '' && function_exists( 'fw_si_parse_query_price_constraints' ) ) {
-        // This header prints before the block's own search. Draw the phrase so the chip is not blank.
-        // The product list is still the API's indexed price.
-        $fw_parsed_price = fw_si_parse_query_price_constraints( $search_query );
-        if ( function_exists( 'fw_si_price_constraints_active' ) && fw_si_price_constraints_active( $fw_parsed_price ) ) {
-          $fw_price_constraints = $fw_parsed_price;
+      if ( ! $is_404_recovery && $search_query !== '' && function_exists( 'fw_si_parse_query_price_constraints' ) ) {
+        $fw_price_constraints = fw_si_parse_query_price_constraints( $search_query );
+        if ( ! function_exists( 'fw_si_price_constraints_active' ) || ! fw_si_price_constraints_active( $fw_price_constraints ) ) {
+          $fw_price_constraints = null;
         }
       }
       if ( is_array( $fw_price_constraints ) ) :
@@ -1672,16 +1693,12 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
         && fw_si_serp_is_product_facet_mode( $current_view, is_array( $fw_scope_embed ) ? $fw_scope_embed : null ) );
 	if ( ( $search_query !== '' || $fw_si_filters_only ) && ( $payload !== null || function_exists( 'fw_si_get_search_results' ) ) ) {
         $fw_si_payload_reused_from_loop = false;
-        // All and Shopping ask for the same facets + pool so one response covers both.
-        // The drawer still only paints in Shopping / products-only (fw_facet_mode below).
+        // Shopping view: the search service returns the filter drawer with the results.
         $fw_facet_request = ( ! $is_404_recovery && $payload === null
           && function_exists( 'fw_si_product_facets_enabled' ) && fw_si_product_facets_enabled()
-          && function_exists( 'fw_si_product_facet_api_request' )
-          && (
-            ( function_exists( 'fw_si_serp_is_product_facet_mode' )
-              && fw_si_serp_is_product_facet_mode( $current_view, is_array( $fw_scope_embed ) ? $fw_scope_embed : null ) )
-            || $current_view === 'all'
-          ) )
+          && function_exists( 'fw_si_serp_is_product_facet_mode' )
+          && fw_si_serp_is_product_facet_mode( $current_view, is_array( $fw_scope_embed ) ? $fw_scope_embed : null )
+          && function_exists( 'fw_si_product_facet_api_request' ) )
           ? fw_si_product_facet_api_request( $search_query )
           : null;
         if ( $payload === null && ! $is_404_recovery
@@ -1700,6 +1717,10 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
           if ( $fw_facet_request !== null ) {
             $rc_opts['facets'] = $fw_facet_request;
             $fw_si_api_words   = function_exists( 'fw_si_product_facet_api_words' ) ? fw_si_product_facet_api_words( $search_query ) : $search_query;
+          }
+          // Pass sort whenever Shopping is active (or cheapest default already set price_asc).
+          if ( $fw_sort !== 'relevance' && ( $current_view === 'products' || $fw_sort === 'price_asc' ) ) {
+            $rc_opts['sort'] = $fw_sort;
           }
           $payload = fw_si_get_search_results( $fw_si_api_words, $rc_opts );
         }
@@ -1728,6 +1749,18 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
               $current_view = $picked !== '' ? $picked : 'all';
             }
           }
+          // C slice 2: AI cheapest hint may land Shopping + price_asc when ?view= was empty.
+          $fw_explicit_view = sanitize_key( (string) fw_si_public_query_string( 'view', '' ) );
+          $fw_explicit_sort = sanitize_key( (string) fw_si_public_query_string( 'fw_sort', '' ) );
+          if ( $fw_explicit_view === '' && ! empty( $payload['suggested_view'] ) && (string) $payload['suggested_view'] === 'products'
+            && ! empty( $tab_visibility['products'] ) ) {
+            $current_view = 'products';
+          }
+          if ( $fw_explicit_sort === '' && ! empty( $payload['suggested_sort'] )
+            && function_exists( 'fw_si_serp_allowed_sorts' )
+            && in_array( (string) $payload['suggested_sort'], fw_si_serp_allowed_sorts(), true ) ) {
+            $fw_sort = (string) $payload['suggested_sort'];
+          }
           // Refresh layout class after possible view rewrite.
           $results_layout_class = $resolve_results_layout_class( $current_view, $layout, $is_404_recovery );
           $is_images_view       = ( $current_view === 'images' );
@@ -1744,9 +1777,6 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
         // The service already filtered products by the checked boxes; WordPress only draws the drawer.
         if ( $fw_facet_mode && is_array( $payload['facets'] ?? null ) && function_exists( 'fw_si_product_facet_catalog_from_api' ) ) {
           $fw_facet_sel     = fw_si_product_facet_selection_from_api( $payload['facets'] );
-          if ( function_exists( 'fw_si_product_facet_seed_price_from_query' ) ) {
-            $fw_facet_sel = fw_si_product_facet_seed_price_from_query( $fw_facet_sel, $search_query, $payload['facets'] );
-          }
           $fw_facet_catalog = fw_si_product_facet_catalog_from_api( $payload['facets'] );
           $GLOBALS['fw_si_facet_selection'] = $fw_facet_sel;
           // Card dropdowns read these: a paired color applies only to its category.
@@ -1758,11 +1788,6 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
             $fw_facet_query_args = fw_si_product_facet_query_args( $fw_facet_sel );
           }
         }
-        // API card preselect (pool response only). When present, cards follow this map
-        // instead of re-parsing the query (N2). Older plugins / live preview leave it unset.
-        if ( isset( $payload['filter_var'] ) && is_array( $payload['filter_var'] ) && array_key_exists( 'preselect', $payload['filter_var'] ) ) {
-          $GLOBALS['fw_si_api_preselect'] = is_array( $payload['filter_var']['preselect'] ) ? $payload['filter_var']['preselect'] : [];
-        }
 
         $slice = $view_ids;
         if ( ! $is_404_recovery && $pagination_mode === 'regular' ) {
@@ -1772,37 +1797,67 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
           $offset = ( $current_page - 1 ) * $per_page;
           $slice = array_slice( $view_ids, $offset, $per_page );
         }
-        // The rest of the named categories stay on the page, hidden, so a later color or size
-        // uses this download. The first paint is still the filtered page.
-        $fw_pool_hidden = [];
-        if ( $fw_facet_mode && is_array( $payload['facets'] ?? null ) && empty( $payload['facets']['partial'] ) ) {
-          $pool_ids = isset( $payload['facets']['set'] ) && is_array( $payload['facets']['set'] ) ? $payload['facets']['set'] : [];
-          $shown    = [];
-          foreach ( $slice as $shown_id ) {
-            $shown[ (string) $shown_id ] = true;
+
+        // Category pool: also render the rest of the downloaded set as hidden
+        // cards (pool-held) so Shopping can change color/size/page locally with
+        // no second API call. Facts/ids already ship in the facets payload.
+        $fw_pool_render_ids = $slice;
+        $fw_pool_held_keys  = [];
+        if ( $fw_facet_mode && ! $is_404_recovery && is_array( $payload ) ) {
+          $fw_pool_ids = [];
+          $fv          = isset( $payload['filter_var'] ) && is_array( $payload['filter_var'] ) ? $payload['filter_var'] : null;
+          if ( is_array( $fv ) && isset( $fv['products'] ) && is_array( $fv['products'] ) ) {
+            $fw_pool_ids = array_map( 'strval', $fv['products'] );
+          } elseif ( isset( $payload['facets']['set'] ) && is_array( $payload['facets']['set'] ) ) {
+            $fw_pool_ids = array_map( 'strval', $payload['facets']['set'] );
           }
-          foreach ( $pool_ids as $pool_id ) {
-            $pool_key = (string) $pool_id;
-            if ( $pool_key === '' || isset( $shown[ $pool_key ] ) ) {
-              continue;
+          if ( $fw_pool_ids !== [] ) {
+            $seen = [];
+            $fw_pool_render_ids = [];
+            foreach ( $slice as $rid ) {
+              $key = (string) $rid;
+              if ( isset( $seen[ $key ] ) ) {
+                continue;
+              }
+              $seen[ $key ]           = true;
+              $fw_pool_render_ids[]   = $rid;
             }
-            $slice[]                    = $pool_id;
-            $fw_pool_hidden[ $pool_key ] = true;
+            foreach ( $view_ids as $rid ) {
+              $key = (string) $rid;
+              if ( isset( $seen[ $key ] ) ) {
+                continue;
+              }
+              $seen[ $key ]         = true;
+              $fw_pool_render_ids[] = $rid;
+              $fw_pool_held_keys[ $key ] = true;
+            }
+            foreach ( $fw_pool_ids as $rid ) {
+              $key = (string) $rid;
+              if ( isset( $seen[ $key ] ) ) {
+                continue;
+              }
+              $seen[ $key ]         = true;
+              $fw_pool_render_ids[] = $rid;
+              $fw_pool_held_keys[ $key ] = true;
+            }
           }
         }
+
         $qt_build_start = $qt_serp_debug ? microtime( true ) : 0;
         if ( function_exists( 'fw_si_prime_result_post_caches' ) ) {
-          fw_si_prime_result_post_caches( $is_404_recovery ? array_slice( $slice, 0, 12 ) : $slice );
+          $prime_ids = $is_404_recovery ? array_slice( $slice, 0, 12 ) : $fw_pool_render_ids;
+          fw_si_prime_result_post_caches( $prime_ids );
         }
-        foreach ( $slice as $rid ) {
+        foreach ( $fw_pool_render_ids as $rid ) {
           if ( $is_404_recovery && count( $serp_display ) >= 6 ) {
             break;
           }
           $is_syn = function_exists( 'fw_si_result_control_is_synthetic_result_id' ) && fw_si_result_control_is_synthetic_result_id( $rid );
           if ( $is_syn ) {
             $serp_display[] = [
-              'type' => 'synthetic',
-              'rid'  => (string) $rid,
+              'type'      => 'synthetic',
+              'rid'       => (string) $rid,
+              'pool_held' => isset( $fw_pool_held_keys[ (string) $rid ] ),
             ];
             continue;
           }
@@ -1824,6 +1879,7 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
             'type'       => 'post',
             'post'       => $post,
             'lookup_rid' => $rid,
+            'pool_held'  => isset( $fw_pool_held_keys[ (string) $rid ] ),
           ];
         }
         if ( $qt_serp_debug ) { fw_si_plugin_diagnostic_log( '[FW_SI_QT] serp_build_display=' . round( ( microtime( true ) - $qt_build_start ) * 1000 ) . 'ms posts_resolved=' . count( $serp_display ) . ' slice=' . count( $slice ) ); }
@@ -1987,6 +2043,8 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
         // Use payload result_count for "all" view so video variants count as 2 (Option C); otherwise count of current view IDs.
         $count = $is_404_recovery ? count( $serp_display ) : ( ( $current_view === 'all' && isset( $payload['result_count'] ) && empty( $fw_facet_query_args ) ) ? (int) $payload['result_count'] : count( $view_ids ) );
         $show_per_page_control = ( ! $is_404_recovery && $pagination_mode === 'regular' && $count > min( $per_page_allowed ) );
+        // Sort: Shopping / products tab only (never All — pages mixed in).
+        $show_sort_control     = ( ! $is_404_recovery && $fw_facet_mode && $count > 0 );
         $fw_si_show_pager      = ( ! $is_404_recovery && $pagination_mode === 'regular' && $count > 0 && $total_pages > 1 );
         $fw_si_show_facets     = ( $fw_facet_mode && is_array( $fw_facet_catalog ) && ! empty( $fw_facet_catalog['has_facets'] ) && function_exists( 'fw_si_render_product_facets_ui' ) );
         $fw_si_page_link_args = array_merge(
@@ -1997,6 +2055,9 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
           ],
           is_array( $fw_facet_query_args ) ? $fw_facet_query_args : []
         );
+        if ( $show_sort_control && $fw_sort !== '' && $fw_sort !== 'relevance' ) {
+          $fw_si_page_link_args['fw_sort'] = $fw_sort;
+        }
         ?>
         <?php if ( ! ( $is_404_recovery && empty( $serp_display ) ) || $spell_line !== '' ) : ?>
         <div class="fw-si-serp-status">
@@ -2083,13 +2144,15 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
             ?>
           </div>
         <?php endif; ?>
-        <?php if ( $fw_si_show_pager || $show_per_page_control ) : ?>
+        <?php if ( $fw_si_show_pager || $show_per_page_control || $show_sort_control ) : ?>
           <div class="fw-si-serp-results-meta fw-si-serp-results-meta--pager">
             <?php if ( $fw_si_show_pager ) : ?>
               <nav class="fw-si-serp-pagination fw-si-serp-pagination--inline" aria-label="<?php esc_attr_e( 'Pagination', 'searchus' ); ?>">
-                <a class="fw-si-serp-pagination__link fw-si-serp-pagination__link--prev" href="<?php echo esc_url( add_query_arg( array_merge( $fw_si_page_link_args, [ 'fw_page' => max( 1, $current_page - 1 ) ] ), $form_action ) ); ?>"<?php echo $current_page > 1 ? '' : ' hidden'; ?>>
-                  <?php esc_html_e( 'Previous', 'searchus' ); ?>
-                </a>
+                <?php if ( $current_page > 1 ) : ?>
+                  <a class="fw-si-serp-pagination__link" href="<?php echo esc_url( add_query_arg( array_merge( $fw_si_page_link_args, [ 'fw_page' => $current_page - 1 ] ), $form_action ) ); ?>">
+                    <?php esc_html_e( 'Previous', 'searchus' ); ?>
+                  </a>
+                <?php endif; ?>
                 <span class="fw-si-serp-pagination__status">
                   <?php
                   printf(
@@ -2100,19 +2163,24 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
                   );
                   ?>
                 </span>
-                <a class="fw-si-serp-pagination__link fw-si-serp-pagination__link--next" href="<?php echo esc_url( add_query_arg( array_merge( $fw_si_page_link_args, [ 'fw_page' => $current_page + 1 ] ), $form_action ) ); ?>"<?php echo $current_page < $total_pages ? '' : ' hidden'; ?>>
-                  <?php esc_html_e( 'Next', 'searchus' ); ?>
-                </a>
+                <?php if ( $current_page < $total_pages ) : ?>
+                  <a class="fw-si-serp-pagination__link" href="<?php echo esc_url( add_query_arg( array_merge( $fw_si_page_link_args, [ 'fw_page' => $current_page + 1 ] ), $form_action ) ); ?>">
+                    <?php esc_html_e( 'Next', 'searchus' ); ?>
+                  </a>
+                <?php endif; ?>
               </nav>
             <?php endif; ?>
-            <?php if ( $fw_si_show_pager && $show_per_page_control ) : ?>
-              <?php // Desktop: pages left, per page right. Phones: side by side with this dash between. ?>
+            <?php if ( $fw_si_show_pager && ( $show_per_page_control || $show_sort_control ) ) : ?>
+              <?php // Desktop: pages left, controls right. Phones: side by side with this dash between. ?>
               <span class="fw-si-serp-results-meta-sep fw-si-serp-results-meta-sep--join" aria-hidden="true">–</span>
             <?php endif; ?>
-            <?php if ( $show_per_page_control ) : ?>
-              <form class="fw-si-serp-per-page-form" method="get" action="<?php echo esc_url( $form_action ); ?>">
+            <?php if ( $show_sort_control || $show_per_page_control ) : ?>
+              <div class="fw-si-serp-meta-controls">
+            <?php if ( $show_sort_control ) : ?>
+              <form class="fw-si-serp-sort-form" method="get" action="<?php echo esc_url( $form_action ); ?>">
                 <input type="hidden" name="s" value="<?php echo esc_attr( $search_query ); ?>" />
                 <input type="hidden" name="view" value="<?php echo esc_attr( $current_view ); ?>" />
+                <input type="hidden" name="per_page" value="<?php echo esc_attr( (string) $per_page ); ?>" />
                 <?php if ( $fw_scope_id !== '' ) : ?>
                 <input type="hidden" name="fw_scope" value="<?php echo esc_attr( $fw_scope_id ); ?>" />
                 <?php endif; ?>
@@ -2120,7 +2188,43 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
                   fw_si_product_facet_echo_hidden_inputs( $fw_facet_sel );
                 } ?>
                 <?php
-                $fw_per_page_skip = [ 's', 'view', 'fw_scope', 'per_page' ];
+                $fw_sort_skip = [ 's', 'view', 'fw_scope', 'per_page', 'fw_sort', 'fw_page' ];
+                if ( function_exists( 'fw_si_product_facet_query_args' ) && is_array( $fw_facet_sel ) ) {
+                  $fw_sort_skip = array_merge( $fw_sort_skip, array_map( 'strval', array_keys( fw_si_product_facet_query_args( $fw_facet_sel ) ) ) );
+                }
+                fw_si_echo_action_query_hidden_inputs( $form_action, $fw_sort_skip );
+                $fw_sort_options = [
+                  'relevance'  => __( 'Best match', 'searchus' ),
+                  'price_asc'  => __( 'Price: low → high', 'searchus' ),
+                  'price_desc' => __( 'Price: high → low', 'searchus' ),
+                  'newest'     => __( 'Newest', 'searchus' ),
+                ];
+                ?>
+                <label for="fw-si-serp-sort"><?php esc_html_e( 'Sort:', 'searchus' ); ?></label>
+                <select id="fw-si-serp-sort" class="fw-si-serp-select" name="fw_sort" onchange="this.form.submit()">
+                  <?php foreach ( $fw_sort_options as $fw_sort_key => $fw_sort_label ) : ?>
+                    <option value="<?php echo esc_attr( $fw_sort_key ); ?>" <?php selected( $fw_sort, $fw_sort_key ); ?>>
+                      <?php echo esc_html( $fw_sort_label ); ?>
+                    </option>
+                  <?php endforeach; ?>
+                </select>
+              </form>
+            <?php endif; ?>
+            <?php if ( $show_per_page_control ) : ?>
+              <form class="fw-si-serp-per-page-form" method="get" action="<?php echo esc_url( $form_action ); ?>">
+                <input type="hidden" name="s" value="<?php echo esc_attr( $search_query ); ?>" />
+                <input type="hidden" name="view" value="<?php echo esc_attr( $current_view ); ?>" />
+                <?php if ( $show_sort_control ) : ?>
+                <input type="hidden" name="fw_sort" value="<?php echo esc_attr( $fw_sort ); ?>" />
+                <?php endif; ?>
+                <?php if ( $fw_scope_id !== '' ) : ?>
+                <input type="hidden" name="fw_scope" value="<?php echo esc_attr( $fw_scope_id ); ?>" />
+                <?php endif; ?>
+                <?php if ( function_exists( 'fw_si_product_facet_echo_hidden_inputs' ) && is_array( $fw_facet_sel ) ) {
+                  fw_si_product_facet_echo_hidden_inputs( $fw_facet_sel );
+                } ?>
+                <?php
+                $fw_per_page_skip = [ 's', 'view', 'fw_scope', 'per_page', 'fw_sort' ];
                 if ( function_exists( 'fw_si_product_facet_query_args' ) && is_array( $fw_facet_sel ) ) {
                   $fw_per_page_skip = array_merge( $fw_per_page_skip, array_map( 'strval', array_keys( fw_si_product_facet_query_args( $fw_facet_sel ) ) ) );
                 }
@@ -2135,6 +2239,8 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
                   <?php endforeach; ?>
                 </select>
               </form>
+            <?php endif; ?>
+              </div>
             <?php endif; ?>
           </div>
         <?php endif; ?>
@@ -2369,10 +2475,11 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
                     }
                   }
                   $media_line_img        = function_exists( 'fw_si_serp_build_media_meta_line' ) ? fw_si_serp_build_media_meta_line( 'image', $syn_meta_img_line ) : '';
+                  $syn_media_url         = fw_si_serp_resolve_media_modal_url( (string) $link, 'image' );
                   ?>
               <article class="<?php echo esc_attr( $result_item_class ); ?> fw-si-serp-result--image fw-si-serp-result--type-image fw-si-serp-result--paid-insert" id="<?php echo esc_attr( $article_id ); ?>"<?php echo $is_lazy_hidden ? ' style="display:none !important;"' : ''; ?>>
                 <?php if ( $show_thumb_area_img ) : ?>
-                  <a href="<?php echo esc_url( $link ); ?>" class="fw-si-serp-result-thumb fw-si-media-open" data-media-modal="image" data-media-url="<?php echo esc_attr( $link ); ?>"<?php echo $injection_id !== '' ? ' data-fw-injection-id="' . esc_attr( $injection_id ) . '"' : ''; ?> data-fw-injected="1">
+                  <a href="<?php echo esc_url( $link ); ?>" class="fw-si-serp-result-thumb fw-si-media-open" data-media-modal="image" data-media-url="<?php echo esc_attr( $syn_media_url ); ?>"<?php echo $injection_id !== '' ? ' data-fw-injection-id="' . esc_attr( $injection_id ) . '"' : ''; ?> data-fw-injected="1">
                     <img src="<?php echo esc_url( $synth_thumb_img ); ?>" alt="" loading="lazy" />
                   </a>
                 <?php endif; ?>
@@ -2391,7 +2498,7 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
                     <?php endif; ?>
                     <div class="fw-si-serp-result-meta">
                       <h2 class="<?php echo esc_attr( $title_class_img ); ?>">
-                        <a href="<?php echo esc_url( $link ); ?>" class="fw-si-media-open" data-media-modal="image" data-media-url="<?php echo esc_attr( $link ); ?>"<?php echo $injection_id !== '' ? ' data-fw-injection-id="' . esc_attr( $injection_id ) . '"' : ''; ?> data-fw-injected="1"><?php echo esc_html( $display_title_img ); ?></a>
+                        <a href="<?php echo esc_url( $link ); ?>" class="fw-si-media-open" data-media-modal="image" data-media-url="<?php echo esc_attr( $syn_media_url ); ?>"<?php echo $injection_id !== '' ? ' data-fw-injection-id="' . esc_attr( $injection_id ) . '"' : ''; ?> data-fw-injected="1"><?php echo esc_html( $display_title_img ); ?></a>
                       </h2>
                       <div class="fw-si-serp-result-url fw-si-serp-result-url--breadcrumb">
                         <?php
@@ -2441,13 +2548,14 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
                   $mt_syn_line    = $syn_modal_kind === 'document' ? 'document' : $syn_modal_kind;
                   $media_line_syn = function_exists( 'fw_si_serp_build_media_meta_line' ) ? fw_si_serp_build_media_meta_line( $mt_syn_line, $syn_meta_flat ) : '';
                   $display_title_syn_med = (string) $title;
+                  $syn_media_url         = fw_si_serp_resolve_media_modal_url( (string) $link, (string) $syn_modal_kind );
                   ?>
               <article class="<?php echo esc_attr( $result_item_class ); ?> fw-si-serp-result--default fw-si-serp-result--type-<?php echo esc_attr( $inject_serp_type ); ?> fw-si-serp-result--paid-insert" id="<?php echo esc_attr( $article_id ); ?>"<?php echo $is_lazy_hidden ? ' style="display:none !important;"' : ''; ?>>
                 <div class="fw-si-serp-result-body">
                   <div class="fw-si-serp-result-header">
                     <span class="fw-si-serp-result-icon">
                       <?php
-                      echo '<a href="' . esc_url( $link ) . '" class="fw-si-serp-result-favicon-link fw-si-media-open" data-media-modal="' . esc_attr( $syn_modal_kind ) . '" data-media-url="' . esc_attr( $link ) . '"' . ( $syn_modal_kind === 'video_embed' && $syn_modal_title_for_attr !== '' ? ' data-media-modal-title="' . esc_attr( $syn_modal_title_for_attr ) . '"' : '' ) . ( $injection_id !== '' ? ' data-fw-injection-id="' . esc_attr( $injection_id ) . '"' : '' ) . ' data-fw-injected="1">';
+                      echo '<a href="' . esc_url( $link ) . '" class="fw-si-serp-result-favicon-link fw-si-media-open" data-media-modal="' . esc_attr( $syn_modal_kind ) . '" data-media-url="' . esc_attr( $syn_media_url ) . '"' . ( $syn_modal_kind === 'video_embed' && $syn_modal_title_for_attr !== '' ? ' data-media-modal-title="' . esc_attr( $syn_modal_title_for_attr ) . '"' : '' ) . ( $injection_id !== '' ? ' data-fw-injection-id="' . esc_attr( $injection_id ) . '"' : '' ) . ' data-fw-injected="1">';
                       if ( $icon_url ) {
                         echo '<img src="' . esc_url( $icon_url ) . '" width="32" height="32" alt="" class="fw-si-serp-result-favicon" loading="lazy" />';
                       } else {
@@ -2458,13 +2566,13 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
                     </span>
                     <div class="fw-si-serp-result-meta">
                       <h2 class="fw-si-serp-result-title">
-                        <a href="<?php echo esc_url( $link ); ?>" class="fw-si-media-open" data-media-modal="<?php echo esc_attr( $syn_modal_kind ); ?>" data-media-url="<?php echo esc_attr( $link ); ?>"<?php echo ( $syn_modal_kind === 'video_embed' && $syn_modal_title_for_attr !== '' ) ? ' data-media-modal-title="' . esc_attr( $syn_modal_title_for_attr ) . '"' : ''; ?><?php echo $injection_id !== '' ? ' data-fw-injection-id="' . esc_attr( $injection_id ) . '"' : ''; ?> data-fw-injected="1"><?php echo esc_html( $display_title_syn_med ); ?></a>
+                        <a href="<?php echo esc_url( $link ); ?>" class="fw-si-media-open" data-media-modal="<?php echo esc_attr( $syn_modal_kind ); ?>" data-media-url="<?php echo esc_attr( $syn_media_url ); ?>"<?php echo ( $syn_modal_kind === 'video_embed' && $syn_modal_title_for_attr !== '' ) ? ' data-media-modal-title="' . esc_attr( $syn_modal_title_for_attr ) . '"' : ''; ?><?php echo $injection_id !== '' ? ' data-fw-injection-id="' . esc_attr( $injection_id ) . '"' : ''; ?> data-fw-injected="1"><?php echo esc_html( $display_title_syn_med ); ?></a>
                       </h2>
                       <div class="fw-si-serp-result-url fw-si-serp-result-url--breadcrumb">
                         <?php
                         fw_si_serp_render_result_type_breadcrumb_icon( (string) $inject_serp_type );
                         ?>
-                        <a href="<?php echo esc_url( $link ); ?>" class="fw-si-serp-result-url-text fw-si-media-open" data-media-modal="<?php echo esc_attr( $syn_modal_kind ); ?>" data-media-url="<?php echo esc_attr( $link ); ?>"<?php echo ( $syn_modal_kind === 'video_embed' && $syn_modal_title_for_attr !== '' ) ? ' data-media-modal-title="' . esc_attr( $syn_modal_title_for_attr ) . '"' : ''; ?><?php echo $injection_id !== '' ? ' data-fw-injection-id="' . esc_attr( $injection_id ) . '"' : ''; ?> data-fw-injected="1"><?php echo esc_html( $url_display ); ?></a>
+                        <a href="<?php echo esc_url( $link ); ?>" class="fw-si-serp-result-url-text fw-si-media-open" data-media-modal="<?php echo esc_attr( $syn_modal_kind ); ?>" data-media-url="<?php echo esc_attr( $syn_media_url ); ?>"<?php echo ( $syn_modal_kind === 'video_embed' && $syn_modal_title_for_attr !== '' ) ? ' data-media-modal-title="' . esc_attr( $syn_modal_title_for_attr ) . '"' : ''; ?><?php echo $injection_id !== '' ? ' data-fw-injection-id="' . esc_attr( $injection_id ) . '"' : ''; ?> data-fw-injected="1"><?php echo esc_html( $url_display ); ?></a>
                       </div>
                     </div>
                   </div>
@@ -2519,9 +2627,11 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
                 continue;
               }
               $lookup_rid = isset( $row['lookup_rid'] ) ? $row['lookup_rid'] : $post->ID;
-              $fw_pool_held = isset( $fw_pool_hidden[ (string) $lookup_rid ] );
-              $is_lazy_hidden = ! $fw_pool_held && $continuous_scroll_enabled && $render_index >= $per_page;
-              $result_item_class = 'fw-si-serp-result' . ( $is_lazy_hidden ? ' fw-si-serp-result--lazy' : '' ) . ( $fw_pool_held ? ' fw-si-serp-result--pool-held' : '' );
+              $is_pool_held   = ! empty( $row['pool_held'] );
+              $is_lazy_hidden = ( $continuous_scroll_enabled && $render_index >= $per_page ) || $is_pool_held;
+              $result_item_class = 'fw-si-serp-result'
+                . ( $is_lazy_hidden && ! $is_pool_held ? ' fw-si-serp-result--lazy' : '' )
+                . ( $is_pool_held ? ' fw-si-serp-result--pool-held' : '' );
               setup_postdata( $post );
               $post_id       = $post->ID;
               $post_type     = get_post_type( $post_id );
@@ -2539,15 +2649,12 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
               $is_audio      = $mime !== '' && strpos( $mime, 'audio/' ) === 0;
               $urls_map      = $payload['urls'] ?? [];
               $link_raw      = fw_si_serp_payload_map_lookup( $urls_map, $lookup_rid, $post_id );
+              // Permalink / result URL for href + breadcrumb. Modal fetch URL is separate
+              // (SEO plugins often rewrite attachment permalinks into HTML).
               $link          = is_string( $link_raw ) && $link_raw !== '' ? $link_raw : get_permalink( $post_id );
-              if ( $is_attachment && ( ! is_string( $link_raw ) || $link_raw === '' ) && ( $is_video || $is_audio ) ) {
-                $file_url = wp_get_attachment_url( $post_id );
-                if ( is_string( $file_url ) && $file_url !== '' ) {
-                  $link = $file_url;
-                }
-              }
+              $media_url     = $is_attachment ? fw_si_serp_media_modal_file_url( (int) $post_id, (string) $link ) : (string) $link;
               if ( $is_attachment && ! $is_image && ! $is_pdf && ! $is_doc && ! $is_video && ! $is_audio ) {
-                $inferred_kind = fw_si_serp_infer_attachment_media_modal_kind_from_url( $link );
+                $inferred_kind = fw_si_serp_infer_attachment_media_modal_kind_from_url( $media_url );
                 if ( $inferred_kind === 'pdf' ) {
                   $is_pdf = true;
                 } elseif ( $inferred_kind === 'document' ) {
@@ -2571,6 +2678,9 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
                 $media_modal_kind = 'video';
               } elseif ( $is_audio ) {
                 $media_modal_kind = 'audio';
+              }
+              if ( $media_modal_kind !== '' && ! $is_attachment ) {
+                $media_url = fw_si_serp_resolve_media_modal_url( (string) $media_url, $media_modal_kind );
               }
               $container_page_url = '';
               if ( $is_attachment ) {
@@ -2630,7 +2740,7 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
               $show_thumb_area    = $show_thumb_on_top || $show_thumb_in_grid;
               $is_media_card      = $is_image || $is_pdf || $is_doc || $is_video || $is_audio;
               $is_grid_card       = in_array( $results_layout_class, [ 'grid', 'images-grid', 'shopping-grid' ], true );
-              $video_preview_url  = $is_video ? (string) $link : '';
+              $video_preview_url  = $is_video ? (string) $media_url : '';
               $content_raw_cache  = '';
               if ( $video_preview_url === '' && $post_type !== 'attachment' && $is_grid_card && $current_view !== 'all' ) {
                 $content_raw_cache = (string) get_post_field( 'post_content', $post_id );
@@ -2639,11 +2749,11 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
                 }
               }
               ?>
-              <article class="<?php echo esc_attr( $result_item_class ); ?> fw-si-serp-result--<?php echo $is_image ? 'image' : 'default'; ?> fw-si-serp-result--type-<?php echo esc_attr( $result_type ?: 'default' ); ?>" id="post-<?php echo (int) $post_id; ?>"<?php echo $fw_facet_mode ? ' data-fw-result-id="' . esc_attr( (string) $lookup_rid ) . '"' : ''; ?><?php echo ( $is_lazy_hidden || $fw_pool_held ) ? ' hidden style="display:none !important;"' : ''; ?>>
+              <article class="<?php echo esc_attr( $result_item_class ); ?> fw-si-serp-result--<?php echo $is_image ? 'image' : 'default'; ?> fw-si-serp-result--type-<?php echo esc_attr( $result_type ?: 'default' ); ?>" id="post-<?php echo (int) $post_id; ?>" data-fw-result-id="<?php echo esc_attr( (string) $lookup_rid ); ?>"<?php echo $is_lazy_hidden ? ' hidden style="display:none !important;"' : ''; ?>>
                 <?php if ( $show_thumb_area ) : ?>
                   <a href="<?php echo esc_url( $link ); ?>" class="fw-si-serp-result-thumb<?php echo $has_media_modal ? ' fw-si-media-open' : ''; ?>"
                   <?php if ( $has_media_modal ) : ?>
-                    data-media-modal="<?php echo esc_attr( $media_modal_kind ); ?>" data-media-url="<?php echo esc_attr( $link ); ?>"
+                    data-media-modal="<?php echo esc_attr( $media_modal_kind ); ?>" data-media-url="<?php echo esc_attr( $media_url ); ?>"
                     <?php if ( $container_page_url !== '' ) : ?>
                     data-container-url="<?php echo esc_attr( $container_page_url ); ?>"
                     <?php endif; ?>
@@ -2799,7 +2909,7 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
                           $icon_url = get_site_icon_url( 32 );
                         }
                         if ( $has_media_modal ) {
-                          echo '<a href="' . esc_url( $link ) . '" class="fw-si-serp-result-favicon-link fw-si-media-open" data-media-modal="' . esc_attr( $media_modal_kind ) . '" data-media-url="' . esc_attr( $link ) . '"' . ( $container_page_url !== '' ? ' data-container-url="' . esc_attr( $container_page_url ) . '"' : '' ) . ( $mm_variants_json !== '' ? ' data-media-variants="' . esc_attr( $mm_variants_json ) . '"' : '' ) . ( $mm_captions_json !== '' ? ' data-media-captions="' . esc_attr( $mm_captions_json ) . '"' : '' ) . '>';
+                          echo '<a href="' . esc_url( $link ) . '" class="fw-si-serp-result-favicon-link fw-si-media-open" data-media-modal="' . esc_attr( $media_modal_kind ) . '" data-media-url="' . esc_attr( $media_url ) . '"' . ( $container_page_url !== '' ? ' data-container-url="' . esc_attr( $container_page_url ) . '"' : '' ) . ( $mm_variants_json !== '' ? ' data-media-variants="' . esc_attr( $mm_variants_json ) . '"' : '' ) . ( $mm_captions_json !== '' ? ' data-media-captions="' . esc_attr( $mm_captions_json ) . '"' : '' ) . '>';
                         }
                         if ( $icon_url ) {
                           echo '<img src="' . esc_url( $icon_url ) . '" width="32" height="32" alt="" class="fw-si-serp-result-favicon" loading="lazy" />';
@@ -2829,7 +2939,7 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
                         ?>
                         <a href="<?php echo esc_url( $link ); ?>"<?php echo $has_media_modal ? ' class="fw-si-media-open"' : ''; ?>
                         <?php if ( $has_media_modal ) : ?>
-                          data-media-modal="<?php echo esc_attr( $media_modal_kind ); ?>" data-media-url="<?php echo esc_attr( $link ); ?>"
+                          data-media-modal="<?php echo esc_attr( $media_modal_kind ); ?>" data-media-url="<?php echo esc_attr( $media_url ); ?>"
                           <?php if ( $container_page_url !== '' ) : ?>data-container-url="<?php echo esc_attr( $container_page_url ); ?>"<?php endif; ?>
                           <?php if ( $mm_variants_json !== '' ) : ?>data-media-variants="<?php echo esc_attr( $mm_variants_json ); ?>"<?php endif; ?>
                           <?php if ( $mm_captions_json !== '' ) : ?>data-media-captions="<?php echo esc_attr( $mm_captions_json ); ?>"<?php endif; ?>
@@ -2858,7 +2968,7 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
                           $display = $host ? ( $host . $path ) : ( $path ?: $link );
                         }
                         if ( $has_media_modal ) {
-                          echo '<a href="' . esc_url( $link ) . '" class="fw-si-serp-result-url-text fw-si-media-open" data-media-modal="' . esc_attr( $media_modal_kind ) . '" data-media-url="' . esc_attr( $link ) . '"' . ( $container_page_url !== '' ? ' data-container-url="' . esc_attr( $container_page_url ) . '"' : '' ) . ( $mm_variants_json !== '' ? ' data-media-variants="' . esc_attr( $mm_variants_json ) . '"' : '' ) . ( $mm_captions_json !== '' ? ' data-media-captions="' . esc_attr( $mm_captions_json ) . '"' : '' ) . '>' . esc_html( $display ) . '</a>';
+                          echo '<a href="' . esc_url( $link ) . '" class="fw-si-serp-result-url-text fw-si-media-open" data-media-modal="' . esc_attr( $media_modal_kind ) . '" data-media-url="' . esc_attr( $media_url ) . '"' . ( $container_page_url !== '' ? ' data-container-url="' . esc_attr( $container_page_url ) . '"' : '' ) . ( $mm_variants_json !== '' ? ' data-media-variants="' . esc_attr( $mm_variants_json ) . '"' : '' ) . ( $mm_captions_json !== '' ? ' data-media-captions="' . esc_attr( $mm_captions_json ) . '"' : '' ) . '>' . esc_html( $display ) . '</a>';
                         } else {
                           echo '<span class="fw-si-serp-result-url-text">' . esc_html( $display ) . '</span>';
                         }
@@ -2909,22 +3019,18 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
                     <div class="fw-si-serp-meta-line"><?php echo esc_html( $media_meta_line ); ?></div>
                   <?php elseif ( $is_product_card ) : ?>
                     <?php
-                    // Held pool cards stay hidden until a color/size change reveals them. They need
-                    // the same dropdowns and button as the first paint so that change stays local.
-                    if ( ! $fw_pool_held ) :
-                      $product_desc = trim( (string) ( $row_meta['product_description'] ?? $excerpt_base ) );
-                      if ( $product_desc === '' ) {
-                        $product_desc = $excerpt_base;
-                      }
-                      if ( $product_desc !== '' && substr( $product_desc, -3 ) !== '...' ) {
-                        $product_desc = rtrim( rtrim( $product_desc, '.' ) ) . '...';
-                      }
-                      ?>
-                      <?php if ( $product_desc !== '' ) : ?>
-                        <div class="fw-si-excerpt fw-si-excerpt--<?php echo esc_attr( $excerpt_length_mode ); ?>">
-                          <span class="fw-si-text"><?php echo esc_html( $product_desc ); ?></span>
-                        </div>
-                      <?php endif; ?>
+                    $product_desc = trim( (string) ( $row_meta['product_description'] ?? $excerpt_base ) );
+                    if ( $product_desc === '' ) {
+                      $product_desc = $excerpt_base;
+                    }
+                    if ( $product_desc !== '' && substr( $product_desc, -3 ) !== '...' ) {
+                      $product_desc = rtrim( rtrim( $product_desc, '.' ) ) . '...';
+                    }
+                    ?>
+                    <?php if ( $product_desc !== '' ) : ?>
+                      <div class="fw-si-excerpt fw-si-excerpt--<?php echo esc_attr( $excerpt_length_mode ); ?>">
+                        <span class="fw-si-text"><?php echo esc_html( $product_desc ); ?></span>
+                      </div>
                     <?php endif; ?>
                     <?php fw_si_serp_render_product_actions( $row_meta ); ?>
                   <?php elseif ( ! $is_image && ! $is_media_card ) : ?>
@@ -2938,7 +3044,7 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
                       <?php endif; ?>
                       <a href="<?php echo esc_url( $link ); ?>" class="fw-si-read-more<?php echo $has_media_modal ? ' fw-si-media-open' : ''; ?>"
                       <?php if ( $has_media_modal ) : ?>
-                        data-media-modal="<?php echo esc_attr( $media_modal_kind ); ?>" data-media-url="<?php echo esc_attr( $link ); ?>"
+                        data-media-modal="<?php echo esc_attr( $media_modal_kind ); ?>" data-media-url="<?php echo esc_attr( $media_url ); ?>"
                         <?php if ( $container_page_url !== '' ) : ?>data-container-url="<?php echo esc_attr( $container_page_url ); ?>"<?php endif; ?>
                         <?php if ( $mm_variants_json !== '' ) : ?>data-media-variants="<?php echo esc_attr( $mm_variants_json ); ?>"<?php endif; ?>
                         <?php if ( $mm_captions_json !== '' ) : ?>data-media-captions="<?php echo esc_attr( $mm_captions_json ); ?>"<?php endif; ?>
@@ -2970,9 +3076,11 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
               </p>
               <span class="fw-si-serp-results-meta-sep" aria-hidden="true">-</span>
               <nav class="fw-si-serp-pagination fw-si-serp-pagination--inline" aria-label="<?php esc_attr_e( 'Pagination', 'searchus' ); ?>">
-                <a class="fw-si-serp-pagination__link fw-si-serp-pagination__link--prev" href="<?php echo esc_url( add_query_arg( array_merge( is_array( $fw_si_page_link_args ) ? $fw_si_page_link_args : [], [ 'fw_page' => max( 1, $current_page - 1 ) ] ), $form_action ) ); ?>"<?php echo $current_page > 1 ? '' : ' hidden'; ?>>
-                  <?php esc_html_e( 'Previous', 'searchus' ); ?>
-                </a>
+                <?php if ( $current_page > 1 ) : ?>
+                  <a class="fw-si-serp-pagination__link" href="<?php echo esc_url( add_query_arg( array_merge( is_array( $fw_si_page_link_args ) ? $fw_si_page_link_args : [], [ 'fw_page' => $current_page - 1 ] ), $form_action ) ); ?>">
+                    <?php esc_html_e( 'Previous', 'searchus' ); ?>
+                  </a>
+                <?php endif; ?>
                 <span class="fw-si-serp-pagination__status">
                   <?php
                   printf(
@@ -2983,9 +3091,11 @@ function fw_si_render_serp_content_block( $query = null, $view = null, $form_act
                   );
                   ?>
                 </span>
-                <a class="fw-si-serp-pagination__link fw-si-serp-pagination__link--next" href="<?php echo esc_url( add_query_arg( array_merge( is_array( $fw_si_page_link_args ) ? $fw_si_page_link_args : [], [ 'fw_page' => $current_page + 1 ] ), $form_action ) ); ?>"<?php echo $current_page < $total_pages ? '' : ' hidden'; ?>>
-                  <?php esc_html_e( 'Next', 'searchus' ); ?>
-                </a>
+                <?php if ( $current_page < $total_pages ) : ?>
+                  <a class="fw-si-serp-pagination__link" href="<?php echo esc_url( add_query_arg( array_merge( is_array( $fw_si_page_link_args ) ? $fw_si_page_link_args : [], [ 'fw_page' => $current_page + 1 ] ), $form_action ) ); ?>">
+                    <?php esc_html_e( 'Next', 'searchus' ); ?>
+                  </a>
+                <?php endif; ?>
               </nav>
             </div>
           <?php endif; ?>

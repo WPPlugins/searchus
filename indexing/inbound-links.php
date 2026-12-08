@@ -17,6 +17,30 @@ function fw_si_inbound_links_enabled(): bool {
 }
 
 /**
+ * Read outbound links from the content DOM without changing the DOM.
+ * Always available for AI linked_products even when inbound scoring is off.
+ *
+ * @param DOMDocument $dom Prepared content DOM. Not modified.
+ * @return array<int, array{text:string,url:string,before:string,after:string,place:string}>
+ */
+function fw_si_inbound_collect( DOMDocument $dom ): array {
+	$anchors = [];
+	foreach ( $dom->getElementsByTagName( 'a' ) as $node ) {
+		if ( $node instanceof DOMElement ) {
+			$anchors[] = $node;
+		}
+	}
+	$links = [];
+	foreach ( $anchors as $anchor ) {
+		$link = fw_si_inbound_link_from_anchor( $anchor );
+		if ( $link !== null ) {
+			$links[] = $link;
+		}
+	}
+	return $links;
+}
+
+/**
  * Read links from the content DOM and remove their words from that DOM.
  * The words around each link stay. Menu labels are added separately.
  *

@@ -263,6 +263,10 @@ function fw_si_get_search_results( string $query, array $options = [] ): array {
       if ( ! empty( $options['facets'] ) && is_array( $options['facets'] ) ) {
         $api_options['facets'] = $options['facets'];
       }
+      // Shopping sort (C slice 2): relevance | price_asc | price_desc | newest.
+      if ( ! empty( $options['sort'] ) && is_string( $options['sort'] ) ) {
+        $api_options['sort'] = sanitize_key( $options['sort'] );
+      }
       // Results page of this plugin asks for the category pool. Live previews and
       // Smart 404 stay on the short response older plugins already use.
       if ( empty( $options['live_preview'] ) && ! $fw_si_is_smart404 ) {
@@ -273,6 +277,18 @@ function fw_si_get_search_results( string $query, array $options = [] ): array {
         if ( ! empty( $options[ $pass_key ] ) ) {
           $api_options[ $pass_key ] = true;
         }
+      }
+      // Bake-off / harness may set ai explicitly. Otherwise send Ranking > AI (default off).
+      if ( array_key_exists( 'ai', $options ) ) {
+        if ( $options['ai'] === true || $options['ai'] === 1 || $options['ai'] === '1' ) {
+          $api_options['ai'] = true;
+        } elseif ( $options['ai'] === false || $options['ai'] === 0 || $options['ai'] === '0' ) {
+          $api_options['ai'] = false;
+        }
+      } elseif ( function_exists( 'fw_si_ai_ranking_enabled' ) ) {
+        $api_options['ai'] = fw_si_ai_ranking_enabled();
+      } else {
+        $api_options['ai'] = false;
       }
       foreach ( [ 'live_session', 'live_preview' ] as $live_key ) {
         if ( ! empty( $options[ $live_key ] ) ) {

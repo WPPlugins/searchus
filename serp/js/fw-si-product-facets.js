@@ -2703,13 +2703,20 @@
         url.searchParams.delete(k);
       });
 
-      ['s', 'view', 'fw_scope', 'per_page'].forEach(function (name) {
+      ['s', 'view', 'fw_scope', 'per_page', 'fw_sort'].forEach(function (name) {
         var el = qs(form, '[name="' + name + '"]');
         if (!el) {
+          // Sort lives outside the facet form (meta controls); keep URL value.
+          if (name === 'fw_sort') {
+            var sortSel = document.getElementById('fw-si-serp-sort');
+            if (sortSel && sortSel.value && sortSel.value !== 'relevance') {
+              url.searchParams.set(name, sortSel.value);
+            }
+          }
           return;
         }
         var val = (el.value || '').trim();
-        if (val !== '') {
+        if (val !== '' && !(name === 'fw_sort' && val === 'relevance')) {
           url.searchParams.set(name, val);
         } else {
           url.searchParams.delete(name);
@@ -2867,10 +2874,14 @@
         url.protocol = window.location.protocol;
       }
       url.search = '';
-      ['view', 'per_page', 'fw_scope'].forEach(function (name) {
+      ['view', 'per_page', 'fw_scope', 'fw_sort'].forEach(function (name) {
         var el = searchForm ? qs(searchForm, '[name="' + name + '"]') : null;
-        if (el && String(el.value || '').trim() !== '') {
-          url.searchParams.set(name, el.value);
+        if (!el && name === 'fw_sort') {
+          el = document.getElementById('fw-si-serp-sort');
+        }
+        var val = el ? String(el.value || '').trim() : '';
+        if (val !== '' && !(name === 'fw_sort' && val === 'relevance')) {
+          url.searchParams.set(name, val);
         }
       });
       text = String(text || '').replace(/\s+/g, ' ').trim();
@@ -2921,27 +2932,38 @@
       function wantedForKey(key) {
         var raw = String(key || '');
         var low = raw.toLowerCase();
-        if (/size/.test(low)) {
-          return sizeSlugs.slice();
-        }
         var tax = low.replace(/^attribute_/, '');
-        if (attrWanted[tax]) {
+        // Attr taxes first — lab-outdoor Shoe Size is pa_shoe-size (attrs), not size_footwear.
+        // Matching /size/ before attrs left chips empty while typed "size 10" still preselected via PHP.
+        if (attrWanted[tax] && attrWanted[tax].length) {
           return attrWanted[tax];
         }
-        if (attrWanted[low]) {
+        if (attrWanted[low] && attrWanted[low].length) {
           return attrWanted[low];
         }
-        // pa_color vs color
+        // pa_color vs color; pa_shoe-size vs shoe-size
         var hit = null;
         keysOf(attrWanted).forEach(function (t) {
           if (hit) {
             return;
           }
-          if (t === tax || tax === 'pa_' + t || t === 'pa_' + tax || tax.indexOf(t) !== -1) {
+          if (
+            t === tax ||
+            tax === 'pa_' + t ||
+            t === 'pa_' + tax ||
+            tax.indexOf(t) !== -1 ||
+            t.indexOf(tax) !== -1
+          ) {
             hit = attrWanted[t];
           }
         });
-        return hit || [];
+        if (hit && hit.length) {
+          return hit;
+        }
+        if (/size/.test(low)) {
+          return sizeSlugs.slice();
+        }
+        return [];
       }
       qsa(root, '[data-fw-si-variable-product] .fw-si-serp-var-select').forEach(function (selectEl) {
         var key = selectEl.getAttribute('data-attr-key') || '';
@@ -2967,6 +2989,12 @@
           selectEl.dispatchEvent(ev);
         }
       });
+    }
+
+    // First paint: URL/drawer chips (e.g. pa_shoe-size 13) must match card dropdowns even when
+    // PHP baked Select Shoe Size (typed size still preselects via the matrix).
+    if (form) {
+      syncCardSelectsToFilters();
     }
 
     /**

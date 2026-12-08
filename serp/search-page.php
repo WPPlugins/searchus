@@ -202,6 +202,10 @@ function fw_si_redirect_search_to_page(): void {
 	if ( function_exists( 'is_customize_preview' ) && is_customize_preview() ) {
 		return;
 	}
+	// Outage/refusal fallback JS lands on /?s=…&fw_si_native=1 — stay on WP search (no loop).
+	if ( function_exists( 'fw_si_request_wants_native_wp_search' ) && fw_si_request_wants_native_wp_search() ) {
+		return;
+	}
 	if ( function_exists( 'fw_si_serve_wp_search' ) && fw_si_serve_wp_search() ) {
 		return;
 	}
@@ -230,11 +234,17 @@ function fw_si_redirect_search_to_page(): void {
 	}
 	$search_page_path = rtrim( $search_page_path, '/' ) ?: '/';
 
-	$s    = get_search_query();
-	$view = get_query_var( 'view', 'all' );
+	$s = get_search_query();
+	// Only forward an explicit ?view= from the request. Baking view=all (WP default) blocked
+	// C2 cheapest → Shopping soft defaults. Omit view so the SERP can soft-default.
+	$view_raw = function_exists( 'fw_si_public_query_string' ) ? fw_si_public_query_string( 'view', '' ) : '';
+	if ( $view_raw === '' && isset( $_GET['view'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$view_raw = sanitize_key( wp_unslash( (string) $_GET['view'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+	}
+	$view    = sanitize_key( is_string( $view_raw ) ? $view_raw : '' );
 	$allowed = array( 'all', 'content', 'media', 'images', 'videos', 'documents', 'audio', 'products' );
-	if ( ! in_array( $view, $allowed, true ) ) {
-		$view = 'all';
+	if ( $view !== '' && ! in_array( $view, $allowed, true ) ) {
+		$view = '';
 	}
 
 	$request_scheme = ( is_ssl() || ( isset( $_SERVER['HTTP_X_FORWARDED_PROTO'] ) && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https' ) ) ? 'https' : 'http';
@@ -242,8 +252,12 @@ function fw_si_redirect_search_to_page(): void {
 	if ( isset( $_SERVER['HTTP_HOST'] ) && is_string( $_SERVER['HTTP_HOST'] ) ) {
 		$request_host = sanitize_text_field( wp_unslash( $_SERVER['HTTP_HOST'] ) );
 	}
-	$redirect       = $request_scheme . '://' . $request_host . $search_page_path;
-	$redirect       = add_query_arg( array( 's' => $s, 'view' => $view ), $redirect );
+	$redirect = $request_scheme . '://' . $request_host . $search_page_path;
+	$redir_args = array( 's' => $s );
+	if ( $view !== '' ) {
+		$redir_args['view'] = $view;
+	}
+	$redirect = add_query_arg( $redir_args, $redirect );
 	$live_session   = function_exists( 'fw_si_public_query_string' ) ? fw_si_public_query_string( 'fw_ls', '' ) : '';
 	if ( preg_match( '/^[A-Za-z0-9_-]{8,64}$/', $live_session ) ) {
 		$redirect = add_query_arg( 'fw_ls', $live_session, $redirect );

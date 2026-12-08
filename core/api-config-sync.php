@@ -747,3 +747,61 @@ function fw_si_clear_api_query_cache() {
     fw_si_invalidate_top_tokens_cache();
   }
 }
+
+/**
+ * Normalize Ranking > AI option (handles WP string "0"/"1").
+ *
+ * @param mixed $v Raw option value.
+ */
+function fw_si_ai_ranking_truthy( $v ): bool {
+  if ( $v === null || $v === '' || $v === false ) {
+    return false;
+  }
+  if ( is_bool( $v ) ) {
+    return $v;
+  }
+  if ( is_numeric( $v ) ) {
+    return ( (int) $v ) !== 0;
+  }
+  if ( is_string( $v ) ) {
+    $low = strtolower( trim( $v ) );
+    if ( in_array( $low, [ '0', 'false', 'no', 'off' ], true ) ) {
+      return false;
+    }
+    if ( in_array( $low, [ '1', 'true', 'yes', 'on' ], true ) ) {
+      return true;
+    }
+  }
+  return ! empty( $v );
+}
+
+/**
+ * Whether storefront / Predictive Search should allow AI ranking on the query API.
+ * Default off. Harness callers can still pass options['ai'] explicitly.
+ */
+function fw_si_ai_ranking_enabled(): bool {
+  $raw = get_option( 'fw_si_ai_ranking', '__default_off__' );
+  if ( $raw === '__default_off__' ) {
+    return false;
+  }
+  return fw_si_ai_ranking_truthy( $raw );
+}
+
+/**
+ * Drop cached searches when AI ranking is toggled so Index vs AI does not stick.
+ *
+ * @param mixed $old_value Previous option value.
+ * @param mixed $value     New option value.
+ */
+function fw_si_ai_ranking_option_updated( $old_value, $value ): void {
+  // First save when option was missing: prior default is off.
+  $before = ( $old_value === false || $old_value === null )
+    ? false
+    : fw_si_ai_ranking_truthy( $old_value );
+  $after = fw_si_ai_ranking_truthy( $value );
+  if ( $before === $after ) {
+    return;
+  }
+  fw_si_clear_api_query_cache();
+}
+add_action( 'update_option_fw_si_ai_ranking', 'fw_si_ai_ranking_option_updated', 10, 2 );

@@ -1,9 +1,9 @@
-=== SearchUs – Site Search for WordPress and WooCommerce ===
+=== SearchUs AI – Site Search for WordPress and WooCommerce ===
 Contributors: funnelwon
 Tags: site search, wordpress search, woocommerce search, internal search, product search
 Requires at least: 5.9
 Tested up to: 7.1
-Stable tag: 3.1.10
+Stable tag: 4.0.0
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -14,20 +14,23 @@ Site search for WordPress and WooCommerce — live AJAX predictive search, ranke
 
 == Description ==
 
-Replace WordPress’s default search with a powerful site search plugin for WordPress and WooCommerce. SearchUs helps visitors quickly find pages, posts, WooCommerce products, images, videos, PDFs, documents, audio, and other media with fast, relevance-ranked results.
+Replace WordPress’s default search with a powerful AI site search plugin for WordPress and WooCommerce. SearchUs helps visitors quickly find pages, posts, WooCommerce products, images, videos, PDFs, documents, audio, and other media with fast, relevance-ranked results.
 
-SearchUs delivers a better search experience with Predictive Search as visitors type, customizable results, search intent, synonyms, Smart 404 recovery, and flexible search pages. WooCommerce shoppers can filter products, select variations, and buy from search results—helping them find what they need faster with fewer clicks.
+SearchUs delivers a better search experience with Predictive Search as visitors type, SearchUs AI ranking for natural long-tail queries, customizable results, search intent, synonyms, Smart 404 recovery, and flexible search pages. WooCommerce shoppers can filter and sort products, select variations, and buy from search results—helping them find what they need faster with fewer clicks.
 
 **Key Features**
 
+**SearchUs AI**
+Turn on Ranking → AI when you want contextual ranking on top of the lexical search that's already tuned. Keyword relevance, intent, synonyms, and ranking weights stay the foundation; AI helps natural queries (“wash my face,” “cancel noise on plane,” “leashes that stop dogs from pulling”) connect to the right products and guides even when shoppers don’t use catalog wording.
+
 **Predictive Search (live AJAX search as you type)**
-Results and word suggestions load live in a dropdown as visitors type, without reloading the page—in your theme’s header search, search icons, Search Embeds, and on the results page. Results are grouped into All, Images, and Shopping tabs; products show their image, price, and an Add to Cart or Buy Now button so shoppers can buy without leaving the page. Word suggestions come from your own index and can include popular searches from other visitors, with your own blocked words and a built-in offensive-word filter. A whole typing session counts as one search, suggesting words never counts, and pressing Enter or “See all results” continues to the full results page without counting twice. On the results page itself, the results update in place when visitors pause after a finished word (no dropdown covering them; each update counts as one search, like pressing Enter), and every dropdown offers “Search for …” so visitors always see how to run what they typed. Works with the keyboard and screen readers, and is off until you turn it on under Results → Predictive Search.
+Results and word suggestions load live in a dropdown as visitors type, without reloading the page—in your theme’s header search, search icons, Search Embeds, and on the results page. Results are grouped into All, Images, and Shopping tabs; products show their image, price, and an Add to Cart or Buy Now button so shoppers can buy without leaving the page. Word suggestions come from your own index and include popular searches, with your own blocked words and a built-in offensive-word filter. A whole typing session counts as one search, suggesting words never counts, and pressing Enter or “See all results” continues to the full results page without counting twice. On the results page itself, the results update in place when visitors pause after a finished word (no dropdown covering them; each update counts as one search, like pressing Enter), and every dropdown offers “Search for …” so visitors always see how to run what they typed. Works with the keyboard and screen readers, and is off until you turn it on under Results → Predictive Search.
 
 **Better WordPress Search**
 Replace WordPress’s built-in search with fast, relevance-ranked site search across pages, posts, WooCommerce products, images, videos, PDFs, documents, audio, and other indexed content. Show results on a dedicated search page with tabs such as All, Products, Images, Videos, Documents, and Audio; choose list or grid layouts while keeping your site’s header and footer.
 
 **WooCommerce Search Built for Shopping**
-Turn product search into a shopping experience. Index your catalog, let customers filter by category, price, brand, color, size, and other attributes, and understand natural-language searches like “under $100.” Shoppers can select color, size, and other options on variable products and use Buy Now to cart or checkout without opening the product page first. Map shopper language (for example “XXL” or “sneakers”) to real variation options and intent synonyms so the right products rank and preselect. Optional AI Assist can draft those synonym and variation-alias maps for you.
+Turn product search into a shopping experience. Index your catalog, let customers filter by category, price, brand, color, size, and other attributes, and understand natural-language searches like “under $100”—on stores with products, those buying-intent price searches open the Shopping view by default with the price filter applied. Shoppers can sort products (Price low→high, high→low, or Newest), select color, size, and other options on variable products, and use Buy Now to cart or checkout without opening the product page first. Typed categories, colors, and sizes drive the filter drawer with live counts and smarter variation preselect. Map shopper language (for example “XXL” or “sneakers”) to real variation options and intent synonyms so the right products rank and preselect. Optional AI Assist can draft those synonym and variation-alias maps for you (separate from SearchUs AI ranking).
 
 **Scoped Search Embeds**
 Place search boxes anywhere with a shortcode and choose exactly what visitors can search—products, pages, posts, images, videos, documents, audio, selected categories, or your entire site. Ideal for shop pages, landing pages, and page builders.
@@ -39,22 +42,22 @@ See what visitors are searching for—including queries that return zero results
 Understand what visitors mean—not just what they type. Built-in intent and synonym matching help connect searches like “lead gen” with content about “lead generation.”
 
 **“Did You Mean?” Suggestions**
-Reduce failed searches by suggesting better terms when no matching results are found.
+Reduce failed searches by suggesting better terms when no matching results are found. Unmatched words can stay crossed out so shoppers see what didn’t match without hiding the rest of the results.
 
 **Fully Customizable Search Ranking**
-Control how results are ranked by adjusting the importance of titles, headings, content, URLs, media, products, pages, posts, and more. Promote your most important content to the top of search results.
+Control how results are ranked by adjusting the importance of titles, headings, content, URLs, media, products, pages, posts, and more. Promote your most important content to the top of search results. Optional SearchUs AI builds on those weights when you turn it on.
 
 **Automatic Search Indexing**
-Keep your search index up to date by automatically detecting content changes, crawling your sitemap, or performing a full site scan.
+Keep your search index up to date by automatically detecting content changes, crawling your sitemap, or performing a full site scan. Scheduled sale and price changes queue the product for refresh so sale pricing stays accurate in search.
 
 **Promote Important Content**
 Feature announcements, products, promotions, or key pages by inserting promoted results into search results.
 
 **Secure & Reliable**
-Protect your search experience with settings locking, plan-tier rate protection, and automated bot filtering to reduce abusive or junk search traffic before it consumes your usage.
+Protect your search experience with settings locking, plan-tier rate protection, and automated bot filtering to reduce abusive or junk search traffic.
 
 **Built to Scale**
-Whether your site has dozens of pages or hundreds of thousands of products, SearchUs scales with your content while keeping WordPress search fast, organized, and easy to use.
+Whether your site has dozens of pages or hundreds of thousands of products, SearchUs scales with your content while keeping search fast, organized, and easy to use.
 
 **Smart 404 Recovery**
 Recover visitors before they leave by replacing dead-end 404 pages with relevant pages, posts, products, or media based on the requested URL.
@@ -146,7 +149,7 @@ The plugin bundles **Driver.js** (https://github.com/kamranahmedse/driver.js) un
 
 1. Upload the plugin folder to `/wp-content/plugins/` (for example `searchus/`) or install via Plugins → Add New.
 2. Activate the plugin. Complete **free or paid license activation** in SearchUs settings (register or paste an API key). The plugin creates a Search page; **after activation**, search and indexing use the SearchUs API as described in Privacy and External services. Until activation, visitor `?s=` search stays on WordPress’s built-in search.
-3. In the WordPress admin sidebar, open **SearchUs – Site Search for WordPress and WooCommerce** to lock settings, run a full reindex, and configure SERP, ranking, and Smart 404.
+3. In the WordPress admin sidebar, open **SearchUs AI – Site Search for WordPress and WooCommerce** to lock settings, run a full reindex, and configure SERP, ranking, and Smart 404.
 4. Run "Full site reindex" at least once so the index is built. After that, optional auto-crawl can keep it updated.
 
 **Before the first successful reindex:** With license activation complete and SearchUs handling visitor search (the default), searches are counted toward the monthly allowance and ranked by SearchUs when the site does not already have a saved result. If nothing has been indexed yet, visitors often see **no results**—the plugin does **not** switch back to WordPress’s built-in search in that mode. Run a full reindex as soon as setup allows. If you need core WordPress search until indexing finishes, choose **WordPress Default Search Results** under Results → Design & UX in settings.
@@ -238,6 +241,22 @@ In most cases, yes. **After license activation**, the plugin adds a dedicated se
 When reporting issues, include WordPress version, PHP version, active theme, and (if asked) a paste of **Tools → Site Health → Info**—see the Privacy section.
 
 == Changelog ==
+
+= 4.0.0 =
+* New: SearchUs AI - It's under Ranking → AI tab (default off). When on, Predictive Search and the results page send ai=true for AI ranking. SearchUs AI doesn’t replace the lexical search that's already fine-tuned—it builds on it. Keyword relevance, intent, synonyms, and ranking weights stay the foundation; AI adds contextual understanding so natural queries (“wash my face,” “cancel noise on plane,” “leashes that stop dogs from pulling”) connect to the right products and guides even when shoppers don’t use catalog wording. Results still come from your index—not generated copy—so you get the long-tail lift competitors promise from “AI search,” without the chatbot slop.
+* Improved: Shopping **Sort** dropdown on products view (Price low→high / high→low / Newest).
+* Improved: Buying-intent price searches (e.g. under $100) open the Shopping view by default on stores with products.
+* Fixed: Related / upsell / cross-sell product blocks are no longer indexed as the product’s own keywords (needs crawl/reindex for affected products).
+* Improved: Scheduled sale / price meta changes force-queue the product for index refresh.
+* Improved: Shopping price sort with a pinned size/option uses that variation’s price.
+* Improved: Broader size taxonomy recognition (pa_shoe-size and footwear/clothing/hat *-size) for Shopping Refine.
+* Improved: GBP “pounds” vs mass handling in price natural-language parse; cheapest / price_asc helpers.
+
+= 3.1.16 =
+* Improved: Ranking → AI defaults to off. When on, the plugin sends ai=true so production hosts can use AI ranking.
+
+= 3.1.15 =
+* New: Ranking → AI tab (after Multipliers). Checkbox to turn AI ranking on or off for Predictive Search and the results page. Heading is now “Ranking Weights, Multipliers & AI”.
 
 = 3.1.10 =
 * Improved: On stores with products, buying-intent price searches such as "under $100" and "everything under $100" open the Shopping view by default.
@@ -389,7 +408,7 @@ When reporting issues, include WordPress version, PHP version, active theme, and
 * Improved phrase synonyms: multi-word queries like "search ads" match the longest synonym phrase (e.g. ppc) instead of a single ambiguous token (e.g. search → seo).
 
 = 2.0.6 =
-* Restore “SearchUs – Site Search for WordPress and WooCommerce.”
+* Restore “SearchUs AI – Site Search for WordPress and WooCommerce.”
 
 = 2.0.5 =
 * Plugin Check naming updates.
@@ -436,6 +455,9 @@ When reporting issues, include WordPress version, PHP version, active theme, and
 * WordPress.org compliance: all plugin settings available on every plan; plan limits (indexed URLs, monthly queries, reindex allowance, attribution) enforced by the SearchUs API only. Readme and External services documentation updated accordingly.
 
 == Upgrade Notice ==
+
+= 4.0.0 =
+New SearchUs AI. Optional Ranking → AI (off by default). Price searches open Shopping on stores. Related/upsell text no longer pollutes product keywords — run a crawl/reindex for affected products. Sale and price changes refresh the index promptly.
 
 = 3.1.10 =
 Price searches like “under $100” open Shopping on stores; related products on a product page no longer muddy that product’s search keywords (reindex/crawl to refresh); scheduled sale and price changes update search promptly.
@@ -489,7 +511,7 @@ Dashboard and attribution links now use searchus.io.
 Improved phrase synonyms for clearer intent matching on multi-word searches.
 
 = 2.0.6 =
-Restore “SearchUs – Site Search for WordPress and WooCommerce.”
+Restore “SearchUs AI – Site Search for WordPress and WooCommerce.”
 
 = 2.0.5 =
 Plugin Check naming updates.

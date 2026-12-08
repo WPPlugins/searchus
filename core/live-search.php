@@ -1786,10 +1786,16 @@ function fw_si_live_build_preview( string $q, array $payload, int $limit, string
 			}
 		}
 		// Include spell_dropped for spelling/partial too (~~pink~~ on "pink shot"), not only dropped/suggest.
+		// Cue words (cheapest → price_asc; best → buyer_research) stay active — same as results-page heading.
+		$spell_keep = function_exists( 'fw_si_cue_intent_keep_words' )
+			? fw_si_cue_intent_keep_words( $q, is_array( $payload ) ? $payload : [] )
+			: ( function_exists( 'fw_si_sort_intent_keep_words' )
+				? fw_si_sort_intent_keep_words( $q, is_array( $payload ) ? $payload : [] )
+				: [] );
 		$spell_dropped_words = [];
 		if ( ! empty( $payload['spell_dropped'] ) && is_array( $payload['spell_dropped'] ) ) {
 			foreach ( $payload['spell_dropped'] as $dropped_word ) {
-				if ( is_string( $dropped_word ) && $dropped_word !== '' ) {
+				if ( is_string( $dropped_word ) && $dropped_word !== '' && empty( $spell_keep[ strtolower( $dropped_word ) ] ) ) {
 					$spell_dropped_words[] = $dropped_word;
 				}
 			}

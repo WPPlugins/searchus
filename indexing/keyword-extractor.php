@@ -152,8 +152,12 @@ function fw_si_extract_raw_zones_from_post( $post_id, $head = null, $post = null
       return [];
     }
     if ( $dom !== null ) {
+      // Always collect outbound links for AI linked_products. Strip link words from
+      // body zones only when inbound scoring is on (so those words move to the target).
       if ( function_exists( 'fw_si_inbound_links_enabled' ) && fw_si_inbound_links_enabled() && function_exists( 'fw_si_inbound_collect_and_strip' ) ) {
         $GLOBALS['fw_si_inbound_content_links'][ (int) $post_id ] = fw_si_inbound_collect_and_strip( $dom );
+      } elseif ( function_exists( 'fw_si_inbound_collect' ) ) {
+        $GLOBALS['fw_si_inbound_content_links'][ (int) $post_id ] = fw_si_inbound_collect( $dom );
       }
       $h1_text = [];
       foreach ( $dom->getElementsByTagName( 'h1' ) as $n ) {
@@ -797,20 +801,34 @@ function fw_si_build_product_woo_raw( int $post_id, $product = null ): array {
     $vars = [];
     $rows = fw_si_product_facet_variation_rows( [ $post_id ] );
     foreach ( $rows[ $post_id ] ?? [] as $row ) {
-      if ( ! is_array( $row ) || $row === [] ) {
+      $parts = function_exists( 'fw_si_product_facet_variation_row_parts' )
+        ? fw_si_product_facet_variation_row_parts( $row )
+        : [ 'attrs' => is_array( $row ) ? $row : [], 'price' => '' ];
+      // Must not reuse $attrs — that map is the parent option catalog for woo.attrs.
+      $var_attrs = $parts['attrs'];
+      if ( ! is_array( $var_attrs ) || $var_attrs === [] ) {
         continue;
       }
       $flat = [];
-      foreach ( $row as $tax => $slug ) {
+      foreach ( $var_attrs as $tax => $slug ) {
         $tax  = sanitize_key( (string) $tax );
         $slug = strtolower( trim( (string) $slug ) );
         if ( $tax !== '' && $slug !== '' ) {
           $flat[ $tax ] = $slug;
         }
       }
-      if ( $flat !== [] ) {
-        $vars[] = $flat;
+      if ( $flat === [] ) {
+        continue;
       }
+      // Per-variation cents for Shopping price sort when a size/option is pinned.
+      $price_raw = (string) ( $parts['price'] ?? '' );
+      if ( $price_raw !== '' && function_exists( 'fw_si_wc_price_to_cents' ) ) {
+        $cents = fw_si_wc_price_to_cents( $price_raw );
+        if ( $cents !== null ) {
+          $flat['_p'] = (string) (int) $cents;
+        }
+      }
+      $vars[] = $flat;
     }
   }
 

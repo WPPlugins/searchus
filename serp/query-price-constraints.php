@@ -645,13 +645,20 @@ function fw_si_apply_price_constraints_to_payload( array $payload, array $constr
 				$payload['tab_visibility'][ $tab ] = false;
 			}
 		}
-		// Drop spell banners that invented a different word (poop → pool).
+		// Drop inventing spell banners (poop → pool) but keep the failed keyword crossed out.
 		$payload['spell_suggestion']   = '';
 		$payload['spell_applied']      = false;
 		$payload['spell_original']     = '';
-		$payload['spell_kind']         = '';
 		$payload['spell_alternatives'] = [];
-		$payload['spell_dropped']      = [];
+		$drop_words                    = preg_split( '/\s+/', $leftover, -1, PREG_SPLIT_NO_EMPTY );
+		$drop_words                    = is_array( $drop_words ) ? array_values( array_filter( array_map( 'strval', $drop_words ) ) ) : [];
+		if ( $drop_words !== [] ) {
+			$payload['spell_kind']    = 'dropped';
+			$payload['spell_dropped'] = $drop_words;
+		} else {
+			$payload['spell_kind']    = '';
+			$payload['spell_dropped'] = [];
+		}
 	} else {
 		$all = isset( $payload['all'] ) && is_array( $payload['all'] ) ? $payload['all'] : [];
 		$payload['result_count'] = count( $all );

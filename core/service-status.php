@@ -42,9 +42,31 @@ function fw_si_search_fallback_active(): bool {
 }
 
 /**
+ * True when this request asked for WordPress built-in search (outage fallback continue URL).
+ * Prevents SearchUs ↔ /?s= redirect loops when _fw_wp_fallback JS sends visitors to native search.
+ */
+function fw_si_request_wants_native_wp_search(): bool {
+	if ( function_exists( 'fw_si_public_query_string' ) ) {
+		$flag = sanitize_key( (string) fw_si_public_query_string( 'fw_si_native', '' ) );
+		if ( $flag === '1' || $flag === 'true' ) {
+			return true;
+		}
+	}
+	// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- public search flag, read only.
+	if ( isset( $_GET['fw_si_native'] ) ) {
+		$raw = sanitize_key( wp_unslash( (string) $_GET['fw_si_native'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		return ( $raw === '1' || $raw === 'true' );
+	}
+	return false;
+}
+
+/**
  * Front-end search decisions: the "default WordPress results" setting, or a service refusal.
  */
 function fw_si_serve_wp_search(): bool {
+	if ( fw_si_request_wants_native_wp_search() ) {
+		return true;
+	}
 	return ( function_exists( 'fw_si_use_wp_default_search' ) && fw_si_use_wp_default_search() ) || fw_si_search_fallback_active();
 }
 

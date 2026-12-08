@@ -692,6 +692,39 @@ add_action( 'admin_init', function () {
   );
 
   // =========================
+  // RANKING AI (shown in Ranking > AI tab)
+  // =========================
+  add_settings_section(
+    'fw_si_ranking_ai',
+    '',
+    '__return_false',
+    'searchus'
+  );
+
+  register_setting( 'fw_si_settings', 'fw_si_ai_ranking', [
+    'type'              => 'boolean',
+    'default'           => false,
+    'sanitize_callback' => function ( $value ) {
+      // A locked form omits this field. Keep whatever was already stored.
+      // phpcs:ignore WordPress.Security.NonceVerification.Missing -- sanitize runs after options.php verifies the form nonce.
+      $opt_page = isset( $_POST['option_page'] ) ? sanitize_key( (string) wp_unslash( (string) $_POST['option_page'] ) ) : '';
+      // phpcs:ignore WordPress.Security.NonceVerification.Missing -- same options.php POST as previous line.
+      if ( $opt_page === 'fw_si_settings' && ! isset( $_POST['fw_si_ai_ranking'] ) ) {
+        return ( function_exists( 'fw_si_ai_ranking_enabled' ) && fw_si_ai_ranking_enabled() ) ? 1 : 0;
+      }
+      return ( $value === '1' || $value === 1 || $value === true ) ? 1 : 0;
+    },
+  ] );
+
+  add_settings_field(
+    'fw_si_ai_ranking',
+    __( 'AI ranking', 'searchus' ),
+    'fw_si_render_ai_ranking',
+    'searchus',
+    'fw_si_ranking_ai'
+  );
+
+  // =========================
   // RANKING MULTIPLIERS (shown in Ranking > Multipliers tab)
   // =========================
   add_settings_section(

@@ -331,41 +331,6 @@ function fw_si_product_facet_slug_is_selected( string $slug, array $selected ): 
 }
 
 /**
- * Whether any drawer selection is active.
- *
- * @param array<string,mixed> $sel Selection.
- * @return bool
- */
-function fw_si_product_facet_selection_active( array $sel ): bool {
-	if ( ! empty( $sel['cats'] ) ) {
-		return true;
-	}
-	if ( isset( $sel['min'] ) && $sel['min'] !== null ) {
-		return true;
-	}
-	if ( isset( $sel['max'] ) && $sel['max'] !== null ) {
-		return true;
-	}
-	if ( ! empty( $sel['attrs'] ) && is_array( $sel['attrs'] ) ) {
-		foreach ( $sel['attrs'] as $slugs ) {
-			if ( is_array( $slugs ) && $slugs !== [] ) {
-				return true;
-			}
-		}
-	}
-	if ( ! empty( $sel['size_apparel'] ) && is_array( $sel['size_apparel'] ) ) {
-		return true;
-	}
-	if ( ! empty( $sel['size_footwear'] ) && is_array( $sel['size_footwear'] ) ) {
-		return true;
-	}
-	if ( ! empty( $sel['size_hat'] ) && is_array( $sel['size_hat'] ) ) {
-		return true;
-	}
-	return false;
-}
-
-/**
  * Count discrete active facet choices (for badge).
  *
  * @param array<string,mixed> $sel Selection.
@@ -775,8 +740,8 @@ function fw_si_product_facet_tax_is_size( string $tax ): bool {
 	if ( $tax === '' ) {
 		return false;
 	}
-	// pa_size, size, product_size, shoe-size, clothing_size, etc.
-	if ( preg_match( '/(?:^|_)size(?:$|_)/', $tax ) ) {
+	// pa_size, size, product_size, pa_shoe-size, clothing_size, etc.
+	if ( preg_match( '/(?:^|_)size(?:$|_)|(?:shoe|footwear|clothing|apparel|hat)[_\-]size/', $tax ) ) {
 		return true;
 	}
 	return (bool) apply_filters( 'fw_si_product_facet_tax_is_size', false, $tax );
@@ -1126,44 +1091,6 @@ function fw_si_product_facet_api_request( string $search_query ): array {
 		$req['admin_all'] = true;
 	}
 	return $req;
-}
-
-/**
- * Inclusive min/max from a typed money phrase ("tents under 500 dollars"), or both null.
- *
- * @param string $search_query Full typed search (before price strip).
- * @return array{min:?float,max:?float}
- */
-function fw_si_product_facet_price_selection_from_query( string $search_query ): array {
-	$out = [ 'min' => null, 'max' => null ];
-	if ( $search_query === '' || ! function_exists( 'fw_si_parse_query_price_constraints' ) ) {
-		return $out;
-	}
-	$pc = fw_si_parse_query_price_constraints( $search_query );
-	if ( ! function_exists( 'fw_si_price_constraints_active' ) || ! fw_si_price_constraints_active( $pc ) ) {
-		return $out;
-	}
-	if ( isset( $pc['min'] ) && $pc['min'] !== null ) {
-		$out['min'] = fw_si_product_facet_clamp_price_input( (float) $pc['min'] );
-	}
-	if ( isset( $pc['max'] ) && $pc['max'] !== null ) {
-		$out['max'] = fw_si_product_facet_clamp_price_input( (float) $pc['max'] );
-	}
-	return $out;
-}
-
-/**
- * Seed drawer price from typed NL when the shopper has not applied their own boxes yet.
- *
- * @param array<string,mixed>      $sel          Selection from the API.
- * @param string                   $search_query Full typed search.
- * @param array<string,mixed>|null $facets       Service facets section (optional).
- * @return array<string,mixed>
- */
-function fw_si_product_facet_seed_price_from_query( array $sel, string $search_query, $facets = null ): array {
-	// The API parsed the sentence. A miss leaves min/max empty on purpose.
-	unset( $search_query, $facets );
-	return $sel;
 }
 
 /**
@@ -1822,7 +1749,11 @@ function fw_si_product_facet_variation_rows( array $parent_ids ): array {
 			if ( $var['stock'] === 'outofstock' || $var['price'] === '' ) {
 				continue;
 			}
-			$cache[ $var['pid'] ][] = $var['attrs'];
+			// attrs + raw _price string — callers that only need slugs read ['attrs'].
+			$cache[ $var['pid'] ][] = [
+				'attrs' => $var['attrs'],
+				'price' => $var['price'],
+			];
 		}
 	}
 	$out = [];
@@ -1830,6 +1761,25 @@ function fw_si_product_facet_variation_rows( array $parent_ids ): array {
 		$out[ $pid ] = $cache[ $pid ] ?? [];
 	}
 	return $out;
+}
+
+/**
+ * Normalize one variation_rows entry to attrs map (supports legacy attrs-only rows).
+ *
+ * @param mixed $row Row from fw_si_product_facet_variation_rows.
+ * @return array{attrs: array<string,string>, price: string}
+ */
+function fw_si_product_facet_variation_row_parts( $row ): array {
+	if ( is_array( $row ) && isset( $row['attrs'] ) && is_array( $row['attrs'] ) ) {
+		return [
+			'attrs' => $row['attrs'],
+			'price' => isset( $row['price'] ) ? (string) $row['price'] : '',
+		];
+	}
+	return [
+		'attrs' => is_array( $row ) ? $row : [],
+		'price' => '',
+	];
 }
 
 /**
@@ -1889,18 +1839,19 @@ function fw_si_product_facet_fact( int $product_id ): ?array {
 		$vars = [];
 		$rows = fw_si_product_facet_variation_rows( [ $product_id ] );
 		foreach ( $rows[ $product_id ] ?? [] as $row ) {
-			$var = [
+			$parts = fw_si_product_facet_variation_row_parts( $row );
+			$var   = [
 				'a' => [],
 				's' => null,
 			];
-			foreach ( $row as $tax => $slug ) {
+			foreach ( $parts['attrs'] as $tax => $slug ) {
 				if ( fw_si_product_facet_tax_is_size( (string) $tax ) ) {
-					$var['s']      = (string) $slug;
+					$var['s']     = (string) $slug;
 					$vtax['size'] = true;
 				} else {
-					$tax                = fw_si_product_facet_normalize_attr_tax_key( (string) $tax );
+					$tax              = fw_si_product_facet_normalize_attr_tax_key( (string) $tax );
 					$var['a'][ $tax ] = (string) $slug;
-					$vtax[ $tax ]      = true;
+					$vtax[ $tax ]     = true;
 				}
 			}
 			$vars[] = $var;
@@ -2029,45 +1980,6 @@ function fw_si_product_facet_fact_check( array $fact, array $sel, string $skip =
 		'ok'   => true,
 		'vars' => $kept,
 	];
-}
-
-/**
- * Options a passing product offers in one group, limited to its matching variations.
- *
- * @param array<string,mixed>                    $fact  Product facts.
- * @param string                                 $group size or attr:{taxonomy}.
- * @param array<int,array<string,mixed>>|null    $vars  Variations left by fw_si_product_facet_fact_check().
- * @return string[] Slugs.
- */
-function fw_si_product_facet_fact_group_options( array $fact, string $group, ?array $vars ): array {
-	$vtax = array_flip( $fact['vtax'] );
-	if ( $group === 'size' ) {
-		if ( $vars === null || ! isset( $vtax['size'] ) ) {
-			return array_map( 'strval', array_keys( $fact['sizes'] ) );
-		}
-		$out = [];
-		foreach ( $vars as $var ) {
-			$slug = (string) ( $var['s'] ?? '' );
-			if ( $slug === '' ) {
-				return array_map( 'strval', array_keys( $fact['sizes'] ) );
-			}
-			$out[ $slug ] = true;
-		}
-		return array_keys( $out );
-	}
-	$tax = substr( $group, 5 );
-	if ( $vars === null || ! isset( $vtax[ $tax ] ) ) {
-		return array_map( 'strval', array_keys( $fact['attrs'][ $tax ] ?? [] ) );
-	}
-	$out = [];
-	foreach ( $vars as $var ) {
-		$slug = (string) ( $var['a'][ $tax ] ?? '' );
-		if ( $slug === '' ) {
-			return array_map( 'strval', array_keys( $fact['attrs'][ $tax ] ?? [] ) );
-		}
-		$out[ $slug ] = true;
-	}
-	return array_keys( $out );
 }
 
 /**
@@ -2652,7 +2564,13 @@ function fw_si_render_product_facets_ui(
 				<?php if ( $per_page > 0 ) : ?>
 				<input type="hidden" name="per_page" value="<?php echo esc_attr( (string) $per_page ); ?>" />
 				<?php endif; ?>
-				<?php fw_si_echo_action_query_hidden_inputs( $form_action, array_merge( [ 's', 'view', 'fw_scope', 'per_page' ], array_map( 'strval', array_keys( fw_si_product_facet_query_args( $sel ) ) ) ) ); ?>
+				<?php
+				$fw_facet_sort = function_exists( 'fw_si_get_serp_sort' ) ? fw_si_get_serp_sort() : 'relevance';
+				if ( is_string( $fw_facet_sort ) && $fw_facet_sort !== '' && $fw_facet_sort !== 'relevance' ) :
+					?>
+				<input type="hidden" name="fw_sort" value="<?php echo esc_attr( $fw_facet_sort ); ?>" />
+				<?php endif; ?>
+				<?php fw_si_echo_action_query_hidden_inputs( $form_action, array_merge( [ 's', 'view', 'fw_scope', 'per_page', 'fw_sort' ], array_map( 'strval', array_keys( fw_si_product_facet_query_args( $sel ) ) ) ) ); ?>
 
 				<div class="fw-si-serp-facets__body">
 					<?php if ( $cat_options !== [] ) : ?>

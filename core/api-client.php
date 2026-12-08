@@ -2070,6 +2070,26 @@ function fw_si_query_api( string $query, array $options = [] ) {
   if ( $pool !== '' ) {
     $filters_cache .= "\0pool:" . $pool;
   }
+  // Bake-off harness: ai true/false must not share a cache entry with the default (omit).
+  $ai_opt = null;
+  if ( array_key_exists( 'ai', $options ) ) {
+    if ( $options['ai'] === true || $options['ai'] === 1 || $options['ai'] === '1' ) {
+      $ai_opt = true;
+    } elseif ( $options['ai'] === false || $options['ai'] === 0 || $options['ai'] === '0' ) {
+      $ai_opt = false;
+    }
+  }
+  if ( $ai_opt !== null ) {
+    $filters_cache .= "\0ai:" . ( $ai_opt ? '1' : '0' );
+  }
+  // Shopping product sort — own cache entry per order.
+  $sort_opt = '';
+  if ( ! empty( $options['sort'] ) && is_string( $options['sort'] ) ) {
+    $sort_opt = sanitize_key( $options['sort'] );
+    if ( $sort_opt !== '' && $sort_opt !== 'relevance' ) {
+      $filters_cache .= "\0sort:" . $sort_opt;
+    }
+  }
   $query_norm = preg_replace( '/\s+/', '', trim( $query ) );
   $is_wildcard = ( $query_norm === '*' );
   $cache_ttl = $is_debug ? 0 : apply_filters( 'fw_si_query_api_cache_ttl', function_exists( 'fw_si_query_cache_ttl_seconds_until_3am' ) ? fw_si_query_cache_ttl_seconds_until_3am() : ( 30 * DAY_IN_SECONDS ) );
@@ -2158,6 +2178,12 @@ function fw_si_query_api( string $query, array $options = [] ) {
   }
   if ( $pool !== '' ) {
     $body['pool'] = 'category';
+  }
+  if ( $ai_opt !== null ) {
+    $body['ai'] = $ai_opt;
+  }
+  if ( $sort_opt !== '' && $sort_opt !== 'relevance' ) {
+    $body['sort'] = $sort_opt;
   }
   if ( $live_session !== '' ) {
     $body['live_session'] = $live_session;
